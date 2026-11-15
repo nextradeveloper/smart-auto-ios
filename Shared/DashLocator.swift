@@ -163,7 +163,6 @@ enum DashLocator {
         tcp.connectionTimeout = 3
         tcp.noDelay = true
         let parameters = NWParameters(tls: nil, tcp: tcp)
-        parameters.requiredInterfaceType = .wifi
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { return .failed("bad port") }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
 
