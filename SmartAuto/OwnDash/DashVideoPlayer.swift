@@ -10,8 +10,8 @@ enum DashVideoQuality: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .fast: return "เปิดเร็ว (สูงสุด 360p)"
-        case .sharp: return "ภาพชัด (สูงสุด 720p)"
+        case .fast: return "สูงสุด 360p"
+        case .sharp: return "สูงสุด 720p"
         }
     }
 }
@@ -21,8 +21,8 @@ enum DashVideoQuality: String, CaseIterable {
 /// from `frames`, so it keeps going with the phone locked like the map does.
 ///
 /// The stream comes straight from YouTube through YouTubeKit (outside YouTube's own player, so not
-/// for the App Store). Fast mode prefers a muxed stream; sharp mode can combine separate tracks
-/// for up to 720p when available.
+/// for the App Store). Playback starts with a muxed stream when available, then can switch to
+/// separate tracks for up to 720p while playback is already underway.
 @MainActor
 final class DashVideoPlayer: ObservableObject {
     @Published private(set) var videoID: String?
@@ -89,10 +89,28 @@ final class DashVideoPlayer: ObservableObject {
         loadTask = Task { [weak self] in
             do {
                 let video = YouTube(videoID: videoID, methods: [.local, .remote])
-                let item = try await Self.makeItem(for: video, quality: quality)
+                let streams = try await video.streams.filter(\.isNativelyPlayable)
+                let muxed = streams.filter(\.includesVideoAndAudioTrack)
+                    .max { ($0.videoResolution ?? 0) < ($1.videoResolution ?? 0) }
+                let item: AVPlayerItem
+                if let muxed {
+                    item = AVPlayerItem(url: muxed.url)
+                } else if let sharp = await Self.makeSharpItem(from: streams, betterThan: nil) {
+                    item = sharp
+                } else {
+                    throw URLError(.resourceUnavailable)
+                }
                 guard let self, !Task.isCancelled, self.videoID == videoID else { return }
                 self.loadTimeoutTask?.cancel()
                 self.start(item, title: "", resumeAt: resumeAt, shouldPlay: shouldPlay)
+                if quality == .sharp, let muxed,
+                   let sharper = await Self.makeSharpItem(from: streams, betterThan: muxed.videoResolution ?? 0),
+                   !Task.isCancelled, self.videoID == videoID, self.quality == .sharp {
+                    let currentTime = self.player.currentTime().seconds
+                    self.start(sharper, title: self.title,
+                               resumeAt: currentTime.isFinite ? max(0, currentTime) : self.position,
+                               shouldPlay: self.isPlaying)
+                }
                 // Metadata is optional and must not hold up playback.
                 let name = ((try? await video.metadata) ?? nil)?.title ?? ""
                 guard !Task.isCancelled, self.videoID == videoID else { return }
@@ -153,14 +171,7 @@ final class DashVideoPlayer: ObservableObject {
 
     // MARK: Loading
 
-    private static func makeItem(for video: YouTube, quality: DashVideoQuality) async throws -> AVPlayerItem {
-        let streams = try await video.streams.filter(\.isNativelyPlayable)
-        let muxed = streams.filter(\.includesVideoAndAudioTrack)
-            .max { ($0.videoResolution ?? 0) < ($1.videoResolution ?? 0) }
-        if quality == .fast, let muxed {
-            EventLog.record("YT", "Playing \(muxed.videoResolution ?? 0)p muxed stream.")
-            return AVPlayerItem(url: muxed.url)
-        }
+    private static func makeSharpItem(from streams: [Stream], betterThan resolution: Int?) async -> AVPlayerItem? {
         // 720p at most: the dash is 528 rows, and the picture is scaled on the phone's CPU.
         let videoOnly = streams
             .filter { $0.includesVideoTrack && !$0.includesAudioTrack && ($0.videoResolution ?? 0) <= 720 }
@@ -169,14 +180,12 @@ final class DashVideoPlayer: ObservableObject {
             .filter { $0.includesAudioTrack && !$0.includesVideoTrack && $0.fileExtension == .m4a }
             .max { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }
         if let videoOnly, let audioOnly,
-           muxed.map({ (videoOnly.videoResolution ?? 0) > ($0.videoResolution ?? 0) }) ?? true,
+           resolution.map({ (videoOnly.videoResolution ?? 0) > $0 }) ?? true,
            let item = try? await composed(video: videoOnly.url, audio: audioOnly.url) {
             EventLog.record("YT", "Playing \(videoOnly.videoResolution ?? 0)p video with separate audio.")
             return item
         }
-        guard let muxed else { throw URLError(.resourceUnavailable) }
-        EventLog.record("YT", "Playing \(muxed.videoResolution ?? 0)p muxed stream.")
-        return AVPlayerItem(url: muxed.url)
+        return nil
     }
 
     /// One item from a video-only and an audio-only stream.
