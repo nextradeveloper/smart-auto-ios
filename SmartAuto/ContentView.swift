@@ -879,7 +879,7 @@ private struct DashTabView: View {
                 DashMapScreen(dashScreen: dashScreen, navigator: navigator)
             }
             .fullScreenCover(isPresented: $showsVideo) {
-                DashVideoScreen(dashScreen: dashScreen)
+                DashYouTubeView(dashScreen: dashScreen)
             }
             .onAppear { dashScreen.previewEnabled = true }
             .onDisappear { dashScreen.previewEnabled = false }

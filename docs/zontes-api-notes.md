@@ -239,15 +239,28 @@ when `direction` is mapped. Dash pill "กล้อง 450 ม. · 90" (red over
 
 ## YouTube on the dash (2026-11-15)
 
-The dash takes one H.264 stream and has no browser, and a web page's video cannot be drawn into the
-own-dash picture (no frames from WKWebView video). So **YouTube บนจอรถ** (`OwnDash/DashVideoScreen`)
-opens m.youtube.com in a landscape WKWebView and shares the phone's screen with the existing
-broadcast extension, which already turns and fits the picture to 1280x528. While it is open the
-map dash is stopped and auto connect held (`DashScreenService.heldForVideo`), the phone stays awake
-(screen share ends when it locks). Closing it writes `stop-broadcast` in the app group; the
-extension sees it within a second and ends the broadcast, then the map dash comes back if it was on.
+First built over screen share, which the owner turned down: the phone cannot lock while sharing. Now
+the video goes into Smart Auto's own dash picture like the map, so it keeps playing with the phone
+locked:
 
-Video only standing still: GPS speed from 10 km/h pauses every `<video>` on the page (again every
-second, for autoplay) and covers it, on the phone and so on the dash; under 3 km/h the cover goes
-and the rider taps play. No location permission keeps it covered. Playback needs a tap, and
-picture in picture is off, so nothing plays outside the page.
+- **Choosing.** `DashYouTubeView` shows m.youtube.com in a WKWebView for browsing and search. Its
+  pages change with `history.pushState`, so the web view's `url` is observed; a watch, Shorts, live
+  or youtu.be link (`YouTubeLink`) is played by our player, and the page is muted, paused and sent
+  back to the list. The page never plays by itself (`mediaTypesRequiringUserActionForPlayback`).
+- **Stream.** YouTubeKit 0.4.10 (SPM) gets the stream URLs: local extraction first, then the
+  library's remote server (`remote-production.youtubekit.dev`, which then sees the video ID). This
+  is outside YouTube's player and terms, so it is for the owner's own TestFlight build, not the App
+  Store, and it can break when YouTube changes. Muxed streams top out at 360p, so a natively playable
+  video-only stream up to 720p plus an m4a audio stream are joined in an `AVMutableComposition`;
+  the muxed stream is the fallback.
+- **Pictures.** `DashVideoPlayer` plays it in AVPlayer (no layer) with an `AVPlayerItemVideoOutput`
+  (BGRA). `DashFrameLoop` pulls the newest picture each frame, fits it to 1280x528 with black bars
+  (`DashVideoLayout`) and draws a red progress line at the bottom, then encodes as usual.
+- **Riding.** From 10 km/h GPS speed (under 3 km/h to go back, `StandstillRule`) the dash draws the
+  map instead; the sound plays on. The owner asked for video while riding; that was declined.
+- **Sound.** AVAudioSession `.playback`/`.moviePlayback`; Now Playing info and remote commands, so
+  helmet headset buttons play/pause and skip 10 s. While it plays the navigation voice speaks over
+  it in the same session and does not deactivate it (`DashVoice.videoHoldsAudio`).
+- **To check in the field.** Whether the player keeps handing over pictures with the phone locked
+  (hardware decoding in the background): the 10-second `OWNDASH` log line adds "Video: N new
+  pictures". If N falls to 0 when locked, the pictures need a software decoder.

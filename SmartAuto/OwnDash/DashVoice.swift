@@ -114,14 +114,20 @@ final class DashVoice: NSObject, AVSpeechSynthesizerDelegate {
         say(text, interrupt: false)
     }
 
+    /// A YouTube video is playing for the dash: the voice speaks over it in the same audio session
+    /// and leaves the session as it is, or the video's sound would stop.
+    static var videoHoldsAudio = false
+
     private func say(_ text: String, interrupt: Bool = true) {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback, mode: .voicePrompt,
-                                    options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
-            try session.setActive(true)
-        } catch {
-            EventLog.record("VOICE", "Audio session failed: \(error.localizedDescription)")
+        if !Self.videoHoldsAudio {
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(.playback, mode: .voicePrompt,
+                                        options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+                try session.setActive(true)
+            } catch {
+                EventLog.record("VOICE", "Audio session failed: \(error.localizedDescription)")
+            }
         }
         if interrupt, synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         let utterance = AVSpeechUtterance(string: text)
@@ -132,7 +138,7 @@ final class DashVoice: NSObject, AVSpeechSynthesizerDelegate {
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor in
-            guard !self.synthesizer.isSpeaking else { return }
+            guard !self.synthesizer.isSpeaking, !Self.videoHoldsAudio else { return }
             // Music back to full volume.
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }

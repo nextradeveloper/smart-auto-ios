@@ -5,6 +5,11 @@ options:
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
+# YouTube streams for the dash video player (DashVideoPlayer).
+packages:
+  YouTubeKit:
+    url: https://github.com/alexeichhorn/YouTubeKit
+    exactVersion: 0.4.10
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -84,6 +89,7 @@ targets:
           - -lresolv
     dependencies:
       - target: SmartAutoBroadcast
+      - package: YouTubeKit
       - framework: Frameworks/Api.xcframework
         embed: false
       - sdk: ReplayKit.framework
@@ -93,6 +99,9 @@ targets:
       - sdk: Accelerate.framework
       - sdk: Network.framework
       - sdk: Security.framework
+      - sdk: AVFoundation.framework
+      - sdk: MediaPlayer.framework
+      - sdk: WebKit.framework
 
   SmartAutoBroadcast:
     type: app-extension

@@ -125,23 +125,6 @@ enum SharedStore {
         return status
     }
 
-    // MARK: Stop request (app -> extension)
-
-    private static var stopRequestURL: URL { containerURL.appendingPathComponent("stop-broadcast") }
-
-    /// The app asks the running broadcast to end (closing the video screen). A file, so the
-    /// extension sees it at once; only a request made after the broadcast started counts.
-    static func requestBroadcastStop() {
-        try? Data(ISO8601DateFormatter().string(from: Date()).utf8).write(to: stopRequestURL, options: .atomic)
-    }
-
-    static func broadcastStopRequested(since start: Date) -> Bool {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: stopRequestURL.path),
-              let written = attributes[.modificationDate] as? Date
-        else { return false }
-        return written > start
-    }
-
     // MARK: Log
 
     static var logURL: URL { containerURL.appendingPathComponent("smartauto.log") }

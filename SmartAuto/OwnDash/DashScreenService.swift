@@ -34,6 +34,8 @@ final class DashScreenService: NSObject, ObservableObject, CLLocationManagerDele
     private let voice = DashVoice()
     private let cameras = SpeedCameraWatch()
     let trips = TripRecorder()
+    /// YouTube on the dash, drawn into our own picture so it carries on with the phone locked.
+    let video = DashVideoPlayer()
     /// Fetches the bike's fuel, range and tyres from ZONTES' service: at start, then every 3 minutes.
     var refreshVehicleData: (@MainActor () async -> Void)?
     private var sceneTicks = 0
@@ -107,6 +109,7 @@ final class DashScreenService: NSObject, ObservableObject, CLLocationManagerDele
                 loop?.requestKeyFrame()
             }
         }
+        loop.video = video.frames
         loop.onAccessUnit = { [weak dash] accessUnit in dash?.push(accessUnit) }
         loop.onPreview = { [weak self] image in
             Task { @MainActor in self?.preview = image }
@@ -293,12 +296,8 @@ final class DashScreenService: NSObject, ObservableObject, CLLocationManagerDele
         if now { autoStart("dash Wi-Fi") }
     }
 
-    /// Set while the video screen shares the phone's screen to the dash: auto connect must not
-    /// start the map, since only one picture can go to the dash.
-    var heldForVideo = false
-
     private func autoStart(_ reason: String) {
-        guard DashSettings.autoConnect, !isMaintainingCache, !heldForVideo else { return }
+        guard DashSettings.autoConnect, !isMaintainingCache else { return }
         autoStopTask?.cancel()
         autoStopTask = nil
         guard !isRunning, !autoSuppressed else { return }
@@ -442,6 +441,8 @@ final class DashFrameLoop {
     private static let keyFrameEverySeconds = 2
 
     var onAccessUnit: ((Data) -> Void)?
+    /// A YouTube video playing for the dash; set before start().
+    var video: DashVideoFrames?
     /// A copy of the frame, five times a second, while previewEnabled.
     var onPreview: ((CGImage) -> Void)?
     var previewEnabled: Bool {
@@ -463,6 +464,7 @@ final class DashFrameLoop {
 
     // Render queue only.
     private var motion = DashMotion()
+    private var moving = false
     private var tickCount = 0
     private var thermal = ProcessInfo.ThermalState.nominal
     private var frameIndex = 0
@@ -530,7 +532,14 @@ final class DashFrameLoop {
         let drawStart = DispatchTime.now().uptimeNanoseconds
         var scene = store.scene()
         (scene.position, scene.course) = motion.step(latest: scene.location, compass: scene.compass, now: scene.date)
-        renderer.draw(scene, in: context)
+        // A video shows only standing still; riding, the map comes back and the sound plays on.
+        moving = StandstillRule.moving(after: scene.location?.speed ?? -1,
+                                       accuracy: scene.location?.horizontalAccuracy ?? -1, wasMoving: moving)
+        if let video, video.isActive, !moving, let picture = video.latest() {
+            drawVideo(picture, progress: video.progress)
+        } else {
+            renderer.draw(scene, in: context)
+        }
         if frameIndex % 4 == 0, previewEnabled, let image = context.makeImage() {
             onPreview?(image)
         }
@@ -553,16 +562,35 @@ final class DashFrameLoop {
         let elapsed = done - statStart
         if elapsed >= 10_000_000_000 {
             let frames = Double(statFrames)
-            log(String(format: "Dash screen: %.1f fps, draw %.1f ms, encode %.1f ms, %.1f KB/frame, thermal %@.",
-                       frames / (Double(elapsed) / 1e9), Double(statDrawNanos) / frames / 1e6,
-                       Double(statEncodeNanos) / frames / 1e6, Double(statBytes) / frames / 1024,
-                       Self.thermalName(ProcessInfo.processInfo.thermalState)))
+            var line = String(format: "Dash screen: %.1f fps, draw %.1f ms, encode %.1f ms, %.1f KB/frame, thermal %@.",
+                              frames / (Double(elapsed) / 1e9), Double(statDrawNanos) / frames / 1e6,
+                              Double(statEncodeNanos) / frames / 1e6, Double(statBytes) / frames / 1024,
+                              Self.thermalName(ProcessInfo.processInfo.thermalState))
+            if let video, video.isActive {
+                // Whether the player keeps handing over pictures with the phone locked.
+                line += " Video: \(video.takeFrameCount()) new pictures, \(moving ? "moving (map shown)" : "standing")."
+            }
+            log(line)
             statFrames = 0
             statDrawNanos = 0
             statEncodeNanos = 0
             statBytes = 0
             statStart = done
         }
+    }
+
+    /// The video fitted to the dash, black bars either side, and a thin progress line at the bottom.
+    private func drawVideo(_ image: CGImage, progress: Double) {
+        let width = CGFloat(context.width)
+        let height = CGFloat(context.height)
+        context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let rect = DashVideoLayout.fit(CGSize(width: image.width, height: image.height),
+                                       in: CGSize(width: width, height: height))
+        context.interpolationQuality = .low
+        context.draw(image, in: rect)
+        context.setFillColor(red: 1, green: 0.16, blue: 0.16, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width * CGFloat(min(max(progress, 0), 1)), height: 4))
     }
 
     private var framesDivisor: Int {
