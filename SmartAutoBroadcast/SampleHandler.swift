@@ -15,6 +15,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var message = ""
     private var streamWidth = 0
     private var streamHeight = 0
+    private let startedAt = Date()
+    private var finishing = false
 
     private func log(_ message: String) {
         EventLog.record("EXT", message)
@@ -124,6 +126,13 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     /// Runs on `stateQueue`.
     private func writeStatusLocked() {
+        if !finishing, SharedStore.broadcastStopRequested(since: startedAt) {
+            finishing = true
+            log("Stop requested by the app.")
+            finishBroadcastWithError(NSError(domain: "SmartAuto", code: 1, userInfo: [
+                NSLocalizedFailureReasonErrorKey: "ปิดวิดีโอแล้ว จอรถกลับไปแสดงแผนที่",
+            ]))
+        }
         SharedStore.writeStatus(BroadcastStatus(
             state: state,
             message: message,

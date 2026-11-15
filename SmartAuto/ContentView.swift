@@ -733,6 +733,7 @@ private struct DashTabView: View {
     @State private var showsSearch = false
     @State private var showsAddStop = false
     @State private var showsMap = false
+    @State private var showsVideo = false
     @State private var previewing: DashDestination?
     @AppStorage(DashSettings.themeKey) private var theme = DashSettings.Theme.dark.rawValue
     @AppStorage(DashSettings.avoidHighwaysKey) private var avoidHighways = false
@@ -827,6 +828,10 @@ private struct DashTabView: View {
                 }
 
                 Section {
+                    Button { showsVideo = true } label: {
+                        Label("YouTube บนจอรถ", systemImage: "play.rectangle.fill")
+                    }
+
                     Button {
                         launcher.launch()
                     } label: {
@@ -872,6 +877,9 @@ private struct DashTabView: View {
             }
             .fullScreenCover(isPresented: $showsMap) {
                 DashMapScreen(dashScreen: dashScreen, navigator: navigator)
+            }
+            .fullScreenCover(isPresented: $showsVideo) {
+                DashVideoScreen(dashScreen: dashScreen)
             }
             .onAppear { dashScreen.previewEnabled = true }
             .onDisappear { dashScreen.previewEnabled = false }

@@ -236,3 +236,18 @@ after 5 km) and within 60 m along each route (`SpeedCameraWatch`). Guiding: the 
 route by distance along it; otherwise within 1 km and 25 degrees of our heading, facing our way
 when `direction` is mapped. Dash pill "กล้อง 450 ม. · 90" (red over the limit), spoken at about
 1 km and 300 m. Thailand's cameras are only partly mapped.
+
+## YouTube on the dash (2026-11-15)
+
+The dash takes one H.264 stream and has no browser, and a web page's video cannot be drawn into the
+own-dash picture (no frames from WKWebView video). So **YouTube บนจอรถ** (`OwnDash/DashVideoScreen`)
+opens m.youtube.com in a landscape WKWebView and shares the phone's screen with the existing
+broadcast extension, which already turns and fits the picture to 1280x528. While it is open the
+map dash is stopped and auto connect held (`DashScreenService.heldForVideo`), the phone stays awake
+(screen share ends when it locks). Closing it writes `stop-broadcast` in the app group; the
+extension sees it within a second and ends the broadcast, then the map dash comes back if it was on.
+
+Video only standing still: GPS speed from 10 km/h pauses every `<video>` on the page (again every
+second, for autoplay) and covers it, on the phone and so on the dash; under 3 km/h the cover goes
+and the rider taps play. No location permission keeps it covered. Playback needs a tap, and
+picture in picture is off, so nothing plays outside the page.

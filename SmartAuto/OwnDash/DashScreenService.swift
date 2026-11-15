@@ -293,8 +293,12 @@ final class DashScreenService: NSObject, ObservableObject, CLLocationManagerDele
         if now { autoStart("dash Wi-Fi") }
     }
 
+    /// Set while the video screen shares the phone's screen to the dash: auto connect must not
+    /// start the map, since only one picture can go to the dash.
+    var heldForVideo = false
+
     private func autoStart(_ reason: String) {
-        guard DashSettings.autoConnect, !isMaintainingCache else { return }
+        guard DashSettings.autoConnect, !isMaintainingCache, !heldForVideo else { return }
         autoStopTask?.cancel()
         autoStopTask = nil
         guard !isRunning, !autoSuppressed else { return }
