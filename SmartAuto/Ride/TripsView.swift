@@ -53,8 +53,7 @@ struct TripsView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.black)
+        .appListStyle()
         .navigationTitle("ทริป")
         .confirmationDialog("ลบทริปที่เลือก?", isPresented: Binding(
             get: { !pendingDeletes.isEmpty }, set: { if !$0 { pendingDeletes = [] } }
@@ -209,8 +208,7 @@ struct TripDetailView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.black)
+        .appListStyle()
         .navigationTitle(trip.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {

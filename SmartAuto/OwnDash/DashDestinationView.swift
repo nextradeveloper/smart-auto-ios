@@ -265,7 +265,7 @@ struct DashDestinationSearch: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .appListStyle()
             .searchable(text: $search.query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "ค้นหาสถานที่")
             .onSubmit(of: .search) { search.submit() }
@@ -538,7 +538,7 @@ struct DashRoutePreview: View {
                         Toggle("เลี่ยงทางหลวง", isOn: $avoidHighways)
                     }
                 }
-                .listStyle(.insetGrouped)
+                .appListStyle()
                 .environment(\.editMode, $editMode)
                 .safeAreaInset(edge: .bottom) { goBar }
             }

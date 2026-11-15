@@ -72,7 +72,7 @@ struct LoginView: View {
                             .frame(maxWidth: .infinity, minHeight: 52)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.white)
+                    .tint(AppTheme.accent)
                     .foregroundStyle(.black)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }

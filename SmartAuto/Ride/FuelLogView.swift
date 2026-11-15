@@ -33,8 +33,7 @@ struct FuelLogView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.black)
+        .appListStyle()
         .navigationTitle("เติมน้ำมัน")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -131,6 +130,7 @@ struct FuelEntryView: View {
                     DatePicker("วันที่", selection: $date)
                 }
             }
+            .appListStyle()
             .navigationTitle(fill == nil ? "บันทึกการเติม" : "แก้ไข")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

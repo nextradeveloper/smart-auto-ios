@@ -37,7 +37,7 @@ struct PairingScannerView: View {
                             .frame(maxWidth: .infinity, minHeight: 48)
                     }
                     .buttonStyle(.bordered)
-                    .tint(.white)
+                    .tint(AppTheme.accent)
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("สแกน QR Code ที่แอป ZONTES Smart ให้สแกนตอนผูกรถ ซึ่งมักอยู่บนกล่องกุญแจ (PKE) ของรถ")

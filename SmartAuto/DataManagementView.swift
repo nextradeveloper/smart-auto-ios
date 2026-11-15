@@ -144,8 +144,7 @@ struct DataManagementView: View {
                 Text("การลบประวัติไม่ใช่การลบบัญชี ZONTES และไม่ลบไฟล์ที่คุณส่งออกไว้")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(AppTheme.background)
+        .appListStyle()
         .navigationTitle("จัดการข้อมูล")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(pendingRemoval?.title ?? "ลบข้อมูล", isPresented: Binding(

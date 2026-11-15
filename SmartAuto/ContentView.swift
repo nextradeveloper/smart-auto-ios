@@ -17,6 +17,7 @@ struct ContentView: View {
         }
         .environmentObject(model)
         .preferredColorScheme(.dark)
+        .tint(AppTheme.accent)
         .alert(
             "Smart Auto",
             isPresented: Binding(
@@ -173,8 +174,10 @@ private struct VehicleDashboardView: View {
                         .padding(.vertical, 32)
                     } else {
                         connectionStrip
+                        dashboardSectionTitle("สถานะรถ")
                         if dynamicTypeSize.isAccessibilitySize { accessibleStatus } else { statusBar }
                         vehicleImage
+                        dashboardSectionTitle("ควบคุมรถ")
                         if dynamicTypeSize.isAccessibilitySize { controlGrid } else { controlWheel }
                         searchButton
                         lastUpdate
@@ -218,9 +221,17 @@ private struct VehicleDashboardView: View {
                 SkeletonBlock().frame(height: 48)
                 SkeletonBlock().frame(height: 48)
             }
-            SkeletonBlock().frame(height: 42)
+            SkeletonBlock().frame(height: 68)
             SkeletonBlock().frame(height: 190)
-            Circle().fill(AppTheme.surface).frame(width: 252, height: 252)
+            if dynamicTypeSize.isAccessibilitySize {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        SkeletonBlock().frame(height: 76)
+                    }
+                }
+            } else {
+                Circle().fill(AppTheme.surface).frame(width: 252, height: 252)
+            }
             SkeletonBlock().frame(height: 44)
         }
         .accessibilityElement(children: .ignore)
@@ -281,9 +292,11 @@ private struct VehicleDashboardView: View {
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
+                Text("รถของฉัน")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
                 Text(model.vehicleTitle.uppercased())
-                    .font(.system(size: 20, weight: .black, design: .rounded))
-                    .tracking(2)
+                    .font(.title2.weight(.bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 if let subtitle = model.vehicleSubtitle {
@@ -299,6 +312,13 @@ private struct VehicleDashboardView: View {
                 refreshAll()
             }
         }
+    }
+
+    private func dashboardSectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var connectionStrip: some View {
@@ -326,36 +346,28 @@ private struct VehicleDashboardView: View {
     }
 
     private var statusBar: some View {
-        HStack(spacing: 12) {
-            Label {
-                Text(model.vehicle?.fuelPercent.map { "\($0)%" } ?? "--")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-            } icon: {
-                Image(systemName: "fuelpump.fill")
-                    .foregroundStyle(.cyan)
-            }
-            Spacer(minLength: 0)
-            Label {
-                Text(batteryVoltage.map { String(format: "%.1f V", $0) } ?? "--")
-                    .font(.subheadline.monospacedDigit().weight(.semibold))
-            } icon: {
-                Image(systemName: batterySymbol)
-                    .foregroundStyle(batteryColor)
-            }
-            .accessibilityLabel("แบตเตอรี่")
-            Spacer(minLength: 0)
-            Rectangle()
-                .fill(.red)
-                .frame(width: 26, height: 2)
-            Text(model.vehicle?.rangeKilometers.map(String.init) ?? "--")
-                .font(.subheadline.monospacedDigit().weight(.bold))
-            Text("km")
+        HStack(alignment: .top, spacing: 8) {
+            statusMetric("น้ำมัน", value: model.vehicle?.fuelPercent.map { "\($0)%" } ?? "—")
+            statusMetric("แบตเตอรี่", value: batteryVoltage.map { String(format: "%.1f V", $0) } ?? "—", color: batteryColor)
+            statusMetric("ระยะทางที่เหลือ", value: model.vehicle?.rangeKilometers.map { "\($0) km" } ?? "—")
+        }
+        .padding(16)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+    }
+
+    private func statusMetric(_ title: String, value: String, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .foregroundStyle(color)
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 42)
-        .background(.white.opacity(0.06), in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var accessibleStatus: some View {
@@ -406,15 +418,16 @@ private struct VehicleDashboardView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 190)
+        .frame(height: 208)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { showsStylePicker = true }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: .topTrailing) {
             Button { showsStylePicker = true } label: {
                 Image(systemName: "paintpalette.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .frame(width: 44, height: 44)
-                    .background(.white.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("เลือกรุ่นและสีรถ")
@@ -600,8 +613,7 @@ private struct VehicleStylePicker: View {
                     }
                 }
             }
-            .background(AppTheme.background)
-            .scrollContentBackground(.hidden)
+            .appListStyle()
             .navigationTitle("รุ่นและสีรถ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -853,9 +865,7 @@ private struct DashTabView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(AppTheme.background)
+            .appListStyle()
             .navigationTitle("จอรถ")
             .sheet(isPresented: $showsSearch) {
                 DashDestinationSearch(dashScreen: dashScreen, navigator: navigator)
@@ -985,11 +995,11 @@ private struct ServiceView: View {
             List {
                 Section {
                     NavigationLink { TripsView(recorder: trips) } label: {
-                        RideLinkRow(symbol: "point.topleft.down.curvedto.point.bottomright.up", tint: .blue, title: "ทริป",
+                        RideLinkRow(symbol: "point.topleft.down.curvedto.point.bottomright.up", tint: AppTheme.accent, title: "ทริป",
                                     value: trips.current != nil ? "กำลังบันทึก" : (trips.trips.isEmpty ? "" : "\(trips.trips.count)"))
                     }
                     NavigationLink { FuelLogView() } label: {
-                        RideLinkRow(symbol: "fuelpump.fill", tint: .orange, title: "เติมน้ำมัน",
+                        RideLinkRow(symbol: "fuelpump.fill", tint: AppTheme.accent, title: "เติมน้ำมัน",
                                     value: fuel.stats.overallKmPerLiter.map { String(format: "%.1f กม./ลิตร", $0) } ?? "")
                     }
                 }
@@ -1012,8 +1022,7 @@ private struct ServiceView: View {
                     .disabled(model.isBusy)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(AppTheme.background)
+            .appListStyle()
             .navigationTitle("ดูแลรถ")
         }
     }
@@ -1029,7 +1038,7 @@ private struct RideLinkRow: View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.black)
                 .frame(width: 30, height: 30)
                 .background(tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             Text(title)
@@ -1106,6 +1115,7 @@ private struct LegacyToolsView: View {
                 NavigationLink("ดู log") { LogView() }
             }
         }
+        .appListStyle()
         .navigationTitle("เครื่องมือจอรถ")
     }
 
@@ -1192,8 +1202,7 @@ private struct AccountView: View {
                                          : "ไม่บันทึกรหัสผ่าน · ลบเซสชันเมื่อออกจากระบบ")
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(AppTheme.background)
+            .appListStyle()
             .navigationTitle("บัญชี")
         }
     }

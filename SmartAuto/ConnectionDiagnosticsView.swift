@@ -204,8 +204,7 @@ struct ConnectionDiagnosticsView: View {
                 Text("หากค้นหารถหรือจอไม่พบ ให้ตรวจสิทธิ์ Bluetooth และเครือข่ายภายใน ส่วนการจำจุดจอดเบื้องหลังใช้สิทธิ์ตำแหน่งตลอดเวลา")
             }
         }
-        .scrollContentBackground(.hidden)
-        .background(AppTheme.background)
+        .appListStyle()
         .navigationTitle("ตรวจการเชื่อมต่อ")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { checks.start(); refreshPermissions() }

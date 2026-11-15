@@ -87,7 +87,7 @@ struct DashYouTubeView: View {
 
             if player.duration > 0 {
                 ProgressView(value: min(player.position, player.duration), total: player.duration)
-                    .tint(.red)
+                    .tint(AppTheme.accent)
                 HStack {
                     Text(Self.clock(player.position))
                     Spacer()
