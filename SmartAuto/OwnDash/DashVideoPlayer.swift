@@ -5,13 +5,24 @@ import MediaPlayer
 import QuartzCore
 import YouTubeKit
 
+enum DashVideoQuality: String, CaseIterable {
+    case fast, sharp
+
+    var label: String {
+        switch self {
+        case .fast: return "เปิดเร็ว (สูงสุด 360p)"
+        case .sharp: return "ภาพชัด (สูงสุด 720p)"
+        }
+    }
+}
+
 /// Plays a YouTube video for the dash without sharing the phone's screen: AVPlayer plays the stream
 /// (sound to the phone's output, the helmet headset), and the dash frame loop takes its pictures
 /// from `frames`, so it keeps going with the phone locked like the map does.
 ///
 /// The stream comes straight from YouTube through YouTubeKit (outside YouTube's own player, so not
-/// for the App Store). A muxed stream starts without preparing separate video and audio tracks;
-/// when unavailable, the player combines separate tracks instead.
+/// for the App Store). Fast mode prefers a muxed stream; sharp mode can combine separate tracks
+/// for up to 720p when available.
 @MainActor
 final class DashVideoPlayer: ObservableObject {
     @Published private(set) var videoID: String?
@@ -21,6 +32,7 @@ final class DashVideoPlayer: ObservableObject {
     @Published private(set) var position: Double = 0
     @Published private(set) var duration: Double = 0
     @Published var error: String?
+    @Published private(set) var quality = DashVideoQuality(rawValue: UserDefaults.standard.string(forKey: "dashVideoQuality") ?? "") ?? .fast
 
     /// Read by the dash render queue.
     nonisolated let frames = DashVideoFrames()
@@ -38,8 +50,17 @@ final class DashVideoPlayer: ObservableObject {
         }
     }
 
-    func play(videoID: String) {
-        guard videoID != self.videoID || player.currentItem == nil else {
+    func setQuality(_ quality: DashVideoQuality) {
+        guard quality != self.quality else { return }
+        self.quality = quality
+        UserDefaults.standard.set(quality.rawValue, forKey: "dashVideoQuality")
+        if let videoID {
+            play(videoID: videoID, force: true, resumeAt: position, shouldPlay: isPlaying || isLoading)
+        }
+    }
+
+    func play(videoID: String, force: Bool = false, resumeAt: Double = 0, shouldPlay: Bool = true) {
+        guard force || videoID != self.videoID || player.currentItem == nil else {
             if !isPlaying { resume() }
             return
         }
@@ -55,6 +76,7 @@ final class DashVideoPlayer: ObservableObject {
         error = nil
         isLoading = true
         isPlaying = false
+        let quality = self.quality
         log("Loading \(videoID).")
         loadTimeoutTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 30_000_000_000)
@@ -67,10 +89,10 @@ final class DashVideoPlayer: ObservableObject {
         loadTask = Task { [weak self] in
             do {
                 let video = YouTube(videoID: videoID, methods: [.local, .remote])
-                let item = try await Self.makeItem(for: video)
+                let item = try await Self.makeItem(for: video, quality: quality)
                 guard let self, !Task.isCancelled, self.videoID == videoID else { return }
                 self.loadTimeoutTask?.cancel()
-                self.start(item, title: "")
+                self.start(item, title: "", resumeAt: resumeAt, shouldPlay: shouldPlay)
                 // Metadata is optional and must not hold up playback.
                 let name = ((try? await video.metadata) ?? nil)?.title ?? ""
                 guard !Task.isCancelled, self.videoID == videoID else { return }
@@ -131,10 +153,11 @@ final class DashVideoPlayer: ObservableObject {
 
     // MARK: Loading
 
-    private static func makeItem(for video: YouTube) async throws -> AVPlayerItem {
+    private static func makeItem(for video: YouTube, quality: DashVideoQuality) async throws -> AVPlayerItem {
         let streams = try await video.streams.filter(\.isNativelyPlayable)
-        if let muxed = streams.filter(\.includesVideoAndAudioTrack)
-            .max(by: { ($0.videoResolution ?? 0) < ($1.videoResolution ?? 0) }) {
+        let muxed = streams.filter(\.includesVideoAndAudioTrack)
+            .max { ($0.videoResolution ?? 0) < ($1.videoResolution ?? 0) }
+        if quality == .fast, let muxed {
             EventLog.record("YT", "Playing \(muxed.videoResolution ?? 0)p muxed stream.")
             return AVPlayerItem(url: muxed.url)
         }
@@ -145,10 +168,15 @@ final class DashVideoPlayer: ObservableObject {
         let audioOnly = streams
             .filter { $0.includesAudioTrack && !$0.includesVideoTrack && $0.fileExtension == .m4a }
             .max { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }
-        guard let videoOnly, let audioOnly else { throw URLError(.resourceUnavailable) }
-        let item = try await composed(video: videoOnly.url, audio: audioOnly.url)
-        EventLog.record("YT", "Playing \(videoOnly.videoResolution ?? 0)p video with separate audio.")
-        return item
+        if let videoOnly, let audioOnly,
+           muxed.map({ (videoOnly.videoResolution ?? 0) > ($0.videoResolution ?? 0) }) ?? true,
+           let item = try? await composed(video: videoOnly.url, audio: audioOnly.url) {
+            EventLog.record("YT", "Playing \(videoOnly.videoResolution ?? 0)p video with separate audio.")
+            return item
+        }
+        guard let muxed else { throw URLError(.resourceUnavailable) }
+        EventLog.record("YT", "Playing \(muxed.videoResolution ?? 0)p muxed stream.")
+        return AVPlayerItem(url: muxed.url)
     }
 
     /// One item from a video-only and an audio-only stream.
@@ -171,7 +199,7 @@ final class DashVideoPlayer: ObservableObject {
         return AVPlayerItem(asset: composition)
     }
 
-    private func start(_ item: AVPlayerItem, title: String) {
+    private func start(_ item: AVPlayerItem, title: String, resumeAt: Double, shouldPlay: Bool) {
         self.title = title
         isLoading = false
         frames.attach(item)
@@ -185,7 +213,11 @@ final class DashVideoPlayer: ObservableObject {
         }
         player.replaceCurrentItem(with: item)
         setUpRemoteCommands()
-        resume()
+        if resumeAt > 0 {
+            player.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+            position = resumeAt
+        }
+        if shouldPlay { resume() } else { updateNowPlaying() }
         log("Playing \(videoID ?? "") (\(title)).")
     }
 

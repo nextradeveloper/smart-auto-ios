@@ -69,6 +69,16 @@ struct DashYouTubeView: View {
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(2)
 
+            Picker("ความชัดวิดีโอ", selection: Binding(
+                get: { player.quality },
+                set: { player.setQuality($0) }
+            )) {
+                ForEach(DashVideoQuality.allCases, id: \.self) { quality in
+                    Text(quality.label).tag(quality)
+                }
+            }
+            .pickerStyle(.menu)
+
             if let error = player.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
