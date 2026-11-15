@@ -10,8 +10,8 @@ import YouTubeKit
 /// from `frames`, so it keeps going with the phone locked like the map does.
 ///
 /// The stream comes straight from YouTube through YouTubeKit (outside YouTube's own player, so not
-/// for the App Store). Muxed streams top out at 360p, so a 720p video track with a separate audio
-/// track is preferred when both play natively.
+/// for the App Store). A muxed stream starts without preparing separate video and audio tracks;
+/// when unavailable, the player combines separate tracks instead.
 @MainActor
 final class DashVideoPlayer: ObservableObject {
     @Published private(set) var videoID: String?
@@ -133,6 +133,11 @@ final class DashVideoPlayer: ObservableObject {
 
     private static func makeItem(for video: YouTube) async throws -> AVPlayerItem {
         let streams = try await video.streams.filter(\.isNativelyPlayable)
+        if let muxed = streams.filter(\.includesVideoAndAudioTrack)
+            .max(by: { ($0.videoResolution ?? 0) < ($1.videoResolution ?? 0) }) {
+            EventLog.record("YT", "Playing \(muxed.videoResolution ?? 0)p muxed stream.")
+            return AVPlayerItem(url: muxed.url)
+        }
         // 720p at most: the dash is 528 rows, and the picture is scaled on the phone's CPU.
         let videoOnly = streams
             .filter { $0.includesVideoTrack && !$0.includesAudioTrack && ($0.videoResolution ?? 0) <= 720 }
@@ -140,18 +145,10 @@ final class DashVideoPlayer: ObservableObject {
         let audioOnly = streams
             .filter { $0.includesAudioTrack && !$0.includesVideoTrack && $0.fileExtension == .m4a }
             .max { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }
-        let muxed = streams
-            .filter(\.includesVideoAndAudioTrack)
-            .max { ($0.videoResolution ?? 0) < ($1.videoResolution ?? 0) }
-
-        if let videoOnly, let audioOnly, (videoOnly.videoResolution ?? 0) > (muxed?.videoResolution ?? 0),
-           let item = try? await composed(video: videoOnly.url, audio: audioOnly.url) {
-            EventLog.record("YT", "Playing \(videoOnly.videoResolution ?? 0)p video with separate audio.")
-            return item
-        }
-        guard let muxed else { throw URLError(.resourceUnavailable) }
-        EventLog.record("YT", "Playing \(muxed.videoResolution ?? 0)p muxed stream.")
-        return AVPlayerItem(url: muxed.url)
+        guard let videoOnly, let audioOnly else { throw URLError(.resourceUnavailable) }
+        let item = try await composed(video: videoOnly.url, audio: audioOnly.url)
+        EventLog.record("YT", "Playing \(videoOnly.videoResolution ?? 0)p video with separate audio.")
+        return item
     }
 
     /// One item from a video-only and an audio-only stream.
