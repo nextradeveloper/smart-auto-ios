@@ -444,7 +444,7 @@ private struct VehicleDashboardView: View {
 
     private func controlWheel(diameter: CGFloat) -> some View {
         let scale = diameter / 252
-        ZStack {
+        return ZStack {
             Circle()
                 .fill(AppTheme.surface)
                 .overlay { Circle().stroke(.white.opacity(0.08)) }
