@@ -26,6 +26,7 @@ final class DashVideoPlayer: ObservableObject {
     nonisolated let frames = DashVideoFrames()
     private let player = AVPlayer()
     private var loadTask: Task<Void, Never>?
+    private var loadTimeoutTask: Task<Void, Never>?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var remoteCommandsReady = false
@@ -43,6 +44,7 @@ final class DashVideoPlayer: ObservableObject {
             return
         }
         loadTask?.cancel()
+        loadTimeoutTask?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
         frames.attach(nil)
@@ -54,15 +56,29 @@ final class DashVideoPlayer: ObservableObject {
         isLoading = true
         isPlaying = false
         log("Loading \(videoID).")
+        loadTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard let self, !Task.isCancelled, self.videoID == videoID, self.isLoading else { return }
+            self.loadTask?.cancel()
+            self.isLoading = false
+            self.error = "เปิดวิดีโอใช้เวลานานเกินไป ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง"
+            self.log("Timed out loading \(videoID).")
+        }
         loadTask = Task { [weak self] in
             do {
                 let video = YouTube(videoID: videoID, methods: [.local, .remote])
                 let item = try await Self.makeItem(for: video)
-                let name = ((try? await video.metadata) ?? nil)?.title ?? ""
                 guard let self, !Task.isCancelled, self.videoID == videoID else { return }
-                self.start(item, title: name)
+                self.loadTimeoutTask?.cancel()
+                self.start(item, title: "")
+                // Metadata is optional and must not hold up playback.
+                let name = ((try? await video.metadata) ?? nil)?.title ?? ""
+                guard !Task.isCancelled, self.videoID == videoID else { return }
+                self.title = name
+                self.updateNowPlaying()
             } catch {
                 guard let self, !Task.isCancelled, self.videoID == videoID else { return }
+                self.loadTimeoutTask?.cancel()
                 self.isLoading = false
                 self.error = "เปิดวิดีโอนี้ไม่ได้ ลองวิดีโออื่น"
                 self.log("Could not load \(videoID): \(error.localizedDescription)")
@@ -98,6 +114,7 @@ final class DashVideoPlayer: ObservableObject {
 
     func stop() {
         loadTask?.cancel()
+        loadTimeoutTask?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
         frames.attach(nil)
