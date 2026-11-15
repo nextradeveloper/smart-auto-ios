@@ -1270,6 +1270,7 @@ private struct AccountView: View {
                                 }
                             }
                     }
+                    }
 
                     Button(isBluetoothOnly ? "เลิกเชื่อมรถคันนี้" : "ออกจากระบบ", role: .destructive) { model.logout() }
                         .frame(maxWidth: .infinity, minHeight: 44)
