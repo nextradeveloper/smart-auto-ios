@@ -766,20 +766,25 @@ private struct DashTabView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 0) {
                     Button { showsMap = true } label: { screenPreview }
                         .buttonStyle(.plain)
-                        .listRowInsets(EdgeInsets())
-                    statusRow
+                            .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+                        statusRow.padding(14)
+                        Divider()
                     Toggle("เปิดจออัตโนมัติ", isOn: $autoConnect)
+                            .padding(14)
                         .onChange(of: autoConnect) { _ in dashScreen.autoConnectChanged() }
-                }
+                    }
+                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
 
-                Section {
+                    AppPanel {
+                        VStack(alignment: .leading, spacing: 14) {
+                            AppSectionTitle(title: navigator.isNavigating ? "กำลังนำทาง" : "จุดหมาย")
                     if navigator.isNavigating {
                         DashGuidanceBanner(navigator: navigator)
-                            .padding(.vertical, 6)
                         if let preparing = maps.preparing {
                             ProgressView(value: Double(preparing.done), total: Double(max(preparing.total, 1))) {
                                 Text("แผนที่ \(preparing.done)/\(preparing.total)")
@@ -805,6 +810,7 @@ private struct DashTabView: View {
                                     .controlSize(.small)
                             }
                         }
+                                Divider()
                         Button { showsAddStop = true } label: {
                             Label("เพิ่มจุดแวะ", systemImage: "plus.circle.fill")
                         }
@@ -814,60 +820,82 @@ private struct DashTabView: View {
                             .buttonStyle(.plain)
                         ForEach(Array(navigator.recents.prefix(3))) { place in
                             Button { previewing = place } label: { RecentPlaceRow(place: place) }
+                                        .buttonStyle(.plain)
                         }
                     }
+                        }
                 }
 
-                Section {
+                    AppPanel {
+                        VStack(alignment: .leading, spacing: 14) {
+                            AppSectionTitle(title: "การแสดงผลและเส้นทาง")
                     Toggle("เสียงนำทาง", isOn: $voice)
+                            Divider()
                     Toggle("เตือนกล้องตรวจจับความเร็ว", isOn: $speedCameras)
+                            Divider()
                     Toggle("เลี่ยงทางด่วน/มอเตอร์เวย์", isOn: $avoidTolls)
+                            Divider()
                     Toggle("เลี่ยงทางหลวง", isOn: $avoidHighways)
+                            Divider()
                     Picker("ธีม", selection: $theme) {
                         ForEach(DashSettings.Theme.allCases) { option in
                             Text(option.title).tag(option.rawValue)
                         }
                     }
                     .pickerStyle(.segmented)
+                            Divider()
                     Picker("มุมมอง", selection: $threeD) {
                         Text("2D").tag(false)
                         Text("3D").tag(true)
                     }
                     .pickerStyle(.segmented)
+                            Divider()
                     Picker("แผนที่", selection: $mapOnRight) {
                         Text("แผนที่ซ้าย").tag(false)
                         Text("แผนที่ขวา").tag(true)
                     }
                     .pickerStyle(.segmented)
+                        }
                 }
 
-                Section {
+                    AppPanel {
+                        VStack(alignment: .leading, spacing: 0) {
+                            AppSectionTitle(title: "เครื่องมือ").padding(.bottom, 8)
                     Button { showsVideo = true } label: {
-                        Label("YouTube บนจอรถ", systemImage: "play.rectangle.fill")
+                                toolRow("YouTube บนจอรถ", symbol: "play.rectangle.fill")
                     }
+                            .buttonStyle(.plain)
+                            Divider().padding(.leading, 40)
 
                     Button {
                         launcher.launch()
                     } label: {
-                        Label("แชร์หน้าจอ", systemImage: "rectangle.on.rectangle")
+                                toolRow("แชร์หน้าจอ", symbol: "rectangle.on.rectangle")
                     }
+                            .buttonStyle(.plain)
                     .disabled(dashScreen.isRunning)
                     .background(BroadcastPickerHost(launcher: launcher).frame(width: 1, height: 1))
+                            Divider().padding(.leading, 40)
 
                     NavigationLink {
                         DashcamView()
                     } label: {
-                        Label("กล้องรถ", systemImage: "video")
+                                toolRow("กล้องรถ", symbol: "video")
                     }
+                            Divider().padding(.leading, 40)
 
                     NavigationLink {
                         LegacyToolsView()
                     } label: {
-                        Label("ตั้งค่าจอและ log", systemImage: "slider.horizontal.3")
+                                toolRow("ตั้งค่าจอและ log", symbol: "slider.horizontal.3")
+                            }
+                        }
                     }
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
             }
-            .appListStyle()
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("จอรถ")
             .sheet(isPresented: $showsSearch) {
                 DashDestinationSearch(dashScreen: dashScreen, navigator: navigator)
@@ -896,6 +924,19 @@ private struct DashTabView: View {
             .onAppear { dashScreen.previewEnabled = true }
             .onDisappear { dashScreen.previewEnabled = false }
         }
+    }
+
+    private func toolRow(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 12) {
+            AppRowIcon(symbol: symbol)
+            Text(title).foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 
     /// The dash as it is now, at its own shape (1280x528). Tap for the full-screen map.
@@ -994,37 +1035,52 @@ private struct ServiceView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    AppSectionTitle(title: "การขับขี่")
+                    AppPanel {
+                        VStack(spacing: 0) {
                     NavigationLink { TripsView(recorder: trips) } label: {
-                        RideLinkRow(symbol: "point.topleft.down.curvedto.point.bottomright.up", tint: AppTheme.accent, title: "ทริป",
+                        RideLinkRow(symbol: "point.topleft.down.curvedto.point.bottomright.up", title: "ทริป",
                                     value: trips.current != nil ? "กำลังบันทึก" : (trips.trips.isEmpty ? "" : "\(trips.trips.count)"))
                     }
+                            Divider().padding(.leading, 40)
                     NavigationLink { FuelLogView() } label: {
-                        RideLinkRow(symbol: "fuelpump.fill", tint: AppTheme.accent, title: "เติมน้ำมัน",
+                        RideLinkRow(symbol: "fuelpump.fill", title: "เติมน้ำมัน",
                                     value: fuel.stats.overallKmPerLiter.map { String(format: "%.1f กม./ลิตร", $0) } ?? "")
                     }
+                        }
                 }
 
-                Section("ข้อมูลรถ") {
+                    AppSectionTitle(title: "ข้อมูลรถ")
+                    AppPanel {
+                        VStack(spacing: 12) {
                     MetricRow(title: "แบตเตอรี่", value: model.vehicle?.batteryVoltage.map { String(format: "%.1f V", $0) } ?? "--")
+                            Divider()
                     MetricRow(title: "ลมยางหน้า", value: model.vehicle?.frontTireKPa.map { "\($0) kPa" } ?? "--")
+                            Divider()
                     MetricRow(title: "ลมยางหลัง", value: model.vehicle?.rearTireKPa.map { "\($0) kPa" } ?? "--")
+                            Divider()
                     MetricRow(title: "ระยะถึงเช็กระยะ", value: model.vehicle?.maintenanceKilometers.map { "\($0) km" } ?? "--")
+                            Divider()
                     MetricRow(title: "ดาวเทียม", value: model.vehicle?.satelliteCount.map(String.init) ?? "--")
+                        }
                 }
                 .redacted(reason: model.vehicle == nil && model.isBusy ? .placeholder : [])
 
-                Section {
                     Button {
                         Task { await model.refresh() }
                     } label: {
                         Label("รีเฟรชข้อมูลรถ", systemImage: "arrow.clockwise")
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
+                    .buttonStyle(.bordered)
                     .disabled(model.isBusy)
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
             }
-            .appListStyle()
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("ดูแลรถ")
         }
     }
@@ -1032,23 +1088,23 @@ private struct ServiceView: View {
 
 private struct RideLinkRow: View {
     let symbol: String
-    let tint: Color
     let title: String
     let value: String
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.black)
-                .frame(width: 30, height: 30)
-                .background(tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            AppRowIcon(symbol: symbol)
             Text(title)
             Spacer(minLength: 8)
             Text(value)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 }
 
@@ -1151,62 +1207,97 @@ private struct AccountView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    AppPanel {
                     HStack(spacing: 14) {
                         Image(systemName: isBluetoothOnly ? "qrcode" : "person.crop.circle.fill")
-                            .font(.system(size: 46))
-                            .foregroundStyle(.cyan)
+                                .font(.system(size: 36, weight: .medium))
+                            .foregroundStyle(AppTheme.accent)
+                                .frame(width: 52, height: 52)
+                                .background(AppTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(isBluetoothOnly ? "เชื่อมด้วย QR Code" : model.session?.account ?? "")
                                 .font(.headline)
+                                    .lineLimit(2)
                             Text(isBluetoothOnly ? "สั่งรถผ่าน Bluetooth ไม่ใช้บัญชี ZONTES" : "ZONTES Smart")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                            Spacer(minLength: 0)
                     }
-                    .padding(.vertical, 8)
                 }
 
-                Section("รถที่เชื่อมต่อ") {
+                    AppSectionTitle(title: "รถที่เชื่อมต่อ")
+                    AppPanel {
+                        VStack(spacing: 12) {
                     LabeledContent("ชื่อรถ", value: model.vehicle == nil ? "--" : model.vehicleTitle)
+                            Divider()
                     LabeledContent("PKE Code", value: masked(model.vehicle?.carCode ?? model.session?.carCode ?? ""))
+                            Divider()
                     LabeledContent("สิทธิ์", value: model.session?.isOwner == true ? "เจ้าของรถ" : "ผู้ได้รับอนุญาต")
+                        }
                 }
 
-                Section("การตั้งค่า") {
+                    AppSectionTitle(title: "การตั้งค่า")
+                    AppPanel {
+                        VStack(spacing: 0) {
                     NavigationLink {
                         ConnectionDiagnosticsView(bluetooth: bluetooth, dashScreen: dashScreen)
                     } label: {
-                        Label("ตรวจการเชื่อมต่อ", systemImage: "antenna.radiowaves.left.and.right")
+                                accountRow("ตรวจการเชื่อมต่อ", symbol: "antenna.radiowaves.left.and.right")
                     }
+                            Divider().padding(.leading, 40)
                     NavigationLink {
                         DataManagementView(dashScreen: dashScreen, parking: parking)
                     } label: {
-                        Label("จัดการข้อมูล", systemImage: "externaldrive")
+                                accountRow("จัดการข้อมูล", symbol: "externaldrive")
+                            }
+                        }
                     }
-                }
 
-                Section("เกี่ยวกับแอปและข้อมูล") {
+                    AppSectionTitle(title: "เกี่ยวกับแอปและข้อมูล")
+                    AppPanel {
+                        VStack(spacing: 0) {
                     ForEach(AppPolicy.allCases) { policy in
                         NavigationLink {
                             AppPolicyView(policy: policy)
                         } label: {
-                            Label(policy.title, systemImage: policy.symbol)
+                                    accountRow(policy.title, symbol: policy.symbol)
                         }
+                                if policy.id != AppPolicy.allCases.last?.id {
+                                    Divider().padding(.leading, 40)
+                                }
+                            }
                     }
-                }
 
-                Section {
                     Button(isBluetoothOnly ? "เลิกเชื่อมรถคันนี้" : "ออกจากระบบ", role: .destructive) { model.logout() }
-                } footer: {
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(.bordered)
                     Text(isBluetoothOnly ? "ลบรหัสรถที่ได้จาก QR Code ออกจากเครื่อง สแกนใหม่ได้ทุกเมื่อ"
                                          : "ไม่บันทึกรหัสผ่าน · ลบเซสชันเมื่อออกจากระบบ")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
             }
-            .appListStyle()
+            .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("บัญชี")
         }
+    }
+
+    private func accountRow(_ title: String, symbol: String) -> some View {
+        HStack(spacing: 12) {
+            AppRowIcon(symbol: symbol)
+            Text(title).foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 
     private var isBluetoothOnly: Bool { model.session?.isBluetoothOnly == true }
