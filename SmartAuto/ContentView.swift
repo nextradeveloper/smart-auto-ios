@@ -141,58 +141,14 @@ private struct VehicleDashboardView: View {
         ZStack {
             AppTheme.background.ignoresSafeArea()
 
-            ScrollView {
-                VStack(spacing: 16) {
-                    header
-                    if bluetooth.requiresRelock {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label(bluetooth.signalInProgress ? "กำลังส่งสัญญาณและล็อกกลับ" : "ยังยืนยันการล็อกกลับไม่ได้",
-                                  systemImage: "exclamationmark.triangle.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.orange)
-                            if !bluetooth.signalInProgress {
-                                Button("ตรวจสอบและล็อกรถ") { showsFinder = true }
-                                    .buttonStyle(.bordered)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius))
-                    }
-                    if model.vehicle == nil && model.isBusy {
-                        dashboardSkeleton
-                    } else if model.hasNoVehicle {
-                        VStack(spacing: 16) {
-                            Image(systemName: "motorcycle").font(.largeTitle).foregroundStyle(.secondary)
-                            Text("ยังไม่มีรถที่พร้อมใช้งาน").font(.headline)
-                            Text("ตรวจสอบการผูกรถใน ZONTES Smart แล้วกลับมาลองอีกครั้ง")
-                                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                            Button("ตรวจสอบอีกครั้ง") { Task { await model.refresh() } }
-                                .buttonStyle(.borderedProminent)
-                            Button("เปลี่ยนบัญชี") { model.logout() }
-                        }
-                        .padding(.vertical, 32)
-                    } else {
-                        connectionStrip
-                        dashboardSectionTitle("สถานะรถ")
-                        if dynamicTypeSize.isAccessibilitySize { accessibleStatus } else { statusBar }
-                        vehicleImage
-                        dashboardSectionTitle("ควบคุมรถ")
-                        if dynamicTypeSize.isAccessibilitySize { controlGrid } else { controlWheel }
-                        searchButton
-                        lastUpdate
-                        if model.vehicle == nil {
-                            Text("โหลดข้อมูลรถไม่สำเร็จ แตะรีเฟรชเพื่อลองอีกครั้ง")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+            if dynamicTypeSize.isAccessibilitySize {
+                ScrollView { dashboardContent(compact: false) }
+            } else {
+                GeometryReader { proxy in
+                    dashboardContent(compact: proxy.size.height < 700)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-            .frame(maxHeight: .infinity, alignment: .top)
         }
         .sheet(isPresented: $showsStylePicker) {
             VehicleStylePicker()
@@ -215,14 +171,65 @@ private struct VehicleDashboardView: View {
         }
     }
 
-    private var dashboardSkeleton: some View {
-        VStack(spacing: 16) {
+    @ViewBuilder
+    private func dashboardContent(compact: Bool) -> some View {
+        VStack(spacing: compact ? 6 : 10) {
+            header
+            if bluetooth.requiresRelock {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(bluetooth.signalInProgress ? "กำลังส่งสัญญาณและล็อกกลับ" : "ยังยืนยันการล็อกกลับไม่ได้",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    if !bluetooth.signalInProgress {
+                        Button("ตรวจสอบและล็อกรถ") { showsFinder = true }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(compact ? 10 : 16)
+                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius))
+            }
+            if model.vehicle == nil && model.isBusy {
+                dashboardSkeleton(compact: compact)
+            } else if model.hasNoVehicle {
+                VStack(spacing: 16) {
+                    Image(systemName: "motorcycle").font(.largeTitle).foregroundStyle(.secondary)
+                    Text("ยังไม่มีรถที่พร้อมใช้งาน").font(.headline)
+                    Text("ตรวจสอบการผูกรถใน ZONTES Smart แล้วกลับมาลองอีกครั้ง")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("ตรวจสอบอีกครั้ง") { Task { await model.refresh() } }
+                        .buttonStyle(.borderedProminent)
+                    Button("เปลี่ยนบัญชี") { model.logout() }
+                }
+                .padding(.vertical, 32)
+            } else {
+                connectionStrip
+                vehicleImage(height: compact ? 86 : 132)
+                if dynamicTypeSize.isAccessibilitySize { accessibleStatus } else { statusBar(compact: compact) }
+                if dynamicTypeSize.isAccessibilitySize { controlGrid } else { controlWheel(diameter: compact ? 210 : 236) }
+                searchButton
+                if !compact { lastUpdate }
+                if model.vehicle == nil {
+                    Text("โหลดข้อมูลรถไม่สำเร็จ แตะรีเฟรชเพื่อลองอีกครั้ง")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, compact ? 4 : 8)
+        .padding(.bottom, compact ? 4 : 12)
+    }
+
+    private func dashboardSkeleton(compact: Bool) -> some View {
+        VStack(spacing: compact ? 6 : 10) {
             HStack(spacing: 8) {
                 SkeletonBlock().frame(height: 48)
                 SkeletonBlock().frame(height: 48)
             }
-            SkeletonBlock().frame(height: 68)
-            SkeletonBlock().frame(height: 190)
+            SkeletonBlock().frame(height: compact ? 86 : 132)
+            SkeletonBlock().frame(height: compact ? 46 : 54)
             if dynamicTypeSize.isAccessibilitySize {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(0..<4, id: \.self) { _ in
@@ -230,7 +237,7 @@ private struct VehicleDashboardView: View {
                     }
                 }
             } else {
-                Circle().fill(AppTheme.surface).frame(width: 252, height: 252)
+                Circle().fill(AppTheme.surface).frame(width: compact ? 210 : 236, height: compact ? 210 : 236)
             }
             SkeletonBlock().frame(height: 44)
         }
@@ -296,9 +303,9 @@ private struct VehicleDashboardView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Text(model.vehicleTitle.uppercased())
-                    .font(.title2.weight(.bold))
+                    .font(.system(.title2, design: .rounded, weight: .bold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.75)
                 if let subtitle = model.vehicleSubtitle {
                     Text(subtitle)
                         .font(.caption)
@@ -312,13 +319,6 @@ private struct VehicleDashboardView: View {
                 refreshAll()
             }
         }
-    }
-
-    private func dashboardSectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.headline)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private var connectionStrip: some View {
@@ -345,28 +345,29 @@ private struct VehicleDashboardView: View {
         }
     }
 
-    private var statusBar: some View {
-        HStack(alignment: .top, spacing: 8) {
+    private func statusBar(compact: Bool) -> some View {
+        HStack(alignment: .center, spacing: 0) {
             statusMetric("น้ำมัน", value: model.vehicle?.fuelPercent.map { "\($0)%" } ?? "—")
+            Divider().frame(height: compact ? 28 : 34)
             statusMetric("แบตเตอรี่", value: batteryVoltage.map { String(format: "%.1f V", $0) } ?? "—", color: batteryColor)
+            Divider().frame(height: compact ? 28 : 34)
             statusMetric("ระยะทางที่เหลือ", value: model.vehicle?.rangeKilometers.map { "\($0) km" } ?? "—")
         }
-        .padding(16)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .padding(.vertical, compact ? 4 : 8)
     }
 
     private func statusMetric(_ title: String, value: String, color: Color = .primary) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(spacing: 2) {
             Text(title)
-                .font(.caption)
+                .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
             Text(value)
-                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .font(.body.monospacedDigit().weight(.semibold))
                 .foregroundStyle(color)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
@@ -409,7 +410,7 @@ private struct VehicleDashboardView: View {
         return .red
     }
 
-    private var vehicleImage: some View {
+    private func vehicleImage(height: CGFloat) -> some View {
         ZStack {
             if let url = model.vehicleImageURL {
                 VehicleArtwork(url: url, maxPixelSize: 900)
@@ -418,9 +419,7 @@ private struct VehicleDashboardView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 208)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .frame(height: height)
         .contentShape(Rectangle())
         .onTapGesture { showsStylePicker = true }
         .overlay(alignment: .topTrailing) {
@@ -428,6 +427,7 @@ private struct VehicleDashboardView: View {
                 Image(systemName: "paintpalette.fill")
                     .font(.system(size: 14, weight: .semibold))
                     .frame(width: 44, height: 44)
+                    .background(.black.opacity(0.35), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("เลือกรุ่นและสีรถ")
@@ -442,55 +442,56 @@ private struct VehicleDashboardView: View {
             .padding(36)
     }
 
-    private var controlWheel: some View {
+    private func controlWheel(diameter: CGFloat) -> some View {
+        let scale = diameter / 252
         ZStack {
             Circle()
                 .fill(AppTheme.surface)
                 .overlay { Circle().stroke(.white.opacity(0.08)) }
 
-            wheelDivider.rotationEffect(.degrees(45))
-            wheelDivider.rotationEffect(.degrees(-45))
+            wheelDivider(height: 236 * scale).rotationEffect(.degrees(45))
+            wheelDivider(height: 236 * scale).rotationEffect(.degrees(-45))
 
             Group {
                 WheelButton(title: "ฝาถัง", systemImage: "fuelpump.fill",
                             isActive: justOpened == .fuelLid,
                             isWorking: bluetooth.commandInProgress == .fuelLid) { run(.fuelLid) }
-                    .offset(y: -82)
+                    .offset(y: -82 * scale)
 
                 WheelButton(title: "ล็อก", systemImage: "lock.fill",
                             isActive: isLocked == true,
                             isWorking: bluetooth.commandInProgress == .lock) { run(.lock) }
-                    .offset(x: -82)
+                    .offset(x: -82 * scale)
 
                 WheelButton(title: "ปลดล็อก", systemImage: "lock.open.fill",
                             isActive: isLocked == false,
                             isWorking: bluetooth.commandInProgress == .unlock) { run(.unlock) }
-                    .offset(x: 82)
+                    .offset(x: 82 * scale)
 
                 WheelButton(title: "เบาะ", systemImage: VehicleCommand.seat.systemImage,
                             isActive: justOpened == .seat,
                             isWorking: bluetooth.commandInProgress == .seat) { run(.seat) }
-                    .offset(y: 82)
+                    .offset(y: 82 * scale)
             }
             .disabled(!bluetooth.status.isPositive || bluetooth.signalInProgress || bluetooth.commandInProgress != nil)
 
             Image(systemName: bluetooth.status.isPositive ? "bolt.fill" : "bolt.slash.fill")
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundStyle(bluetooth.status.isPositive ? Color.cyan : Color.secondary)
-                .frame(width: 68, height: 68)
+                .frame(width: 68 * scale, height: 68 * scale)
                 .background(.black, in: Circle())
                 .overlay {
                     Circle().stroke(bluetooth.status.isPositive ? Color.cyan.opacity(0.45) : Color.white.opacity(0.12))
                 }
                 .accessibilityLabel(bluetooth.status.isPositive ? "เชื่อมต่อ Bluetooth แล้ว" : "ยังไม่เชื่อมต่อ Bluetooth")
         }
-        .frame(width: 252, height: 252)
+        .frame(width: diameter, height: diameter)
     }
 
-    private var wheelDivider: some View {
+    private func wheelDivider(height: CGFloat) -> some View {
         Rectangle()
             .fill(.white.opacity(0.07))
-            .frame(width: 1, height: 236)
+            .frame(width: 1, height: height)
     }
 
     /// Thai vehicles have no 4G module, so this opens the phone-side finder instead of the
@@ -674,30 +675,23 @@ private struct ConnectionBadge: View {
     let isPositive: Bool
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(isPositive ? Color.green : Color.secondary)
-                .frame(width: 26, height: 26)
-                .background((isPositive ? Color.green : Color.white).opacity(0.09), in: Circle())
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Text(value)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-            }
+                .frame(width: 18)
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 11)
-        .frame(maxWidth: .infinity, minHeight: 48)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
-                .stroke(.white.opacity(0.07), lineWidth: 0.5)
-        }
+        .frame(maxWidth: .infinity, minHeight: 30)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -731,7 +725,15 @@ private struct WheelButton: View {
             .contentShape(Rectangle())
             .opacity(isEnabled || isWorking ? 1 : 0.4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(WheelPressStyle())
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityValue(isWorking ? "กำลังส่งคำสั่ง" : "")
+    }
+}
+
+private struct WheelPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.65 : 1)
     }
 }
 
