@@ -171,7 +171,7 @@ final class DashVideoPlayer: ObservableObject {
 
     // MARK: Loading
 
-    private static func makeSharpItem(from streams: [Stream], betterThan resolution: Int?) async -> AVPlayerItem? {
+    private static func makeSharpItem(from streams: [YouTubeKit.Stream], betterThan resolution: Int?) async -> AVPlayerItem? {
         // 720p at most: the dash is 528 rows, and the picture is scaled on the phone's CPU.
         let videoOnly = streams
             .filter { $0.includesVideoTrack && !$0.includesAudioTrack && ($0.videoResolution ?? 0) <= 720 }
