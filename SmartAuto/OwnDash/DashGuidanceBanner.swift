@@ -6,7 +6,8 @@ struct DashGuidanceBanner: View {
 
     var body: some View {
         let scene = navigator.sceneNavigation()
-        let symbol = navigator.status == .rerouting ? "arrow.triangle.2.circlepath" : (scene?.maneuver.symbol ?? "arrow.up")
+        let symbol = navigator.status == .arrived || scene?.distanceToManeuver != nil
+            ? (scene?.maneuver.symbol ?? "arrow.up") : "arrow.triangle.2.circlepath"
         let headline = navigator.status == .arrived ? "ถึงแล้ว"
             : (navigator.status == .rerouting ? "หาเส้นทางใหม่" : (scene?.distanceToManeuver.map(DashFormat.distance) ?? "–"))
         VStack(alignment: .leading, spacing: 10) {
@@ -25,7 +26,7 @@ struct DashGuidanceBanner: View {
                     }
                 }
             }
-            if let progress = navigator.progress, navigator.status != .arrived {
+            if let progress = navigator.guidanceProgress {
                 HStack(spacing: 6) {
                     Text(Self.clock(Date().addingTimeInterval(progress.remainingTime)))
                         .fontWeight(.semibold)

@@ -163,6 +163,20 @@ final class DashRenderer {
         context.restoreGState()
     }
 
+    func drawVideoGuidance(_ scene: DashScene, in context: CGContext) {
+        guard let navigation = scene.navigation else { return }
+        style = scene.style
+        mirrored = scene.mapOnRight
+        colors = scene.style == .light ? .light : .dark
+        context.saveGState()
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        drawManeuverCard(navigation, context: context)
+        drawThenPill(navigation, context: context)
+        context.restoreGState()
+    }
+
     // MARK: Dashboard
 
     private func drawDashboard(_ scene: DashScene, context: CGContext) {
@@ -445,9 +459,12 @@ final class DashRenderer {
         case .arrived:
             symbol = DashManeuver.arrive.symbol
             headline = "ถึงแล้ว"
+        case .guiding where navigation.distanceToManeuver == nil:
+            symbol = "arrow.triangle.2.circlepath"
+            headline = "–"
         default:
             symbol = navigation.maneuver.symbol
-            headline = navigation.distanceToManeuver.map(DashFormat.distance) ?? "ถึงแล้ว"
+            headline = navigation.distanceToManeuver.map(DashFormat.distance) ?? "–"
         }
         if let image = symbols[Self.symbolKey(symbol, style)] {
             // Centre the arrow in an 84-point box so every manoeuvre sits the same.
@@ -477,6 +494,7 @@ final class DashRenderer {
     }
 
     private func drawArrivalCard(_ navigation: DashScene.Navigation, context: CGContext) {
+        guard navigation.arrival != nil || navigation.remainingTime != nil || navigation.remainingDistance != nil else { return }
         let rect = side(CGRect(x: Layout.margin, y: size.height - Layout.margin - 100,
                                width: Layout.guidanceCardWidth, height: 100))
         drawCard(rect, color: colors.cardOverMap, context: context)

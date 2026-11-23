@@ -45,6 +45,8 @@ final class DashNavigationTests: XCTestCase {
         XCTAssertEqual(DashManeuver.from(turn: 178, instruction: "", isLast: false), .uTurnRight)
         XCTAssertEqual(DashManeuver.from(turn: 90, instruction: "ที่วงเวียน ใช้ทางออกที่ 2", isLast: false), .roundabout)
         XCTAssertEqual(DashManeuver.from(turn: 90, instruction: "", isLast: true), .arrive)
+        XCTAssertEqual(DashManeuver.from(turn: 30, instruction: "เลี้ยวซ้าย", isLast: false), .left)
+        XCTAssertEqual(DashManeuver.from(turn: -30, instruction: "Turn right onto Main Street", isLast: false), .right)
     }
 
     func testCoordinateLookupHandlesDuplicatePointsAndRouteEnds() {
@@ -161,6 +163,37 @@ extension DashNavigationTests {
         let halfway = CLLocationCoordinate2D(latitude: 13.0 + 500 / 110_540.0, longitude: 100.0)
         XCTAssertEqual(route.progress(at: halfway, hint: nil, course: 180).distanceAlong, 1500, accuracy: 10)
         XCTAssertEqual(route.progress(at: halfway, hint: nil, course: 0).distanceAlong, 500, accuracy: 10)
+    }
+
+    func testProgressStaysOnTheCurrentLegWhenTheRoadOverlaps() {
+        let north = start.offsetNorth(1000)
+        let halfway = start.offsetNorth(500)
+        let route = DashRoute(coordinates: [start, north, start, north], steps: [], expectedTravelTime: 300)
+        let firstPass = route.progress(at: halfway, hint: nil, course: 0, within: 0 ... route.cumulative[1])
+        let secondPass = route.progress(at: halfway, hint: nil, course: 0, within: route.cumulative[2] ... route.distance)
+        XCTAssertEqual(firstPass.segment, 0)
+        XCTAssertEqual(secondPass.segment, 2)
+        XCTAssertEqual(secondPass.distanceAlong - firstPass.distanceAlong, route.cumulative[2], accuracy: 1)
+    }
+
+    func testProgressDoesNotSnapBeyondTheReachableDistanceOnALongSegment() {
+        let route = route()
+        let match = route.progress(at: corner, hint: nil, course: 90, within: 0 ... 100)
+        XCTAssertEqual(match.distanceAlong, 100, accuracy: 1)
+        XCTAssertGreaterThan(match.offRoute, 900)
+        XCTAssertEqual(match.nextStep, 1)
+    }
+
+    func testParallelReturnRoadDoesNotAdvanceTheOutboundLeg() {
+        let parallelStart = CLLocationCoordinate2D(latitude: start.latitude, longitude: start.longitude + 0.0002)
+        let north = start.offsetNorth(1000)
+        let parallelNorth = parallelStart.offsetNorth(1000)
+        let route = DashRoute(coordinates: [start, north, parallelNorth, parallelStart], steps: [], expectedTravelTime: 300)
+        let returnFix = parallelStart.offsetNorth(500)
+        let match = route.progress(at: returnFix, hint: nil, course: 180, within: 440 ... 560)
+        XCTAssertEqual(match.segment, 0)
+        XCTAssertGreaterThan(match.offRoute, 15)
+        XCTAssertGreaterThan(DashRoute.angle(180, route.bearing(atSegment: match.segment)), 100)
     }
 
     /// A new route that starts by heading back, or with a U-turn, is turning back.

@@ -453,12 +453,13 @@ struct DashRoutePreview: View {
     @State private var failure: String?
     @State private var loading = false
     @State private var addingStop = false
-    @State private var editMode: EditMode = .inactive
+    @State private var reorderingStops = false
     @State private var addingFuel = false
     @State private var fuelStops: Set<String> = []
     @State private var fuelNote: String?
     @State private var retryAttempt = 0
     @State private var routeRequest = UUID()
+    @State private var loadedRouteKey: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(DashSettings.avoidHighwaysKey) private var avoidHighways = false
     @AppStorage(DashSettings.avoidTollsKey) private var avoidTolls = true
@@ -468,7 +469,9 @@ struct DashRoutePreview: View {
         stops.map(\.id).joined(separator: "|") + "/\(avoidHighways)/\(avoidTolls)/\(retryAttempt)"
     }
 
-    private var trip: DashTrip? { trips.indices.contains(selected) ? trips[selected] : nil }
+    private var trip: DashTrip? {
+        loadedRouteKey == routeKey && trips.indices.contains(selected) ? trips[selected] : nil
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -486,24 +489,21 @@ struct DashRoutePreview: View {
                         ForEach(stops) { stop in
                             PlaceRow(symbol: "\((stops.firstIndex(of: stop) ?? 0) + 1).circle.fill", tint: .orange, title: stop.name, subtitle: stop.subtitle)
                         }
-                        .onMove { stops.move(fromOffsets: $0, toOffset: $1) }
                         .onDelete { stops.remove(atOffsets: $0) }
                         PlaceRow(symbol: "mappin", tint: .red, title: destination.name, subtitle: destination.subtitle)
                         Button { addingStop = true } label: {
                             Label("เพิ่มจุดแวะ", systemImage: "plus.circle.fill")
                                 .font(.body.weight(.semibold))
                         }
-                        .disabled(editMode == .active)
                     } header: {
                         HStack {
                             Text("เส้นทาง")
                             Spacer()
                             if stops.count >= 2 {
-                                Button(editMode == .active ? "เสร็จ" : "จัดลำดับ") {
-                                    withAnimation { editMode = editMode == .active ? .inactive : .active }
-                                }
+                                Button("จัดลำดับ") { reorderingStops = true }
                                 .font(.footnote.weight(.semibold))
                                 .textCase(nil)
+                                .disabled(addingFuel)
                             }
                         }
                     }
@@ -539,7 +539,6 @@ struct DashRoutePreview: View {
                     }
                 }
                 .appListStyle()
-                .environment(\.editMode, $editMode)
                 .safeAreaInset(edge: .bottom) { goBar }
             }
         }
@@ -548,7 +547,12 @@ struct DashRoutePreview: View {
         .task(id: routeKey) { await loadRoutes() }
         .sheet(isPresented: $addingStop) {
             DashDestinationSearch(dashScreen: dashScreen, navigator: dashScreen.navigator) { place in
-                if place.id != destination.id, !stops.contains(place) { stops.append(place) }
+                appendStop(place)
+            }
+        }
+        .sheet(isPresented: $reorderingStops) {
+            DashStopOrderView(stops: stops) { order in
+                if order != stops { stops = order }
             }
         }
     }
@@ -617,12 +621,15 @@ struct DashRoutePreview: View {
                 fuelNote = "ไม่พบปั๊มใกล้เส้นทาง ลองเพิ่มจุดแวะเอง"
                 return
             }
-            // In order along the route, among the stops already there.
-            let along = route.progress(at: station.coordinate, hint: nil).distanceAlong
-            let index = stops.firstIndex { route.progress(at: $0.coordinate, hint: nil).distanceAlong > along } ?? stops.count
-            fuelStops.insert(station.id)
-            if !stops.contains(station) { stops.insert(station, at: index) }
+            if appendStop(station) { fuelStops.insert(station.id) }
         }
+    }
+
+    @discardableResult
+    private func appendStop(_ place: DashDestination) -> Bool {
+        guard place.id != destination.id, !stops.contains(where: { $0.id == place.id }) else { return false }
+        stops.append(place)
+        return true
     }
 
     private var goBar: some View {
@@ -648,24 +655,28 @@ struct DashRoutePreview: View {
     @MainActor
     private func loadRoutes() async {
         let request = UUID()
+        let key = routeKey
+        let itinerary = stops + [destination]
         routeRequest = request
         loading = true
+        trips = []
         failure = nil
         defer { if routeRequest == request { loading = false } }
         let origin = dashScreen.lastKnownLocation
         do {
             let found: [DashTrip]
-            if stops.isEmpty {
+            if itinerary.count == 1 {
                 found = try await DashNavigator.routes(to: destination, from: origin).map { DashTrip(legs: [$0]) }
             } else {
-                found = [DashTrip(legs: try await DashNavigator.legs(through: stops + [destination], from: origin))]
+                found = [DashTrip(legs: try await DashNavigator.legs(through: itinerary, from: origin))]
             }
-            guard !Task.isCancelled, routeRequest == request else { return }
+            guard !Task.isCancelled, routeRequest == request, routeKey == key else { return }
+            loadedRouteKey = key
             trips = found
             selected = 0
             if found.isEmpty { failure = "ไม่พบเส้นทาง ลองเปลี่ยนจุดหมายหรือทางเลี่ยง" }
         } catch {
-            guard !Task.isCancelled, routeRequest == request else { return }
+            guard !Task.isCancelled, routeRequest == request, routeKey == key else { return }
             trips = []
             failure = "หาเส้นทางไม่ได้: \(error.localizedDescription)"
         }
@@ -676,6 +687,44 @@ struct DashRoutePreview: View {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: Date().addingTimeInterval(fromNow))
+    }
+}
+
+struct DashStopOrderView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var stops: [DashDestination]
+    private let onSave: ([DashDestination]) -> Void
+
+    init(stops: [DashDestination], onSave: @escaping ([DashDestination]) -> Void) {
+        _stops = State(initialValue: stops)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(stops) { stop in
+                    if let index = stops.firstIndex(of: stop) {
+                        Label("\(index + 1). \(stop.name)", systemImage: "mappin.circle.fill")
+                    }
+                }
+                .onMove { stops.move(fromOffsets: $0, toOffset: $1) }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("จัดลำดับจุดแวะ")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("ยกเลิก") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("บันทึก") {
+                        onSave(stops)
+                        dismiss()
+                    }
+                }
+            }
+        }
     }
 }
 

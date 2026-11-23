@@ -191,7 +191,7 @@ private struct InteractiveMap: UIViewRepresentable {
         coordinator.onChoose = onChoose
         view.overrideUserInterfaceStyle = dark ? .dark : .light
 
-        let signature = route.map { "\($0.coordinates.count)/\(Int($0.distance))" }
+        let signature = route?.id
         if signature != coordinator.routeSignature {
             coordinator.routeSignature = signature
             view.removeOverlays(view.overlays)
@@ -223,7 +223,7 @@ private struct InteractiveMap: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var onChoose: ((DashDestination) -> Void)?
-        var routeSignature: String?
+        var routeSignature: UUID?
         var threeD = true
         var recenter = 0
 

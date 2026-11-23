@@ -91,6 +91,29 @@ final class DashRendererTests: XCTestCase {
         XCTAssertGreaterThan(bands.first!.source.width, bands.last!.source.width * 1.5, "far bands cover more ground")
     }
 
+    func testVideoGuidanceOnlyDrawsOverTheManeuverCardArea() throws {
+        let size = CGSize(width: 1280, height: 528)
+        let encoder = try XCTUnwrap(SoftwareVideoEncoder(width: 1280, height: 528, bitRate: 3_000_000, frameRate: 20))
+        let context = try XCTUnwrap(encoder.makeContext())
+        let renderer = DashRenderer(size: size)
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        func red(_ x: Int, _ y: Int) -> UInt8 { pixels[y * context.bytesPerRow + x * 4 + 1] }
+
+        context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+        context.fill(CGRect(origin: .zero, size: size))
+        var scene = DashScene()
+        renderer.drawVideoGuidance(scene, in: context)
+        XCTAssertEqual(red(60, 40), 255)
+
+        scene.navigation = DashScene.Navigation(
+            maneuver: .right, distanceToManeuver: 150, instruction: "Turn right", arrival: nil,
+            remainingDistance: nil, remainingTime: nil, upcoming: [], status: .guiding, destinationName: "Test")
+        renderer.drawVideoGuidance(scene, in: context)
+        XCTAssertLessThan(red(60, 40), 100)
+        XCTAssertEqual(red(700, 200), 255)
+        XCTAssertEqual(red(60, 350), 255)
+    }
+
     func testBatterySymbolFollowsVoltage() {
         XCTAssertEqual(DashRenderer.batterySymbol(12.7), "battery.100")
         XCTAssertEqual(DashRenderer.batterySymbol(12.1), "battery.75")

@@ -17,6 +17,7 @@ final class DashScreenService: NSObject, ObservableObject, CLLocationManagerDele
     @Published private(set) var isMaintainingCache = false
     /// What the dash shows, a few times a second, for the app's own view of it.
     @Published private(set) var preview: CGImage?
+    @Published private(set) var showsMapOverVideo = false
     /// For the phone's full-screen map, which repeats the dash's cards.
     @Published private(set) var speedKmh: Int?
     @Published private(set) var vehicle = DashScene.Vehicle()
@@ -87,6 +88,13 @@ final class DashScreenService: NSObject, ObservableObject, CLLocationManagerDele
     }
 
     // MARK: Screen
+
+    func showMapOverVideo(_ show: Bool) {
+        guard showsMapOverVideo != show else { return }
+        showsMapOverVideo = show
+        store.set(showsMapOverVideo: show)
+        loop?.requestKeyFrame()
+    }
 
     func start() {
         guard !isRunning, !isMaintainingCache else { return }
@@ -397,9 +405,9 @@ final class DashScreenService: NSObject, ObservableObject, CLLocationManagerDele
         navigator.update(with: location)
         maps.set(mode: navigator.isNavigating ? .guidance : .overview)
         maps.update(for: location)
-        voice.update(status: navigator.status, progress: navigator.progress, route: navigator.route,
+        voice.update(status: navigator.status, progress: navigator.guidanceProgress, route: navigator.route,
                      speed: location.speed, stopsReached: navigator.stopsReached)
-        let camera = cameras.update(location, progress: navigator.progress, guiding: navigator.status == .guiding)
+        let camera = cameras.update(location, progress: navigator.guidanceProgress, guiding: navigator.status == .guiding)
         store.set(camera: camera.ahead)
         if let speech = camera.say { voice.announce(speech) }
         store.set(navigation: navigator.sceneNavigation())
@@ -464,7 +472,6 @@ final class DashFrameLoop {
 
     // Render queue only.
     private var motion = DashMotion()
-    private var moving = false
     private var tickCount = 0
     private var thermal = ProcessInfo.ThermalState.nominal
     private var frameIndex = 0
@@ -532,11 +539,9 @@ final class DashFrameLoop {
         let drawStart = DispatchTime.now().uptimeNanoseconds
         var scene = store.scene()
         (scene.position, scene.course) = motion.step(latest: scene.location, compass: scene.compass, now: scene.date)
-        // A video shows only standing still; riding, the map comes back and the sound plays on.
-        moving = StandstillRule.moving(after: scene.location?.speed ?? -1,
-                                       accuracy: scene.location?.horizontalAccuracy ?? -1, wasMoving: moving)
-        if let video, video.isActive, !moving, let picture = video.latest() {
+        if !scene.showsMapOverVideo, let video, video.isActive, let picture = video.latest() {
             drawVideo(picture, progress: video.progress)
+            renderer.drawVideoGuidance(scene, in: context)
         } else {
             renderer.draw(scene, in: context)
         }
@@ -568,7 +573,8 @@ final class DashFrameLoop {
                               Self.thermalName(ProcessInfo.processInfo.thermalState))
             if let video, video.isActive {
                 // Whether the player keeps handing over pictures with the phone locked.
-                line += " Video: \(video.takeFrameCount()) new pictures, \(moving ? "moving (map shown)" : "standing")."
+                let newFrames = video.takeFrameCount()
+                line += scene.showsMapOverVideo ? " Video: map shown by choice." : " Video: \(newFrames) new pictures."
             }
             log(line)
             statFrames = 0

@@ -382,21 +382,6 @@ final class DashVideoFrames: @unchecked Sendable {
     }
 }
 
-/// Whether the bike is moving, from GPS speed with hysteresis so rolling up to a light does not
-/// flicker between video and map: moving from 10 km/h, standing again under 3 km/h.
-enum StandstillRule {
-    static let movingFrom = 10.0 / 3.6
-    static let standingUnder = 3.0 / 3.6
-
-    /// The next moving state from a GPS speed in m/s (negative = unknown) and its accuracy in m.
-    static func moving(after speed: Double, accuracy: Double, wasMoving: Bool) -> Bool {
-        guard speed >= 0, accuracy >= 0, accuracy <= 65 else { return wasMoving }
-        if speed >= movingFrom { return true }
-        if speed < standingUnder { return false }
-        return wasMoving
-    }
-}
-
 enum DashVideoLayout {
     /// The largest rect with the picture's shape, centred in the screen.
     static func fit(_ picture: CGSize, in screen: CGSize) -> CGRect {

@@ -746,6 +746,7 @@ private struct DashTabView: View {
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsSearch = false
     @State private var showsAddStop = false
+    @State private var showsStopOrder = false
     @State private var showsMap = false
     @State private var showsVideo = false
     @State private var previewing: DashDestination?
@@ -773,6 +774,7 @@ private struct DashTabView: View {
                         .buttonStyle(.plain)
                             .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
                         statusRow.padding(14)
+                        DashVideoDisplayButton(dashScreen: dashScreen)
                         Divider()
                     Toggle("เปิดจออัตโนมัติ", isOn: $autoConnect)
                             .padding(14)
@@ -792,28 +794,42 @@ private struct DashTabView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        if let next = navigator.stops.first {
+                        ForEach(navigator.stops) { stop in
                             HStack(spacing: 12) {
                                 Image(systemName: "mappin.circle.fill")
                                     .font(.title3)
                                     .foregroundStyle(.orange)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text("จุดแวะถัดไป")
+                                    let index = navigator.stops.firstIndex(of: stop) ?? 0
+                                    Text("จุดแวะ \(index + 1)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Text(next.name)
+                                    Text(stop.name)
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 8)
-                                Button("ข้าม") { navigator.skipStop() }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
+                                if stop == navigator.stops.first {
+                                    Button("ข้าม") { navigator.skipStop() }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                        .disabled(navigator.status != .guiding)
+                                }
                             }
+                        }
+                        if navigator.stops.count >= 2 {
+                            Button { showsStopOrder = true } label: {
+                                Label("จัดลำดับจุดแวะ", systemImage: "line.3.horizontal")
+                            }
+                            .disabled(navigator.status != .guiding)
+                        }
+                        if let error = navigator.stopEditError {
+                            Text(error).font(.footnote).foregroundStyle(.secondary)
                         }
                                 Divider()
                         Button { showsAddStop = true } label: {
                             Label("เพิ่มจุดแวะ", systemImage: "plus.circle.fill")
                         }
+                        .disabled(navigator.status != .guiding)
                         Button("จบการนำทาง", role: .destructive) { dashScreen.stopNavigation() }
                     } else {
                         Button { showsSearch = true } label: { searchField }
@@ -904,6 +920,9 @@ private struct DashTabView: View {
                 DashDestinationSearch(dashScreen: dashScreen, navigator: navigator) { place in
                     navigator.addStop(place)
                 }
+            }
+            .sheet(isPresented: $showsStopOrder) {
+                DashStopOrderView(stops: navigator.stops, onSave: navigator.reorderStops)
             }
             .sheet(item: $previewing) { place in
                 NavigationStack {

@@ -4,8 +4,7 @@ import WebKit
 
 /// YouTube for the dash: browse and search on YouTube's own mobile site; picking a video plays it
 /// through `DashVideoPlayer` into the dash picture (not on the page), so it keeps playing with the
-/// phone locked. Standing still the dash shows the video; riding, it shows the map and the sound
-/// plays on.
+/// phone locked. During navigation the dash draws the next maneuver over the video.
 struct DashYouTubeView: View {
     @ObservedObject var dashScreen: DashScreenService
     @ObservedObject private var player: DashVideoPlayer
@@ -69,6 +68,8 @@ struct DashYouTubeView: View {
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(2)
 
+            DashVideoDisplayButton(dashScreen: dashScreen)
+
             Picker("ความชัดวิดีโอ", selection: Binding(
                 get: { player.quality },
                 set: { player.setQuality($0) }
@@ -120,7 +121,7 @@ struct DashYouTubeView: View {
                 .accessibilityLabel("หยุดวิดีโอและกลับไปที่แผนที่")
             }
 
-            Text("รถจอดอยู่: จอรถแสดงวิดีโอ · ขับอยู่: จอรถแสดงแผนที่และเล่นแต่เสียง ล็อกจอโทรศัพท์ได้")
+            Text("เปิดการนำทางเพื่อดูคำบอกทางบนวิดีโอ ล็อกจอโทรศัพท์ได้")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -129,6 +130,7 @@ struct DashYouTubeView: View {
 
     private func play(_ id: String) {
         if !dashScreen.isRunning { dashScreen.start() }
+        if player.videoID == nil { dashScreen.showMapOverVideo(false) }
         player.play(videoID: id)
     }
 
@@ -139,6 +141,29 @@ struct DashYouTubeView: View {
         let minutes = (total % 3600) / 60
         let rest = total % 60
         return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+    }
+}
+
+struct DashVideoDisplayButton: View {
+    @ObservedObject var dashScreen: DashScreenService
+    @ObservedObject private var player: DashVideoPlayer
+
+    init(dashScreen: DashScreenService) {
+        self.dashScreen = dashScreen
+        player = dashScreen.video
+    }
+
+    var body: some View {
+        if dashScreen.isRunning, player.videoID != nil {
+            let mapShown = dashScreen.showsMapOverVideo
+            Button { dashScreen.showMapOverVideo(!mapShown) } label: {
+                Label(mapShown ? "แสดงวิดีโอบนจอรถ" : "แสดงแผนที่บนจอรถ",
+                      systemImage: mapShown ? "play.rectangle" : "map")
+            }
+            .buttonStyle(.bordered)
+            .padding(.bottom, 8)
+            .accessibilityHint("สลับภาพบนจอรถโดยเล่นวิดีโอต่อ")
+        }
     }
 }
 

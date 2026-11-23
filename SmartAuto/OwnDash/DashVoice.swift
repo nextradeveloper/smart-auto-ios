@@ -15,6 +15,7 @@ final class DashVoice: NSObject, AVSpeechSynthesizerDelegate {
     private var step: Int?
     private var spoken: Set<Stage> = []
     private var lastStatus: DashNavigator.Status = .idle
+    private var hadGuidance = false
     private var lastStopsReached = 0
     private var alerted: [String: Date] = [:]
 
@@ -28,10 +29,14 @@ final class DashVoice: NSObject, AVSpeechSynthesizerDelegate {
         defer {
             lastStatus = status
             lastStopsReached = stopsReached
+            hadGuidance = progress != nil
         }
         guard DashSettings.voice else {
             if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .word) }
             return
+        }
+        if hadGuidance, progress == nil, status == .guiding || status == .rerouting, synthesizer.isSpeaking {
+            synthesizer.stopSpeaking(at: .immediate)
         }
         if stopsReached > lastStopsReached, status == .guiding {
             say("ถึงจุดแวะแล้ว")

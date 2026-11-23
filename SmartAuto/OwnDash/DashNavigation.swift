@@ -32,6 +32,8 @@ enum DashManeuver: Equatable {
         if isLast { return .arrive }
         let text = instruction.lowercased()
         if text.contains("วงเวียน") || text.contains("roundabout") || text.contains("rotary") { return .roundabout }
+        if text.hasPrefix("เลี้ยวซ้าย") || text.hasPrefix("turn left") { return .left }
+        if text.hasPrefix("เลี้ยวขวา") || text.hasPrefix("turn right") { return .right }
         let size = abs(turn)
         let right = turn > 0
         switch size {
@@ -101,14 +103,12 @@ struct DashRoute {
     }
 
     /// Legs joined end to end. Each leg after the first starts with an empty "start" step at the
-    /// stop; that is folded into the step before, so the stop is one manoeuvre, not two. `lead` is
-    /// where we are when the route was asked for from a point ahead of us: the stretch to it comes first.
-    init(legs: [MKRoute], lead: CLLocationCoordinate2D? = nil) {
+    /// stop; that is folded into the step before, so the stop is one manoeuvre, not two.
+    init(legs: [MKRoute]) {
         var coordinates: [CLLocationCoordinate2D] = []
         var steps: [(instruction: String, distance: Double)] = []
         var ends: [Int] = []
         var stepLocations: [(coordinate: CLLocationCoordinate2D?, lower: Int, upper: Int)] = []
-        if let lead { coordinates.append(lead) }
         for (legIndex, leg) in legs.enumerated() {
             let count = leg.polyline.pointCount
             var points = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: count)
@@ -125,9 +125,6 @@ struct DashRoute {
                     stepLocations.append((step.polyline.allCoordinates.first, lower, max(0, coordinates.count - 1)))
                 }
             }
-        }
-        if lead != nil, coordinates.count > 1, !steps.isEmpty {
-            steps[0].distance += DashRoute.meters(coordinates[0], coordinates[1])
         }
         var cumulative = [0.0]
         for index in coordinates.indices.dropFirst() {
@@ -163,7 +160,8 @@ struct DashRoute {
     /// Where we are along the route. `hint` is the segment found last time, which keeps the search
     /// local on long routes and stops it jumping to a parallel stretch of the same road. `course`
     /// (when moving) prefers stretches that go our way, where the route comes back along a road.
-    func progress(at coordinate: CLLocationCoordinate2D, hint: Int?, course: Double? = nil) -> DashRouteProgress {
+    func progress(at coordinate: CLLocationCoordinate2D, hint: Int?, course: Double? = nil,
+                  within limits: ClosedRange<Double>? = nil) -> DashRouteProgress {
         guard coordinates.count >= 2 else {
             return DashRouteProgress(segment: 0, distanceAlong: 0, offRoute: 0, nextStep: nil,
                                      distanceToNextStep: 0, remainingDistance: 0, remainingTime: 0)
@@ -172,16 +170,19 @@ struct DashRoute {
             var best = (segment: range.lowerBound, along: 0.0, off: Double.greatestFiniteMagnitude)
             var bestScore = Double.greatestFiniteMagnitude
             for segment in range {
-                let (fraction, off) = Self.project(coordinate, onto: coordinates[segment], coordinates[segment + 1])
+                let (fraction, projectedOff) = Self.project(coordinate, onto: coordinates[segment], coordinates[segment + 1])
+                let length = cumulative[segment + 1] - cumulative[segment]
+                let projectedAlong = cumulative[segment] + fraction * length
+                let along = limits.map { min($0.upperBound, max($0.lowerBound, projectedAlong)) } ?? projectedAlong
+                let off = along == projectedAlong ? projectedOff : Self.meters(coordinate, self.coordinate(at: along))
                 guard off < bestScore else { continue }
                 var score = off
-                if let course, cumulative[segment + 1] - cumulative[segment] > 1,
+                if let course, length > 1,
                    Self.angle(course, Self.bearing(coordinates[segment], coordinates[segment + 1])) > 100 {
-                    score += 80
+                    score += 25
                 }
                 if score < bestScore {
                     bestScore = score
-                    let along = cumulative[segment] + fraction * (cumulative[segment + 1] - cumulative[segment])
                     best = (segment, along, off)
                 }
             }
@@ -189,7 +190,12 @@ struct DashRoute {
         }
         let all = 0 ..< coordinates.count - 1
         var found: (segment: Int, along: Double, off: Double)
-        if let hint {
+        if let limits {
+            let start = min(all.upperBound - 1, max(0, Self.firstIndex(after: limits.lowerBound, in: cumulative) - 1))
+            // Include the segment entering the upper bound, so a stop uses its approach bearing.
+            let end = min(all.upperBound, Self.firstIndex(after: limits.upperBound.nextDown, in: cumulative))
+            found = nearest(in: start ..< max(start + 1, end))
+        } else if let hint {
             let window = max(0, hint - 20) ..< min(all.upperBound, hint + 200)
             found = nearest(in: window.isEmpty ? all : window)
             if found.off > 80 { found = nearest(in: all) }

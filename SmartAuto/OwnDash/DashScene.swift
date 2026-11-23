@@ -71,6 +71,7 @@ struct DashScene {
     var threeD = true
     /// Layout mirrored left to right.
     var mapOnRight = false
+    var showsMapOverVideo = false
     var alert: Alert?
     var camera: CameraAhead?
 }
@@ -112,6 +113,7 @@ final class DashSceneStore {
     private var compass: CompassSample?
     private var threeD = true
     private var mapOnRight = false
+    private var showsMapOverVideo = false
     private var alert: DashScene.Alert?
     private var camera: DashScene.CameraAhead?
 
@@ -151,6 +153,10 @@ final class DashSceneStore {
         lock.lock(); self.mapOnRight = mapOnRight; lock.unlock()
     }
 
+    func set(showsMapOverVideo: Bool) {
+        lock.lock(); self.showsMapOverVideo = showsMapOverVideo; lock.unlock()
+    }
+
     func set(threeD: Bool) {
         lock.lock(); self.threeD = threeD; lock.unlock()
     }
@@ -163,7 +169,7 @@ final class DashSceneStore {
         lock.lock(); defer { lock.unlock() }
         return DashScene(date: Date(), location: location, map: map, vehicle: vehicle, navigation: navigation,
                          style: style, guidanceMetersPerPixel: 1.25 * zoom, compass: compass, threeD: threeD,
-                         mapOnRight: mapOnRight, alert: alert, camera: camera)
+                         mapOnRight: mapOnRight, showsMapOverVideo: showsMapOverVideo, alert: alert, camera: camera)
     }
 }
 

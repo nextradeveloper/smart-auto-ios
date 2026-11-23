@@ -83,6 +83,8 @@ final class DashNavigator: ObservableObject {
     @Published private(set) var stops: [DashDestination] = []
     @Published private(set) var route: DashRoute?
     @Published private(set) var progress: DashRouteProgress?
+    @Published private(set) var guidanceUncertain = false
+    @Published private(set) var stopEditError: String?
     @Published private(set) var recents: [DashDestination] = RecentDestinations.load()
 
     func clearRecents() {
@@ -104,6 +106,8 @@ final class DashNavigator: ObservableObject {
     private var lastReroute = Date.distantPast
     private var arrivedAt: Date?
     private var lastLocation: CLLocation?
+    private var lastMatchedAt: Date?
+    private var routeOriginAt: Date?
 
     private func log(_ text: String) {
         EventLog.record("NAV", text)
@@ -113,12 +117,18 @@ final class DashNavigator: ObservableObject {
 
     /// Metres to the next stop, or to the destination when no stop is left; nil when not guiding.
     var distanceAhead: Double? {
-        guard let route, let progress, status == .guiding || status == .rerouting else { return nil }
+        guard let route, let progress = guidanceProgress else { return nil }
         let legIndex = route.legEnds.count - 1 - stops.count
         if !stops.isEmpty, legIndex >= 0, legIndex < route.legEnds.count {
             return max(0, route.legEnds[legIndex] - progress.distanceAlong)
         }
         return progress.remainingDistance
+    }
+
+    var guidanceProgress: DashRouteProgress? {
+        guard status == .guiding, !guidanceUncertain, let lastMatchedAt,
+              Date().timeIntervalSince(lastMatchedAt) <= 8 else { return nil }
+        return progress
     }
 
     private static func request(from origin: MKMapItem, to destination: MKMapItem) -> MKDirections.Request {
@@ -156,20 +166,13 @@ final class DashNavigator: ObservableObject {
         var legs: [MKRoute] = []
         var from = start
         for place in places {
+            try Task.checkCancellation()
             let response = try await MKDirections(request: Self.request(from: from, to: place.mapItem)).calculate()
             guard let leg = response.routes.first else { throw ZontesError.message("ไม่พบเส้นทางไป \(place.name)") }
             legs.append(leg)
             from = place.mapItem
         }
         return legs
-    }
-
-    /// Where we will be `meters` on along `course`.
-    nonisolated static func ahead(of coordinate: CLLocationCoordinate2D, course: Double, meters: Double) -> CLLocationCoordinate2D {
-        let radians = course * .pi / 180
-        return CLLocationCoordinate2D(
-            latitude: coordinate.latitude + meters * cos(radians) / 111_320,
-            longitude: coordinate.longitude + meters * sin(radians) / (111_320 * cos(coordinate.latitude * .pi / 180)))
     }
 
     /// Whether a route starts by turning back against `course`: its first 80 m head the other way,
@@ -188,39 +191,32 @@ final class DashNavigator: ObservableObject {
         return false
     }
 
-    private static func alternates(from origin: MKMapItem, to place: DashDestination) async -> [MKRoute] {
-        let request = Self.request(from: origin, to: place.mapItem)
-        request.requestsAlternateRoutes = true
-        return (try? await MKDirections(request: request).calculate().routes) ?? []
-    }
-
-    /// Routes on from where we are, the way we are going. Apple's directions take no heading, so
-    /// asked from a point they often begin with "กลับรถ" back to the old road: riders found it kept
-    /// forcing them back. So we also ask from a point ahead on our road, and take the quickest route
-    /// that does not start by turning back (turning back costs it 5 minutes).
-    static func legsAhead(through places: [DashDestination], from location: CLLocation?) async throws
-        -> (legs: [MKRoute], lead: CLLocationCoordinate2D?) {
-        guard let location, let first = places.first, location.course >= 0, location.speed >= 2 else {
-            return (try await legs(through: places, from: location), nil)
+    /// Prefer routes that follow the rider's heading while starting from the actual GPS fix.
+    private static func ridingLegs(through places: [DashDestination], from location: CLLocation?) async throws -> [MKRoute] {
+        guard let location, let first = places.first, let course = Self.course(for: location) else {
+            return try await legs(through: places, from: location)
         }
-        let course = location.course, speed = location.speed
-        let leadMeters = min(250, max(80, speed * 8))
-        let aheadPoint = ahead(of: location.coordinate, course: course, meters: leadMeters)
-        async let fromHere = alternates(from: Self.origin(location), to: first)
-        async let fromAhead = alternates(from: MKMapItem(placemark: MKPlacemark(coordinate: aheadPoint)), to: first)
-        let candidates = await fromHere.map { ($0, false) } + fromAhead.map { ($0, true) }
-        var best: (route: MKRoute, ahead: Bool, cost: TimeInterval)?
-        for (route, isAhead) in candidates {
-            var cost = route.expectedTravelTime + (isAhead ? leadMeters / max(speed, 5) : 0)
+        let candidates = try await routes(to: first, from: location)
+        var best = candidates[0]
+        var bestCost = TimeInterval.infinity
+        for route in candidates {
+            var cost = route.expectedTravelTime
             if startsByTurningBack(route.polyline.allCoordinates,
                                    instructions: route.steps.map { ($0.instructions, $0.distance) }, course: course) {
                 cost += 300
             }
-            if cost < (best?.cost ?? .greatestFiniteMagnitude) { best = (route, isAhead, cost) }
+            if cost < bestCost {
+                best = route
+                bestCost = cost
+            }
         }
-        guard let best else { return (try await legs(through: places, from: location), nil) }
         let rest = try await legs(through: Array(places.dropFirst()), start: first.mapItem)
-        return ([best.route] + rest, best.ahead ? location.coordinate : nil)
+        return [best] + rest
+    }
+
+    private static func course(for location: CLLocation) -> Double? {
+        guard location.speed >= 4, location.course >= 0, location.courseAccuracy <= 45 else { return nil }
+        return location.course
     }
 
     func start(_ destination: DashDestination, stops: [DashDestination], legs: [MKRoute]) {
@@ -231,8 +227,13 @@ final class DashNavigator: ObservableObject {
         let built = DashRoute(legs: legs)
         self.route = built
         progress = nil
+        lastMatchedAt = nil
+        routeOriginAt = nil
+        guidanceUncertain = false
+        stopEditError = nil
         offRouteSince = nil
         arrivedAt = nil
+        lastReroute = .distantPast
         lastFasterCheck = Date()
         status = .guiding
         RecentDestinations.add(destination)
@@ -251,86 +252,99 @@ final class DashNavigator: ObservableObject {
         stops = []
         route = nil
         progress = nil
+        lastMatchedAt = nil
+        guidanceUncertain = false
+        stopEditError = nil
     }
 
-    /// A stop before the others (a fuel station on the way, say); the route is made again through it.
+    /// New stops go at the end of the queue, before the destination.
     func addStop(_ place: DashDestination) {
-        guard status != .idle else { return }
-        stops.insert(place, at: 0)
-        log("Stop added: \"\(place.name)\".")
-        reroute("stop added")
+        guard status == .guiding else {
+            if status == .rerouting { stopEditError = "กำลังหาเส้นทางใหม่ ลองเพิ่มจุดแวะอีกครั้งเมื่อเส้นทางพร้อม" }
+            return
+        }
+        guard place.id != destination?.id, !stops.contains(where: { $0.id == place.id }) else { return }
+        reroute("stop added: \(place.name)", revisedStops: stops + [place])
+    }
+
+    func reorderStops(_ order: [DashDestination]) {
+        guard order != stops else { return }
+        guard status == .guiding, order.count == stops.count, Set(order) == Set(stops) else {
+            stopEditError = "รายการจุดแวะเปลี่ยนแล้ว ลองจัดลำดับอีกครั้ง"
+            return
+        }
+        reroute("stops reordered", revisedStops: order)
     }
 
     /// Leaves out the next stop and goes on to the one after (or the destination).
     func skipStop() {
-        guard status != .idle, !stops.isEmpty else { return }
-        let skipped = stops.removeFirst()
-        log("Stop skipped: \"\(skipped.name)\".")
-        reroute("stop skipped")
+        guard status == .guiding, let skipped = stops.first else { return }
+        reroute("stop skipped: \(skipped.name)", revisedStops: Array(stops.dropFirst()))
     }
 
     func update(with location: CLLocation) {
-        guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 100,
-              abs(location.timestamp.timeIntervalSinceNow) <= 15 else { return }
-        lastLocation = location
-        guard let route, let destination, status != .idle else { return }
-        let course = location.course >= 0 && location.speed >= 4 ? location.course : nil
-        let progress = route.progress(at: location.coordinate, hint: self.progress?.segment, course: course)
-        self.progress = progress
-
-        if status == .arrived {
-            if let arrivedAt, Date().timeIntervalSince(arrivedAt) > 20 { stop() }
+        let now = Date()
+        guard (lastLocation?.timestamp ?? .distantPast) < location.timestamp else { return }
+        guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 35,
+              abs(location.timestamp.timeIntervalSince(now)) <= 8 else {
+            if status == .guiding { guidanceUncertain = true }
+            offRouteSince = nil
             return
         }
-        // The old route cannot establish stop or arrival progress while a new one is pending.
-        if status == .rerouting { return }
-        // Past the next stop (or close to it): on to the next leg.
+        lastLocation = location
+        if status == .arrived {
+            if let arrivedAt, now.timeIntervalSince(arrivedAt) > 20 { stop() }
+            return
+        }
+        guard status == .guiding, let route, let destination, route.coordinates.count >= 2 else { return }
+
+        // Match only the reachable part of the active leg. Other legs can overlap this road.
         let legIndex = route.legEnds.count - 1 - stops.count
-        if let next = stops.first, legIndex >= 0, legIndex < route.legEnds.count - 1,
-           (progress.offRoute < 40 && progress.distanceAlong >= route.legEnds[legIndex] - 30)
-            || DashRoute.meters(location.coordinate, next.coordinate) < 40 {
+        guard route.legEnds.indices.contains(legIndex) else { return }
+        let legStart = legIndex > 0 ? route.legEnds[legIndex - 1] : 0
+        let legEnd = route.legEnds[legIndex]
+        let previous = max(legStart, progress?.distanceAlong ?? legStart)
+        let seconds = min(20, max(0, (lastMatchedAt ?? routeOriginAt).map {
+            location.timestamp.timeIntervalSince($0)
+        } ?? 0))
+        let forward = (progress == nil ? 120.0 : 35.0) + (max(0, location.speed) + 8) * seconds
+        let limits = max(legStart, previous - 15) ... min(legEnd, previous + forward)
+        let course = Self.course(for: location)
+        let match = route.progress(at: location.coordinate, hint: nil, course: course, within: limits)
+        let wrongWay = course.map { DashRoute.angle($0, route.bearing(atSegment: match.segment)) > 100 } ?? false
+        if match.offRoute > max(24, location.horizontalAccuracy * 1.4) || wrongWay {
+            guidanceUncertain = true
+            if offRouteSince == nil { offRouteSince = now }
+            let needed: TimeInterval = match.offRoute > 50 ? 4 : 8
+            if let since = offRouteSince, now.timeIntervalSince(since) >= needed,
+               now.timeIntervalSince(lastReroute) > 8 {
+                reroute(wrongWay ? "heading away from the route" : "off the route by \(Int(match.offRoute)) m")
+            }
+            return
+        }
+
+        lastMatchedAt = location.timestamp
+        guidanceUncertain = false
+        offRouteSince = nil
+        if match.distanceAlong >= (progress?.distanceAlong ?? 0) { progress = match }
+
+        let endpoint = route.coordinate(at: legEnd)
+        let closeToEnd = legEnd - match.distanceAlong <= 25 && match.offRoute <= 25
+            && DashRoute.meters(location.coordinate, endpoint) <= 30
+        if let next = stops.first, closeToEnd {
             stops.removeFirst()
             stopsReached += 1
             log("Reached stop \"\(next.name)\".")
-        }
-        if (progress.offRoute < 40 && progress.remainingDistance < 30)
-            || DashRoute.meters(location.coordinate, destination.coordinate) < 25 {
+        } else if stops.isEmpty, closeToEnd {
             status = .arrived
-            arrivedAt = Date()
+            arrivedAt = now
             log("Arrived at \"\(destination.name)\".")
             return
         }
 
-        // Left the route: far from it, or near it but going another way (a frontage road, a turn
-        // the route did not take, or turned round on the route itself). How long it must last
-        // depends on how sure that is.
-        let wrongWay = course.map { DashRoute.angle($0, route.bearing(atSegment: progress.segment)) > 90 } ?? false
-        let usable = location.horizontalAccuracy < 40
-        let needed: TimeInterval?
-        if usable, progress.offRoute > 50 {
-            needed = 4
-        } else if usable, wrongWay, progress.offRoute > 25 {
-            needed = 3
-        } else if usable, wrongWay {
-            needed = 8
-        } else if progress.offRoute > 30, location.horizontalAccuracy <= 10 {
-            needed = 8
-        } else {
-            needed = nil
-        }
-        if let needed {
-            if offRouteSince == nil { offRouteSince = Date() }
-            if let since = offRouteSince, Date().timeIntervalSince(since) >= needed, status != .rerouting,
-               Date().timeIntervalSince(lastReroute) > 8 {
-                reroute(wrongWay ? "going another way, \(Int(progress.offRoute)) m off" : "off the route by \(Int(progress.offRoute)) m")
-            }
-        } else {
-            offRouteSince = nil
-        }
-
         // On the route: every 5 minutes, whether there is now a quicker way.
-        if status == .guiding, needed == nil, !checkingFaster, location.speed >= 3,
-           Date().timeIntervalSince(lastFasterCheck) > 300, Date().timeIntervalSince(lastReroute) > 120 {
+        if !checkingFaster, location.speed >= 3,
+           now.timeIntervalSince(lastFasterCheck) > 300, now.timeIntervalSince(lastReroute) > 120 {
             checkForFaster(from: location)
         }
     }
@@ -347,59 +361,58 @@ final class DashNavigator: ObservableObject {
         let routeID = route?.id
         Task {
             defer { self.checkingFaster = false }
-            guard let found = try? await Self.legsAhead(through: places, from: location),
-                  self.status == .guiding, self.routeRequest == request, self.route?.id == routeID,
+            guard let found = try? await Self.ridingLegs(through: places, from: location),
+                  self.guidanceProgress != nil, self.routeRequest == request, self.route?.id == routeID,
                   self.destination == destination, self.stops + [destination] == places,
                   let current = self.route else { return }
-            let saving = remaining - found.legs.reduce(0) { $0 + $1.expectedTravelTime }
+            let saving = remaining - found.reduce(0) { $0 + $1.expectedTravelTime }
             guard saving >= max(180, remaining * 0.1) else { return }
-            let candidate = DashRoute(legs: found.legs, lead: found.lead)
+            let candidate = DashRoute(legs: found)
             if current.sharesRoad(with: candidate, over: 5000) {
                 self.log("Quicker estimate on the same road (\(Int(saving / 60)) min); route kept.")
                 return
             }
             let minutes = Int((saving / 60).rounded())
-            self.use(candidate)
+            self.use(candidate, origin: location)
             self.log("Faster route: \(minutes) min sooner, \(Int(candidate.distance)) m.")
             self.onAnnounce?("พบเส้นทางที่เร็วกว่า ประหยัด \(minutes) นาที")
         }
     }
 
-    private func use(_ built: DashRoute) {
+    private func use(_ built: DashRoute, origin: CLLocation?) {
         route = built
-        if let location = lastLocation {
-            let course = location.course >= 0 && location.speed >= 4 ? location.course : nil
-            progress = built.progress(at: location.coordinate, hint: nil, course: course)
-        } else {
-            progress = nil
-        }
+        routeOriginAt = origin?.timestamp
+        lastMatchedAt = nil
+        progress = nil
+        guidanceUncertain = false
         offRouteSince = nil
         onRoute?(built)
     }
 
     /// A new route from here through the stops still ahead.
-    private func reroute(_ reason: String) {
+    private func reroute(_ reason: String, revisedStops: [DashDestination]? = nil) {
         guard let destination else { return }
         let request = UUID()
         routeRequest = request
+        stopEditError = nil
         status = .rerouting
         lastReroute = Date()
         log("Rerouting: \(reason).")
-        let places = stops + [destination]
-        let location = lastLocation
+        let places = (revisedStops ?? stops) + [destination]
+        let location = lastLocation.flatMap { abs($0.timestamp.timeIntervalSinceNow) <= 8 ? $0 : nil }
         Task {
             do {
-                let found = try await Self.legsAhead(through: places, from: location)
-                guard self.routeRequest == request, self.destination == destination,
-                      self.stops + [destination] == places, self.status == .rerouting else { return }
-                let built = DashRoute(legs: found.legs, lead: found.lead)
+                let found = try await Self.ridingLegs(through: places, from: location)
+                guard self.routeRequest == request, self.status == .rerouting else { return }
+                let built = DashRoute(legs: found)
+                if let revisedStops { self.stops = revisedStops }
+                self.use(built, origin: location)
                 self.status = .guiding
-                self.use(built)
-                self.log("New route: \(Int(built.distance)) m, \(Int(built.expectedTravelTime / 60)) min" +
-                         (found.lead != nil ? ", from the road ahead." : "."))
+                self.log("New route: \(Int(built.distance)) m, \(Int(built.expectedTravelTime / 60)) min.")
             } catch {
                 guard self.routeRequest == request else { return }
                 self.log("Rerouting failed: \(error.localizedDescription)")
+                if revisedStops != nil { self.stopEditError = "ปรับจุดแวะไม่สำเร็จ ลองอีกครั้ง" }
                 if self.status == .rerouting { self.status = .guiding }
             }
         }
@@ -408,27 +421,28 @@ final class DashNavigator: ObservableObject {
     /// What the dash shows for the current guidance, or nil when not navigating.
     func sceneNavigation() -> DashScene.Navigation? {
         guard let destination, status != .idle else { return nil }
-        guard let route, let progress else {
-            return DashScene.Navigation(maneuver: .straight, distanceToManeuver: nil, instruction: "กำลังเริ่มนำทาง",
+        if status == .arrived {
+            return DashScene.Navigation(maneuver: .arrive, distanceToManeuver: nil, instruction: destination.name,
+                                        arrival: nil, remainingDistance: nil, remainingTime: nil, upcoming: [],
+                                        status: status, destinationName: destination.name)
+        }
+        guard let route, let progress = guidanceProgress else {
+            let instruction = status == .rerouting ? "กำลังหาเส้นทางใหม่" : "กำลังตรวจสอบตำแหน่งบนเส้นทาง"
+            return DashScene.Navigation(maneuver: .straight, distanceToManeuver: nil, instruction: instruction,
                                         arrival: nil, remainingDistance: nil, remainingTime: nil, upcoming: [],
                                         status: status, destinationName: destination.name)
         }
         let step = progress.nextStep.map { route.steps[$0] }
-        let instruction: String
-        switch status {
-        case .arrived: instruction = destination.name
-        case .rerouting: instruction = "กำลังหาเส้นทางใหม่"
-        default:
-            if let text = step?.instruction, !text.isEmpty { instruction = text } else { instruction = "ตรงไป" }
-        }
+        let instruction = step.flatMap { $0.instruction.isEmpty ? nil : $0.instruction }
+            ?? (stops.first.map { "ไปยังจุดแวะ \($0.name)" } ?? "ไปยัง \(destination.name)")
         var then: DashManeuver?
         if status == .guiding, let next = progress.nextStep, next + 1 < route.steps.count,
            route.steps[next + 1].startDistance - route.steps[next].startDistance < 150 {
             then = route.steps[next + 1].maneuver
         }
         return DashScene.Navigation(
-            maneuver: status == .arrived ? .arrive : (step?.maneuver ?? .arrive),
-            distanceToManeuver: status == .arrived ? nil : progress.distanceToNextStep,
+            maneuver: step?.maneuver ?? .arrive,
+            distanceToManeuver: progress.distanceToNextStep,
             instruction: instruction,
             arrival: Date().addingTimeInterval(progress.remainingTime),
             remainingDistance: progress.remainingDistance,
