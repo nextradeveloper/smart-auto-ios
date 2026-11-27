@@ -5,11 +5,16 @@ import UniformTypeIdentifiers
 /// The dash tab: real CarPlay from this iPhone on the ZONTES dash (CarPlayDash).
 struct CarPlayTabView: View {
     @ObservedObject var carPlay: CarPlayDash
+    @Environment(\.colorScheme) private var colorScheme
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
     @State private var importsIdentity = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
     @AppStorage(CarPlayDash.audioKey) private var audio = true
+    @AppStorage(CarPlayDash.pipKey) private var pictureInPicture = true
+    @AppStorage(CarPlayDash.rhdKey) private var rightHandDrive = false
+    @AppStorage(CarPlayVehicleButton.enabledKey) private var vehicleButton = true
+    @AppStorage(CarPlayDash.appearanceKey) private var appearance = 0
 
     var body: some View {
         NavigationStack {
@@ -18,6 +23,7 @@ struct CarPlayTabView: View {
                     statusPanel
                     setupPanel
                     optionsPanel
+                    displayPanel
                     toolsPanel
                 }
                 .padding(.horizontal, 18)
@@ -36,6 +42,9 @@ struct CarPlayTabView: View {
                 // The picture is there: show it full screen, where it can be touched.
                 if phase == .running { showsCarPlay = true }
             }
+            // Follow the phone's day/night while CarPlay runs (appearance setting 0).
+            .onChange(of: colorScheme) { scheme in carPlay.applyAppearance(systemDark: scheme == .dark) }
+            .onChange(of: appearance) { _ in carPlay.applyAppearance(systemDark: colorScheme == .dark) }
         }
     }
 
@@ -140,6 +149,31 @@ struct CarPlayTabView: View {
         }
     }
 
+    private var displayPanel: some View {
+        AppPanel {
+            VStack(alignment: .leading, spacing: 14) {
+                AppSectionTitle(title: "การแสดงผลและปุ่มรถ")
+                Picker("โหมดกลางวัน/กลางคืน", selection: $appearance) {
+                    Text("ตามเครื่อง").tag(0)
+                    Text("กลางวัน").tag(1)
+                    Text("กลางคืน").tag(2)
+                }
+                .pickerStyle(.segmented)
+                Divider()
+                Toggle("ภาพต่อเนื่อง (PiP) ตอนล็อกจอ", isOn: $pictureInPicture)
+                Text("คง CarPlay ไว้บนหน้าล็อกเครื่องเมื่อออกจากหน้า CarPlay")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Divider()
+                Toggle("ปุ่มรถบนหน้า CarPlay", isOn: $vehicleButton)
+                Text("ปุ่มไอคอนรถบนหน้าแรกของ CarPlay แตะเพื่อกลับออกจากหน้า CarPlay (มีผลเมื่อเริ่มใหม่)")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Divider()
+                Toggle("พวงมาลัยขวา (จัดวางแบบ RHD)", isOn: $rightHandDrive)
+            }
+            .disabled(carPlay.isRunning)
+        }
+    }
+
     private var toolsPanel: some View {
         AppPanel {
             VStack(alignment: .leading, spacing: 0) {
@@ -206,25 +240,12 @@ private struct CarPlayScreen: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            // The whole picture takes touches: swipe, drag and tap control CarPlay here, since the
+            // dash has no touch screen. Two fingers pinch and rotate (CarPlay Maps).
             CarPlaySurfaceView(surface: carPlay.surface)
                 .aspectRatio(1280.0 / 528.0, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            VStack(spacing: 14) {
-                control(.home)
-                control(.back)
-                control(.siri)
-                control(.playPause)
-                Spacer(minLength: 8)
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 18, weight: .bold))
-                        .frame(width: 44, height: 44)
-                        .background(Color(white: 0.18), in: Circle())
-                }
-            }
-            .padding(.vertical, 14)
-            .padding(.horizontal, 10)
-            .foregroundStyle(.white)
+            controlBar
         }
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
@@ -232,14 +253,42 @@ private struct CarPlayScreen: View {
         .onAppear { OrientationLock.set(.landscape, rotateTo: .landscapeRight) }
         .onDisappear { OrientationLock.set(.portrait, rotateTo: .portrait) }
         .onChange(of: carPlay.isRunning) { running in if !running { dismiss() } }
+        // Tapping the vehicle button on the CarPlay home screen leaves the full-screen view.
+        .onChange(of: carPlay.exitFullscreenRequests) { _ in dismiss() }
     }
 
-    private func control(_ control: CarPlayControl) -> some View {
-        Button { carPlay.press(control) } label: {
-            Image(systemName: control.symbol)
-                .font(.system(size: 18, weight: .semibold))
-                .frame(width: 44, height: 44)
-                .background(Color(white: 0.18), in: Circle())
+    /// The control panel along the side, like CarWithin's bar: exit and PiP on top, then the CarPlay
+    /// knob and media/phone keys. The dash mirrors the picture; these keys act for both.
+    private var controlBar: some View {
+        VStack(spacing: 12) {
+            iconButton("chevron.down", tint: Color(white: 0.26)) { dismiss() }
+            iconButton("pip.enter", tint: Color(white: 0.26)) { carPlay.startPictureInPicture() }
+            Divider().frame(width: 28).overlay(Color.white.opacity(0.2))
+            control(.home)
+            control(.back)
+            control(.siri)
+            HStack(spacing: 10) {
+                control(.previous, size: 36)
+                control(.playPause, size: 36)
+                control(.next, size: 36)
+            }
+            control(.hookSwitch, tint: Color.green.opacity(0.85))
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 10)
+        .foregroundStyle(.white)
+    }
+
+    private func control(_ control: CarPlayControl, size: CGFloat = 44, tint: Color = Color(white: 0.18)) -> some View {
+        iconButton(control.symbol, size: size, tint: tint) { carPlay.press(control) }
+    }
+
+    private func iconButton(_ symbol: String, size: CGFloat = 44, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .frame(width: size, height: size)
+                .background(tint, in: Circle())
         }
     }
 }

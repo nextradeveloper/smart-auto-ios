@@ -29,6 +29,8 @@ final class NativeReceiver {
     /// Receiver queue: one Annex-B access unit and whether it holds a keyframe.
     var onVideo: ((Data, VideoCodec, Bool) -> Void)?
     var onFailure: ((String) -> Void)?
+    /// Main thread: the CarPlay vehicle button was tapped (requestUI).
+    var onCarUIRequested: (() -> Void)?
 
     func start(configuration: ReceiverConfiguration, identity: AccessoryIdentity) {
         let listening = onListening
@@ -325,6 +327,13 @@ final class NativeReceiver {
             if let command = try PropertyListSerialization.propertyList(from: request.body, format: nil) as? [String: Any] {
                 let type = command["type"] as? String ?? CWL("未知")
                 log(CWL("CarPlay 命令：{1}；字段：{2}", [String(describing: type), String(describing: command.keys.sorted().joined(separator: ", "))]))
+                if type == "requestUI" {
+                    let url = (command["params"] as? [String: Any])?["url"] as? String
+                    // "videoplayback:" is the parked-video player, which Smart Auto does not offer.
+                    if url == nil || url?.hasPrefix("videoplayback") == false {
+                        DispatchQueue.main.async { [weak self] in self?.onCarUIRequested?() }
+                    }
+                }
             }
             return RTSPResponse()
         case ("TEARDOWN", _):
