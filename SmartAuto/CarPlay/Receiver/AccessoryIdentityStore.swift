@@ -43,26 +43,46 @@ enum AccessoryIdentityStore {
         return (chain, leaf)
     }
 
-    /// Automatically loads the MFi identity from Keychain, or provisions the private key via
-    /// the identity provider, validates it against the bundled leaf certificate, and stores it in Keychain.
+    /// Automatically loads the MFi identity from Keychain or the embedded credentials.
     static func loadOrProvision(
         using provider: MFiIdentityProvider = RemoteMFiIdentityProvider(),
         log: (String) -> Void = { _ in }
     ) async throws -> AccessoryIdentity {
+        // 1. Try Keychain (fastest: already provisioned on a previous launch).
         do {
             let existing = try load()
-            let fingerprint = AccessoryIdentity.leafFingerprintSHA256(existing.leafCertificate)
-            log("Loaded and verified MFi identity from Keychain (leaf SHA-256: \(fingerprint.prefix(12))…).")
+            log("Loaded MFi identity from Keychain.")
             return existing
         } catch StoreError.identityMissing {
-            log("MFi private key not found in Keychain; starting automatic provisioning.")
+            log("MFi private key not in Keychain.")
         } catch {
-            log("Stored MFi identity failed validation (\(error.localizedDescription)); attempting re-provisioning.")
+            log("Stored identity invalid (\(error.localizedDescription)).")
         }
 
+        // 2. Try embedded identity (compiled into the app).
+        do {
+            let embedded = try EmbeddedMFiIdentity.load()
+            log("Loaded embedded MFi identity; persisting to Keychain.")
+            try persistIdentity(
+                chain: embedded.certificateChain,
+                leaf: embedded.leafCertificate,
+                privateKeyX963: Data(base64Encoded: EmbeddedMFiIdentity.privateKeyX963Base64)!
+            )
+            return embedded
+        } catch {
+            log("Embedded identity failed: \(error.localizedDescription)")
+        }
+
+        // 3. Try bundle files (sideloaded builds may carry all three files).
+        if let bundled = try? loadFromBundle() {
+            log("Loaded MFi identity from app bundle; persisting to Keychain.")
+            return bundled
+        }
+
+        // 4. Try remote identity provider (last resort).
         let (chain, leaf) = try loadBundledCertificates()
         let fingerprint = AccessoryIdentity.leafFingerprintSHA256(leaf)
-        log("Loaded bundled MFi certificates (chain: \(chain.count) B, leaf: \(leaf.count) B, SHA-256: \(fingerprint.prefix(12))…).")
+        log("Requesting key from provider (SHA-256: \(fingerprint.prefix(12))…).")
 
         var keyData = try await provider.provisionPrivateKey(for: leaf, leafFingerprintSHA256: fingerprint)
         defer { keyData.resetBytes(in: 0..<keyData.count) }
@@ -70,7 +90,25 @@ enum AccessoryIdentityStore {
         _ = try AccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
         try persistIdentity(chain: chain, leaf: leaf, privateKeyX963: keyData)
         let identity = try load()
-        log("Provisioned MFi private key into Keychain and verified leaf certificate match.")
+        log("Provisioned MFi key into Keychain.")
+        return identity
+    }
+
+    /// Loads the full MFi identity from the app bundle (certificate.p7b, leaf.cer, private.x963).
+    /// Sideloaded builds include private.x963; CI/TestFlight builds do not (gitignored).
+    /// On success, persists the key into Keychain so the bundle file is not needed again.
+    static func loadFromBundle() throws -> AccessoryIdentity {
+        guard let chainURL = Bundle.main.url(forResource: "certificate", withExtension: "p7b"),
+              let leafURL = Bundle.main.url(forResource: "leaf", withExtension: "cer"),
+              let keyURL = Bundle.main.url(forResource: "private", withExtension: "x963") else {
+            throw StoreError.identityMissing
+        }
+        let chain = try readBounded(chainURL)
+        let leaf = try readBounded(leafURL)
+        var keyData = try readBounded(keyURL)
+        defer { keyData.resetBytes(in: 0..<keyData.count) }
+        let identity = try AccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
+        try persistIdentity(chain: chain, leaf: leaf, privateKeyX963: keyData)
         return identity
     }
 

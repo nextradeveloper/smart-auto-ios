@@ -8,7 +8,6 @@ struct CarPlayTabView: View {
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
-    @State private var importsIdentity = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
     @AppStorage(CarPlayDash.audioKey) private var audio = true
     @AppStorage(CarPlayDash.pipKey) private var pictureInPicture = true
@@ -33,9 +32,6 @@ struct CarPlayTabView: View {
             .navigationTitle("จอรถ")
             .fullScreenCover(isPresented: $showsCarPlay) {
                 CarPlayScreen(carPlay: carPlay)
-            }
-            .fileImporter(isPresented: $importsIdentity, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-                if case let .success(urls) = result { carPlay.importIdentity(urls) }
             }
             .onAppear { if carPlay.ssid.isEmpty { carPlay.detectWiFi() } }
             .onChange(of: carPlay.phase) { phase in
@@ -96,22 +92,11 @@ struct CarPlayTabView: View {
         AppPanel {
             VStack(alignment: .leading, spacing: 14) {
                 AppSectionTitle(title: "ตั้งค่า")
-                if !carPlay.hasIdentity {
+                if carPlay.isInitializingIdentity {
                     HStack(alignment: .top, spacing: 12) {
-                        if carPlay.isInitializingIdentity {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                        }
-                        Text(carPlay.identityMessage).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if !carPlay.isInitializingIdentity {
-                        Button { importsIdentity = true } label: {
-                            Label("นำเข้าไฟล์เชื่อมต่อ", systemImage: "square.and.arrow.down")
-                        }
-                        .disabled(carPlay.isRunning)
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("กำลังเตรียมการ…").font(.footnote).foregroundStyle(.secondary)
                     }
                     Divider()
                 }
