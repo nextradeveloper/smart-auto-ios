@@ -1,10 +1,12 @@
+import CryptoKit
 import Foundation
 import Security
 
 /// Uses an X9.63 EC private-key representation and RFC4754 signatures.
-/// Keys are supplied locally; no identity is embedded in this source file.
+/// Keys are supplied via Keychain/provisioning or local import; no private key is embedded in source.
 public final class AccessoryIdentity {
     public let certificateChain: Data
+    public let leafCertificate: Data
     private let key: SecKey
     private let publicKey: SecKey
 
@@ -34,10 +36,29 @@ public final class AccessoryIdentity {
         self.key = privateKey
         self.publicKey = publicKey
         self.certificateChain = certificateChain
+        self.leafCertificate = leafCertificate
+        try verifyMatchesPublicKey(publicKey)
+    }
+
+    /// Verifies that this identity's private key corresponds to the given leaf certificate's public key.
+    public func verifyMatchesLeaf(_ leafCertificate: Data) throws {
+        guard let certificate = SecCertificateCreateWithData(nil, leafCertificate as CFData),
+              let leafPublicKey = SecCertificateCopyKey(certificate) else {
+            throw ProtocolError.malformed("accessory identity encoding")
+        }
+        try verifyMatchesPublicKey(leafPublicKey)
+    }
+
+    /// SHA-256 hex fingerprint of a DER-encoded leaf certificate (safe for diagnostics and provider lookup).
+    public static func leafFingerprintSHA256(_ leafCertificate: Data) -> String {
+        SHA256.hash(data: leafCertificate).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func verifyMatchesPublicKey(_ expectedPublicKey: SecKey) throws {
         let challenge = Data(repeating: 0x5a, count: 32)
         let signature = try sign(challenge: challenge)
         var error: Unmanaged<CFError>?
-        guard SecKeyVerifySignature(publicKey, .ecdsaSignatureRFC4754, challenge as CFData, signature as CFData, &error) else {
+        guard SecKeyVerifySignature(expectedPublicKey, .ecdsaSignatureRFC4754, challenge as CFData, signature as CFData, &error) else {
             throw ProtocolError.malformed("certificate does not match private key")
         }
     }

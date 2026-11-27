@@ -57,9 +57,6 @@ struct CarPlayTabView: View {
                         Circle().fill(dashColor).frame(width: 9, height: 9)
                         Text(dashText).font(.subheadline.weight(.medium))
                         Spacer(minLength: 8)
-                        if carPlay.framesSent > 0 {
-                            Text("\(carPlay.framesSent) เฟรม").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
                     }
                 }
                 HStack(spacing: 10) {
@@ -90,16 +87,25 @@ struct CarPlayTabView: View {
         AppPanel {
             VStack(alignment: .leading, spacing: 14) {
                 AppSectionTitle(title: "ตั้งค่า")
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: carPlay.hasIdentity ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(carPlay.hasIdentity ? .green : .orange)
-                    Text(carPlay.identityMessage).font(.footnote).foregroundStyle(.secondary)
+                if !carPlay.hasIdentity {
+                    HStack(alignment: .top, spacing: 12) {
+                        if carPlay.isInitializingIdentity {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                        Text(carPlay.identityMessage).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !carPlay.isInitializingIdentity {
+                        Button { importsIdentity = true } label: {
+                            Label("นำเข้าไฟล์เชื่อมต่อ", systemImage: "square.and.arrow.down")
+                        }
+                        .disabled(carPlay.isRunning)
+                    }
+                    Divider()
                 }
-                Button { importsIdentity = true } label: {
-                    Label(carPlay.hasIdentity ? "นำเข้าตัวตนใหม่" : "นำเข้าตัวตน CarPlay", systemImage: "square.and.arrow.down")
-                }
-                .disabled(carPlay.isRunning)
-                Divider()
                 HStack {
                     TextField("ชื่อ Wi-Fi ของรถ (ZT_…)", text: $carPlay.ssid)
                         .textInputAutocapitalization(.never)
@@ -126,7 +132,7 @@ struct CarPlayTabView: View {
                 Toggle("ส่งภาพ CarPlay ตรง ไม่แปลง", isOn: $passthrough)
                 Text(passthrough
                      ? "เบาเครื่องกว่า แต่จอรถบางรุ่นอาจไม่แสดงภาพ ถ้าจอดำให้ปิดตัวเลือกนี้"
-                     : "แปลงภาพเป็นแบบที่แอป ZONTES ส่ง (Baseline 20 fps) จอรถแสดงได้แน่นอนกว่า")
+                     : "ปรับภาพให้เหมาะกับจอรถ แสดงผลได้เสถียรกว่า")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -167,7 +173,9 @@ struct CarPlayTabView: View {
 
     private var phaseText: String {
         switch carPlay.phase {
-        case .idle: return carPlay.hasIdentity ? "พร้อมเริ่ม" : "ต้องนำเข้าตัวตน CarPlay ก่อน"
+        case .idle:
+            if carPlay.isInitializingIdentity { return "กำลังเตรียมการ…" }
+            return carPlay.hasIdentity ? "พร้อมเริ่ม" : "ยังไม่พร้อมใช้งาน"
         case let .starting(text): return text
         case .running: return "CarPlay ทำงานอยู่"
         case let .failed(text): return text

@@ -39,6 +39,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var dashState: BroadcastState = .idle
     @Published private(set) var dashMessage = ""
     @Published private(set) var hasIdentity = false
+    @Published private(set) var isInitializingIdentity = false
     @Published private(set) var identityMessage = ""
     @Published private(set) var framesSent = 0
     @Published var ssid: String = UserDefaults.standard.string(forKey: CarPlayDash.ssidKey) ?? ""
@@ -59,6 +60,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let probe = SameDeviceProbe()
     private let keepAlive = BackgroundKeepAlive()
     private let locationManager = CLLocationManager()
+    private let identityProvider: MFiIdentityProvider
     private var identity: AccessoryIdentity?
     private var dash: DashSession?
     private var transcoder: CarPlayTranscoder?
@@ -69,7 +71,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var appActive = true
     private var observers: [NSObjectProtocol] = []
 
-    override init() {
+    init(identityProvider: MFiIdentityProvider = RemoteMFiIdentityProvider()) {
+        self.identityProvider = identityProvider
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
@@ -106,41 +109,67 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 Task { @MainActor in self?.appActive = false }
             },
         ]
-        loadIdentity()
+        loadIdentityFromKeychain()
         if password.isEmpty, !ssid.isEmpty { password = (try? WiFiCredentials.password(for: ssid)) ?? "" }
+        if ssid.isEmpty { detectWiFi() }
+        Task { @MainActor [weak self] in
+            await self?.initializeIdentityOnStartup()
+        }
     }
 
     // MARK: Identity
 
-    private func loadIdentity() {
+    private func loadIdentityFromKeychain() {
         if let stored = try? AccessoryIdentityStore.load() {
             identity = stored
-            identityMessage = "มีตัวตน CarPlay (MFi) ในเครื่องแล้ว"
-        } else if let bundled = try? AccessoryIdentityStore.loadFromBundle() {
-            identity = bundled
-            identityMessage = "ใช้ตัวตน CarPlay (MFi) ที่ติดมากับแอป"
+            hasIdentity = true
+            identityMessage = "พร้อมใช้งาน"
         } else {
             identity = nil
-            identityMessage = "ยังไม่มีตัวตน CarPlay: นำเข้าไฟล์ certificate.p7b, leaf.cer และ private.x963"
+            hasIdentity = false
+            identityMessage = "กำลังเตรียมการ…"
         }
-        hasIdentity = identity != nil
+    }
+
+    private func initializeIdentityOnStartup() async {
+        isInitializingIdentity = true
+        defer { isInitializingIdentity = false }
+        do {
+            let loaded = try await AccessoryIdentityStore.loadOrProvision(using: identityProvider) { message in
+                EventLog.record("CARPLAY", message)
+            }
+            identity = loaded
+            hasIdentity = true
+            let fingerprint = AccessoryIdentity.leafFingerprintSHA256(loaded.leafCertificate)
+            identityMessage = "พร้อมใช้งาน"
+            EventLog.record("CARPLAY", "MFi authentication initialized (leaf SHA-256: \(fingerprint.prefix(12))…).")
+            attemptAutoStart()
+        } catch {
+            identity = nil
+            hasIdentity = false
+            identityMessage = "ยังไม่พร้อมใช้งาน"
+            EventLog.record("CARPLAY", "MFi initialization failed: \(error.localizedDescription)")
+        }
     }
 
     func importIdentity(_ urls: [URL]) {
         do {
-            identity = try AccessoryIdentityStore.importFiles(urls)
+            let imported = try AccessoryIdentityStore.importFiles(urls)
+            identity = imported
             hasIdentity = true
-            identityMessage = "นำเข้าตัวตน CarPlay แล้ว"
-            EventLog.record("CARPLAY", "MFi identity imported and stored in the Keychain.")
+            let fingerprint = AccessoryIdentity.leafFingerprintSHA256(imported.leafCertificate)
+            identityMessage = "พร้อมใช้งาน"
+            EventLog.record("CARPLAY", "MFi identity imported and verified in Keychain (leaf SHA-256: \(fingerprint.prefix(12))…).")
+            attemptAutoStart()
         } catch {
-            identityMessage = "นำเข้าไม่ได้: \(error.localizedDescription)"
+            identityMessage = "นำเข้าไฟล์ไม่สำเร็จ"
             EventLog.record("CARPLAY", "MFi identity import failed: \(error.localizedDescription)")
         }
     }
 
     func forgetIdentity() {
         AccessoryIdentityStore.deleteStoredIdentity()
-        loadIdentity()
+        loadIdentityFromKeychain()
     }
 
     // MARK: Wi-Fi
@@ -150,18 +179,59 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if locationManager.authorizationStatus == .notDetermined { locationManager.requestWhenInUseAuthorization() }
         NEHotspotNetwork.fetchCurrent { [weak self] network in
             Task { @MainActor in
-                guard let self, let name = network?.ssid, !name.isEmpty, name != self.ssid else { return }
-                self.ssid = name
-                self.password = (try? WiFiCredentials.password(for: name)) ?? ""
+                guard let self, let name = network?.ssid, !name.isEmpty else { return }
+                if name != self.ssid {
+                    self.ssid = name
+                    self.password = (try? WiFiCredentials.password(for: name)) ?? ""
+                }
+                self.attemptAutoStart()
             }
         }
+    }
+
+    /// Automatically starts the CarPlay receiver once MFi identity and vehicle Wi-Fi are both ready.
+    func attemptAutoStart() {
+        guard !isRunning, let identity else { return }
+        let trimmedSSID = ssid.trimmingCharacters(in: .whitespaces)
+        guard ReceiverConfiguration.wifiIPv4Address() != nil, !trimmedSSID.isEmpty else {
+            EventLog.record("CARPLAY", "MFi identity ready; waiting for vehicle Wi-Fi before auto-starting receiver.")
+            return
+        }
+        do {
+            try verifyIdentityBeforeStart(identity)
+        } catch {
+            EventLog.record("CARPLAY", "Auto-start aborted: MFi key verification failed (\(error.localizedDescription)).")
+            return
+        }
+        EventLog.record("CARPLAY", "Auto-starting CarPlay receiver after MFi authentication succeeded.")
+        start()
+    }
+
+    private func verifyIdentityBeforeStart(_ identity: AccessoryIdentity) throws {
+        try identity.verifyMatchesLeaf(identity.leafCertificate)
+        if let bundled = try? AccessoryIdentityStore.loadBundledCertificates() {
+            try identity.verifyMatchesLeaf(bundled.leaf)
+        }
+        let fingerprint = AccessoryIdentity.leafFingerprintSHA256(identity.leafCertificate)
+        EventLog.record("CARPLAY", "Verified MFi private key matches leaf certificate (SHA-256: \(fingerprint.prefix(12))…).")
     }
 
     // MARK: Start and stop
 
     func start() {
         guard !isRunning else { return }
-        guard let identity else { phase = .failed(identityMessage); return }
+        guard let identity else {
+            EventLog.record("CARPLAY", "Cannot start receiver: MFi identity is not available.")
+            phase = .failed(identityMessage)
+            return
+        }
+        do {
+            try verifyIdentityBeforeStart(identity)
+        } catch {
+            EventLog.record("CARPLAY", "Receiver start blocked: MFi key does not match leaf certificate (\(error.localizedDescription)).")
+            phase = .failed("ไม่สามารถเริ่มการเชื่อมต่อได้")
+            return
+        }
         guard let address = ReceiverConfiguration.wifiIPv4Address() else {
             phase = .failed("ต่อ Wi-Fi ของรถก่อน (ZT_…)")
             return
@@ -321,7 +391,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func becameActive() {
-        guard isRunning else { return }
+        if !isRunning {
+            if ssid.isEmpty { detectWiFi() }
+            else { attemptAutoStart() }
+            return
+        }
         surface.resumeAfterBackground(skippedFrames: true)
         receiver.requestKeyFrame(reason: "app back in front")
     }
