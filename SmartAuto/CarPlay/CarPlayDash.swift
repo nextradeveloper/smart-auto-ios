@@ -1,0 +1,399 @@
+import CoreLocation
+import Foundation
+import NetworkExtension
+import UIKit
+
+/// Real CarPlay, from this iPhone, on the ZONTES dash.
+///
+/// The approach is CarWithin's (github.com/xmz28/CarWithin): a virtual CarPlay accessory is
+/// published through iOS's private CoreAccessories transport (SameDeviceProbe), the iPhone's own
+/// CarPlay connects back to the receiver here (NativeReceiver: RTSP, pairing, MFi auth, the screen
+/// stream), and the H.264 it sends goes to the dash over our EasyConn link (DashSession):
+///
+/// - re-encoded (default): VideoToolbox decode, minih264e Baseline 3.1 at 20 fps (CarPlayTranscoder),
+///   the format the 368G is known to paint;
+/// - passthrough: CarPlay's own H.264 as it arrives (Go PassthroughMode), no decoding, lighter, but
+///   CarPlay's High profile may not play on the dash.
+///
+/// CarPlay is asked for the dash's own size (1280x528), so neither path scales. The phone shows the
+/// same CarPlay and takes the touches (the dash has no touch screen). Silent audio and location
+/// updates keep it running behind the lock screen; rides are recorded meanwhile.
+///
+/// Needs an MFi accessory identity (certificate.p7b, leaf.cer, private.x963) the user imports;
+/// none is part of this source.
+@MainActor
+final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
+    enum Phase: Equatable {
+        case idle
+        case starting(String)
+        /// CarPlay is drawing on the phone.
+        case running
+        case failed(String)
+    }
+
+    static let passthroughKey = "carplay.passthrough"
+    static let audioKey = "carplay.audio"
+    static let ssidKey = "carplay.ssid"
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var dashState: BroadcastState = .idle
+    @Published private(set) var dashMessage = ""
+    @Published private(set) var hasIdentity = false
+    @Published private(set) var identityMessage = ""
+    @Published private(set) var framesSent = 0
+    @Published var ssid: String = UserDefaults.standard.string(forKey: CarPlayDash.ssidKey) ?? ""
+    @Published var password = ""
+
+    var isRunning: Bool {
+        switch phase {
+        case .idle, .failed: return false
+        case .starting, .running: return true
+        }
+    }
+
+    /// The phone's view of CarPlay. Owned here so it survives the tab being rebuilt.
+    let surface = H264Surface()
+    let trips = TripRecorder()
+
+    private let receiver = NativeReceiver()
+    private let probe = SameDeviceProbe()
+    private let keepAlive = BackgroundKeepAlive()
+    private let locationManager = CLLocationManager()
+    private var identity: AccessoryIdentity?
+    private var dash: DashSession?
+    private var transcoder: CarPlayTranscoder?
+    /// Where the receiver queue sends each access unit.
+    private let sink = VideoSink()
+    private var statusTimer: Timer?
+    private var startupID = UUID()
+    private var appActive = true
+    private var observers: [NSObjectProtocol] = []
+
+    override init() {
+        super.init()
+        locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        locationManager.distanceFilter = kCLDistanceFilterNone
+        locationManager.activityType = .automotiveNavigation
+        locationManager.pausesLocationUpdatesAutomatically = false
+
+        receiver.onLog = { EventLog.record("CARPLAY", $0) }
+        probe.onLog = { EventLog.record("ACCESSORY", $0) }
+        probe.onStage = { [weak self] text in
+            guard let self, case .starting = self.phase else { return }
+            self.phase = .starting(text)
+        }
+        probe.onFinished = { [weak self] text in self?.fail(text) }
+        receiver.onControlConnected = { [weak self] in self?.probe.didConnectControl() }
+        receiver.onFailure = { [weak self] text in self?.fail(text) }
+        let sink = sink, receiver = receiver
+        sink.onLocal = { [weak self] data, codec in self?.show(data, codec: codec) }
+        sink.onBehind = { receiver.requestKeyFrame(reason: "phone view behind") }
+        receiver.onVideo = { data, codec, keyframe in sink.received(data, codec: codec, keyframe: keyframe) }
+        surface.onLog = { EventLog.record("CARPLAY", $0) }
+        surface.onKeyframeNeeded = { [weak self] reason in
+            guard let self, self.appActive else { return }
+            self.receiver.requestKeyFrame(reason: reason)
+        }
+        surface.onTouches = { [weak self] points in self?.receiver.touches(source: "phone", points) }
+
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.appActive = true; self?.becameActive() }
+            },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.appActive = false }
+            },
+        ]
+        loadIdentity()
+        if password.isEmpty, !ssid.isEmpty { password = (try? WiFiCredentials.password(for: ssid)) ?? "" }
+    }
+
+    // MARK: Identity
+
+    private func loadIdentity() {
+        if let stored = try? AccessoryIdentityStore.load() {
+            identity = stored
+            identityMessage = "มีตัวตน CarPlay (MFi) ในเครื่องแล้ว"
+        } else if let bundled = try? AccessoryIdentityStore.loadFromBundle() {
+            identity = bundled
+            identityMessage = "ใช้ตัวตน CarPlay (MFi) ที่ติดมากับแอป"
+        } else {
+            identity = nil
+            identityMessage = "ยังไม่มีตัวตน CarPlay: นำเข้าไฟล์ certificate.p7b, leaf.cer และ private.x963"
+        }
+        hasIdentity = identity != nil
+    }
+
+    func importIdentity(_ urls: [URL]) {
+        do {
+            identity = try AccessoryIdentityStore.importFiles(urls)
+            hasIdentity = true
+            identityMessage = "นำเข้าตัวตน CarPlay แล้ว"
+            EventLog.record("CARPLAY", "MFi identity imported and stored in the Keychain.")
+        } catch {
+            identityMessage = "นำเข้าไม่ได้: \(error.localizedDescription)"
+            EventLog.record("CARPLAY", "MFi identity import failed: \(error.localizedDescription)")
+        }
+    }
+
+    func forgetIdentity() {
+        AccessoryIdentityStore.deleteStoredIdentity()
+        loadIdentity()
+    }
+
+    // MARK: Wi-Fi
+
+    /// Fills in the Wi-Fi the phone is on (the dash's), and its saved password.
+    func detectWiFi() {
+        if locationManager.authorizationStatus == .notDetermined { locationManager.requestWhenInUseAuthorization() }
+        NEHotspotNetwork.fetchCurrent { [weak self] network in
+            Task { @MainActor in
+                guard let self, let name = network?.ssid, !name.isEmpty, name != self.ssid else { return }
+                self.ssid = name
+                self.password = (try? WiFiCredentials.password(for: name)) ?? ""
+            }
+        }
+    }
+
+    // MARK: Start and stop
+
+    func start() {
+        guard !isRunning else { return }
+        guard let identity else { phase = .failed(identityMessage); return }
+        guard let address = ReceiverConfiguration.wifiIPv4Address() else {
+            phase = .failed("ต่อ Wi-Fi ของรถก่อน (ZT_…)")
+            return
+        }
+        let defaults = UserDefaults.standard
+        let profile = DashProfile.byID(SharedStore.profileID)
+        var config = ReceiverConfiguration(address: address, ssid: ssid.trimmingCharacters(in: .whitespaces),
+                                           password: password, deviceID: ReceiverConfiguration.persistentDeviceID())
+        config.width = profile.fallbackWidth
+        config.height = profile.fallbackHeight
+        config.audioEnabled = defaults.object(forKey: Self.audioKey) as? Bool ?? true
+        do { try config.validate() } catch {
+            phase = .failed(error.localizedDescription)
+            return
+        }
+        defaults.set(config.ssid, forKey: Self.ssidKey)
+        if !config.password.isEmpty { try? WiFiCredentials.save(config.password, for: config.ssid) }
+
+        let passthrough = defaults.bool(forKey: Self.passthroughKey)
+        EventLog.record("CARPLAY", "Starting: \(config.width)x\(config.height) @ \(config.maxFPS), \(passthrough ? "passthrough" : "re-encoded") to the dash, profile \(profile.id), Wi-Fi \(DashLocator.wifiAddressDescription()).")
+        guard startDash(profile: profile, width: config.width, height: config.height, passthrough: passthrough) else {
+            phase = .failed("เริ่มตัวเข้ารหัสภาพไม่ได้")
+            return
+        }
+
+        // Activate while in front, before CarPlay's virtual audio route is selected (CarWithin):
+        // starting it later can fail to get the audio session.
+        keepAlive.onLog = { EventLog.record("CARPLAY", $0) }
+        keepAlive.start()
+        startLocation()
+        trips.begin()
+        UIApplication.shared.isIdleTimerDisabled = true
+        surface.reset()
+        phase = .starting("กำลังเริ่ม CarPlay")
+
+        let run = UUID()
+        startupID = run
+        receiver.onListening = { [weak self] port in
+            guard let self, self.startupID == run, self.isRunning else { return }
+            var live = config
+            live.port = port
+            self.probe.start(configuration: live, identity: identity)
+        }
+        receiver.setNightMode(UITraitCollection.current.userInterfaceStyle == .dark)
+        receiver.start(configuration: config, identity: identity)
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.framesSent = self?.dash?.framesPushed ?? 0 }
+        }
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        EventLog.record("CARPLAY", "Stopped after \(dash?.framesPushed ?? 0) frames to the dash.")
+        tearDown()
+        phase = .idle
+    }
+
+    private func fail(_ text: String) {
+        guard isRunning else { return }
+        EventLog.record("CARPLAY", "Failed: \(text)")
+        tearDown()
+        phase = .failed(text)
+    }
+
+    private func tearDown() {
+        startupID = UUID()
+        statusTimer?.invalidate()
+        statusTimer = nil
+        receiver.onListening = nil
+        sink.set(dash: nil, transcoder: nil)
+        probe.stop()
+        receiver.stop()
+        transcoder?.stop()
+        transcoder = nil
+        dash?.stop()
+        dash = nil
+        keepAlive.stop()
+        locationManager.stopUpdatingLocation()
+        locationManager.allowsBackgroundLocationUpdates = false
+        trips.end()
+        surface.reset()
+        UIApplication.shared.isIdleTimerDisabled = false
+        dashState = .idle
+        dashMessage = ""
+        framesSent = 0
+    }
+
+    func press(_ control: CarPlayControl) {
+        receiver.press(control)
+    }
+
+    // MARK: Dash
+
+    private func startDash(profile: DashProfile, width: Int, height: Int, passthrough: Bool) -> Bool {
+        let dash: DashSession
+        if passthrough {
+            dash = DashSession(profile: profile,
+                               options: DashSession.Options(passthrough: true, captureWidth: width, captureHeight: height)) {
+                EventLog.record("DASH", $0)
+            }
+            dash.onEvent = { [weak self] event in
+                switch event {
+                case let .state(newState, text):
+                    Task { @MainActor in self?.dashChanged(newState, text) }
+                case .linkUp, .streamStart, .needKeyFrame:
+                    self?.receiver.requestKeyFrame(reason: "dash needs a key frame")
+                case .videoArea:
+                    break
+                }
+            }
+        } else {
+            guard let transcoder = CarPlayTranscoder(width: width, height: height, log: { EventLog.record("TRANSCODE", $0) }) else {
+                return false
+            }
+            dash = DashSession(profile: profile) { EventLog.record("DASH", $0) }
+            dash.onEvent = { [weak self, weak transcoder] event in
+                switch event {
+                case let .state(newState, text):
+                    Task { @MainActor in self?.dashChanged(newState, text) }
+                case .linkUp, .streamStart, .needKeyFrame, .videoArea:
+                    transcoder?.requestKeyFrame()
+                }
+            }
+            transcoder.onAccessUnit = { [weak dash] in dash?.push($0) }
+            transcoder.onNeedKeyFrame = { [weak self] in self?.receiver.requestKeyFrame(reason: $0) }
+            transcoder.start()
+            self.transcoder = transcoder
+        }
+        self.dash = dash
+        sink.set(dash: dash, transcoder: transcoder)
+        dash.start()
+        return true
+    }
+
+    private func dashChanged(_ state: BroadcastState, _ text: String) {
+        guard isRunning else { return }
+        if state != dashState { EventLog.record("STATE", "\(state.rawValue): \(text)") }
+        dashState = state
+        dashMessage = text
+    }
+
+    // MARK: Video
+
+    private func show(_ data: Data, codec: VideoCodec) {
+        guard isRunning else { return }
+        // Nothing is drawn on the phone in the background: skip the decoding work there.
+        guard appActive else { return }
+        do {
+            try surface.enqueue(accessUnit: data, codec: codec)
+            if case .starting = phase {
+                phase = .running
+                EventLog.record("CARPLAY", "CarPlay picture on the phone.")
+            }
+        } catch {
+            EventLog.record("CARPLAY", "Phone view: \(error.localizedDescription)")
+        }
+    }
+
+    private func becameActive() {
+        guard isRunning else { return }
+        surface.resumeAfterBackground(skippedFrames: true)
+        receiver.requestKeyFrame(reason: "app back in front")
+    }
+
+    // MARK: Location (rides, and staying alive behind the lock screen)
+
+    private func startLocation() {
+        if locationManager.authorizationStatus == .notDetermined { locationManager.requestWhenInUseAuthorization() }
+        locationManager.allowsBackgroundLocationUpdates = true
+        locationManager.showsBackgroundLocationIndicator = true
+        locationManager.startUpdatingLocation()
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        Task { @MainActor in
+            guard self.isRunning else { return }
+            for location in locations { self.trips.add(location) }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        EventLog.record("CARPLAY", "Location error: \(error.localizedDescription)")
+    }
+}
+
+/// The receiver queue's side of CarPlayDash: hands each CarPlay access unit to the dash and, with
+/// at most 12 waiting, to the phone's view (then it skips to the next key frame).
+private final class VideoSink {
+    var onLocal: ((Data, VideoCodec) -> Void)?
+    var onBehind: (() -> Void)?
+
+    private let lock = NSLock()
+    private var dash: DashSession? // guarded by `lock`
+    private var transcoder: CarPlayTranscoder? // guarded by `lock`
+    private var localInFlight = 0 // guarded by `lock`
+    private var localSkipping = false // guarded by `lock`
+
+    func set(dash: DashSession?, transcoder: CarPlayTranscoder?) {
+        lock.lock()
+        self.dash = dash
+        self.transcoder = transcoder
+        localInFlight = 0
+        localSkipping = false
+        lock.unlock()
+    }
+
+    /// Receiver queue.
+    func received(_ data: Data, codec: VideoCodec, keyframe: Bool) {
+        lock.lock()
+        let dash = dash, transcoder = transcoder
+        var show = true
+        var behind = false
+        if dash == nil {
+            show = false
+        } else if localSkipping {
+            if keyframe, localInFlight < 6 { localSkipping = false } else { show = false }
+        } else if localInFlight >= 12, !keyframe {
+            localSkipping = true
+            show = false
+            behind = true
+        }
+        if show { localInFlight += 1 }
+        lock.unlock()
+
+        if let transcoder { transcoder.append(data, keyframe: keyframe) }
+        else { dash?.push(data) }
+        if behind { onBehind?() }
+        guard show else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); self.localInFlight = max(0, self.localInFlight - 1); self.lock.unlock()
+            self.onLocal?(data, codec)
+        }
+    }
+}

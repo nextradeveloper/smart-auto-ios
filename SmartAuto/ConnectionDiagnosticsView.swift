@@ -148,7 +148,7 @@ final class ConnectionDiagnostics: ObservableObject {
 
 struct ConnectionDiagnosticsView: View {
     @ObservedObject var bluetooth: VehicleBluetoothMonitor
-    @ObservedObject var dashScreen: DashScreenService
+    @ObservedObject var carPlay: CarPlayDash
     @StateObject private var checks = ConnectionDiagnostics()
     @Environment(\.scenePhase) private var scenePhase
     @State private var locationStatus = CLLocationManager().authorizationStatus
@@ -164,16 +164,15 @@ struct ConnectionDiagnosticsView: View {
                     .disabled(bluetooth.status.isPositive || bluetooth.commandInProgress != nil)
                 diagnosticRow("Wi-Fi", detail: checks.wifiAddress.map { "มีการเชื่อมต่อ Wi-Fi · \($0)" } ?? "ยังไม่มี IP บน Wi-Fi",
                               symbol: "wifi", color: checks.wifiAddress == nil ? .orange : .secondary)
-                if dashScreen.isRunning {
-                    diagnosticRow("จอรถ", detail: dashScreen.message.isEmpty ? dashScreen.state.title : dashScreen.message,
-                                  symbol: dashScreen.state == .streaming ? "checkmark.circle.fill" : "exclamationmark.circle",
-                                  color: dashScreen.state == .streaming ? .green : .orange)
-                    if dashScreen.state != .streaming {
-                        Button("หยุดจอแล้วทดสอบใหม่") {
-                            dashScreen.stop()
+                if carPlay.isRunning {
+                    diagnosticRow("จอรถ", detail: carPlay.dashMessage.isEmpty ? carPlay.dashState.title : carPlay.dashMessage,
+                                  symbol: carPlay.dashState == .streaming ? "checkmark.circle.fill" : "exclamationmark.circle",
+                                  color: carPlay.dashState == .streaming ? .green : .orange)
+                    if carPlay.dashState != .streaming {
+                        Button("หยุด CarPlay แล้วทดสอบใหม่") {
+                            carPlay.stop()
                             checks.testDash()
                         }
-                        .disabled(dashScreen.isMaintainingCache)
                     }
                 } else {
                     checkRow("จอรถ", check: checks.dash)
@@ -181,7 +180,6 @@ struct ConnectionDiagnosticsView: View {
                         Button("ยกเลิกการทดสอบ") { checks.cancelDashCheck() }
                     } else {
                         Button("ทดสอบหาจอรถ") { checks.testDash() }
-                            .disabled(dashScreen.isMaintainingCache)
                     }
                 }
             } header: { Text("รถ") } footer: {
@@ -212,7 +210,7 @@ struct ConnectionDiagnosticsView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active { checks.refreshWiFi(); refreshPermissions() }
         }
-        .onChange(of: dashScreen.isRunning) { running in
+        .onChange(of: carPlay.isRunning) { running in
             if running { checks.cancelDashCheck() }
         }
     }

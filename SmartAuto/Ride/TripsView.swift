@@ -4,8 +4,8 @@ import SwiftUI
 /// Rides recorded while the dash screen was on, newest first, with this month's total.
 struct TripsView: View {
     @ObservedObject var recorder: TripRecorder
-    @AppStorage(DashSettings.recordTripsKey) private var recordTrips = true
-    @AppStorage(DashSettings.assumedSpeedLimitKey) private var assumedLimit = 90.0
+    @AppStorage(RideSettings.recordTripsKey) private var recordTrips = true
+    @AppStorage(RideSettings.assumedSpeedLimitKey) private var assumedLimit = 90.0
     @State private var pendingDeletes: [UUID] = []
 
     var body: some View {
@@ -126,7 +126,7 @@ struct TripDetailView: View {
     let trip: TripSummary
     @ObservedObject var recorder: TripRecorder
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(DashSettings.assumedSpeedLimitKey) private var assumedLimit = 90.0
+    @AppStorage(RideSettings.assumedSpeedLimitKey) private var assumedLimit = 90.0
     @State private var points: [TripPoint] = []
     @State private var gpx: URL?
     @State private var roads: [MappedRoad]?
@@ -263,7 +263,7 @@ private struct SpeedingRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(stretch.road)
                     .lineLimit(1)
-                Text("\(RideFormat.clock(tripStart.addingTimeInterval(stretch.start))) · \(DashFormat.distance(max(stretch.distance, 10))) · \(RideFormat.duration(max(60, stretch.end - stretch.start)))")
+                Text("\(RideFormat.clock(tripStart.addingTimeInterval(stretch.start))) · \(RideFormat.distance(max(stretch.distance, 10))) · \(RideFormat.duration(max(60, stretch.end - stretch.start)))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -291,7 +291,7 @@ private struct RoadRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(road.name)
                     .lineLimit(1)
-                Text("\(DashFormat.distance(road.distance)) · เฉลี่ย \(RideFormat.speed(road.averageSpeed)) · สูงสุด \(RideFormat.speed(road.maxSpeed)) กม./ชม.")
+                Text("\(RideFormat.distance(road.distance)) · เฉลี่ย \(RideFormat.speed(road.averageSpeed)) · สูงสุด \(RideFormat.speed(road.maxSpeed)) กม./ชม.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

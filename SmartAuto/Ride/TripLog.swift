@@ -371,7 +371,7 @@ final class TripRecorder: ObservableObject {
     }
 
     private func synchronizeRecordingPreference() {
-        let enabled = defaults.object(forKey: DashSettings.recordTripsKey) as? Bool ?? true
+        let enabled = defaults.object(forKey: RideSettings.recordTripsKey) as? Bool ?? true
         switch TripRecordingGate.action(isRecording: active, dashRunning: dashRunning, enabled: enabled) {
         case .unchanged: break
         case .start:

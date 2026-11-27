@@ -35,9 +35,8 @@ struct ContentView: View {
 private struct MainShellView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @State private var selection = 0
-    /// Owned here so the dash screen can show the bike's battery and lock from any tab.
     @StateObject private var bluetooth = VehicleBluetoothMonitor()
-    @StateObject private var dashScreen = DashScreenService()
+    @StateObject private var carPlay = CarPlayDash()
     @StateObject private var parking = ParkingSpotTracker()
 
     var body: some View {
@@ -46,42 +45,19 @@ private struct MainShellView: View {
                 .tabItem { TabIcon.vehicle; Text("รถ") }
                 .tag(0)
 
-            DashTabView(dashScreen: dashScreen)
+            CarPlayTabView(carPlay: carPlay)
                 .tabItem { TabIcon.dash; Text("จอรถ") }
                 .tag(1)
 
-            ServiceView(trips: dashScreen.trips)
+            ServiceView(trips: carPlay.trips)
                 .tabItem { TabIcon.service; Text("ดูแลรถ") }
                 .tag(2)
 
-            AccountView(bluetooth: bluetooth, dashScreen: dashScreen, parking: parking)
+            AccountView(bluetooth: bluetooth, carPlay: carPlay, parking: parking)
                 .tabItem { TabIcon.account; Text("บัญชี") }
                 .tag(3)
         }
         .tint(AppTheme.accent)
-        .onAppear {
-            let monitor = bluetooth
-            let screen = dashScreen
-            monitor.onLinkChange = { [weak screen] up in screen?.bikeLink(up) }
-            screen.startAutoConnect()
-            if monitor.status.isPositive { screen.bikeLink(true) }
-            let cloud = model
-            dashScreen.vehicleSource = {
-                let car = cloud.vehicle
-                // Both zero means the bike has not reported fuel, not an empty tank.
-                let reported = (car?.fuelPercent ?? 0) > 0 || (car?.rangeKilometers ?? 0) > 0
-                return DashScene.Vehicle(
-                    connected: monitor.status.isPositive,
-                    locked: monitor.isLocked,
-                    voltage: monitor.batteryVoltage,
-                    fuelPercent: reported ? car?.fuelPercent : nil,
-                    rangeKm: reported ? car?.rangeKilometers.flatMap { $0 > 0 ? $0 : nil } : nil,
-                    frontTireKPa: car?.frontTireKPa,
-                    rearTireKPa: car?.rearTireKPa
-                )
-            }
-            dashScreen.refreshVehicleData = { [weak cloud] in await cloud?.refreshQuietly() }
-        }
     }
 }
 
@@ -737,316 +713,6 @@ private struct WheelPressStyle: ButtonStyle {
     }
 }
 
-/// The dash tab, in order of what matters on a ride: the dash as it is now (tap for the full-screen
-/// map), whether it is on, where to go, then a few settings. Few words.
-private struct DashTabView: View {
-    @ObservedObject var dashScreen: DashScreenService
-    @ObservedObject private var navigator: DashNavigator
-    @ObservedObject private var maps: DashMapProvider
-    @StateObject private var launcher = BroadcastLauncher()
-    @State private var showsSearch = false
-    @State private var showsAddStop = false
-    @State private var showsStopOrder = false
-    @State private var showsMap = false
-    @State private var showsVideo = false
-    @State private var previewing: DashDestination?
-    @AppStorage(DashSettings.themeKey) private var theme = DashSettings.Theme.dark.rawValue
-    @AppStorage(DashSettings.avoidHighwaysKey) private var avoidHighways = false
-    @AppStorage(DashSettings.avoidTollsKey) private var avoidTolls = true
-    @AppStorage(DashSettings.threeDKey) private var threeD = true
-    @AppStorage(DashSettings.autoConnectKey) private var autoConnect = true
-    @AppStorage(DashSettings.voiceKey) private var voice = true
-    @AppStorage(DashSettings.speedCamerasKey) private var speedCameras = true
-    @AppStorage(DashSettings.mapOnRightKey) private var mapOnRight = false
-
-    init(dashScreen: DashScreenService) {
-        self.dashScreen = dashScreen
-        navigator = dashScreen.navigator
-        maps = dashScreen.maps
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    VStack(spacing: 0) {
-                    Button { showsMap = true } label: { screenPreview }
-                        .buttonStyle(.plain)
-                            .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
-                        statusRow.padding(14)
-                        DashVideoDisplayButton(dashScreen: dashScreen)
-                        Divider()
-                    Toggle("เปิดจออัตโนมัติ", isOn: $autoConnect)
-                            .padding(14)
-                        .onChange(of: autoConnect) { _ in dashScreen.autoConnectChanged() }
-                    }
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
-
-                    AppPanel {
-                        VStack(alignment: .leading, spacing: 14) {
-                            AppSectionTitle(title: navigator.isNavigating ? "กำลังนำทาง" : "จุดหมาย")
-                    if navigator.isNavigating {
-                        DashGuidanceBanner(navigator: navigator)
-                        if let preparing = maps.preparing {
-                            ProgressView(value: Double(preparing.done), total: Double(max(preparing.total, 1))) {
-                                Text("แผนที่ \(preparing.done)/\(preparing.total)")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        ForEach(navigator.stops) { stop in
-                            HStack(spacing: 12) {
-                                Image(systemName: "mappin.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(.orange)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    let index = navigator.stops.firstIndex(of: stop) ?? 0
-                                    Text("จุดแวะ \(index + 1)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(stop.name)
-                                        .lineLimit(1)
-                                }
-                                Spacer(minLength: 8)
-                                if stop == navigator.stops.first {
-                                    Button("ข้าม") { navigator.skipStop() }
-                                        .buttonStyle(.bordered)
-                                        .controlSize(.small)
-                                        .disabled(navigator.status != .guiding)
-                                }
-                            }
-                        }
-                        if navigator.stops.count >= 2 {
-                            Button { showsStopOrder = true } label: {
-                                Label("จัดลำดับจุดแวะ", systemImage: "line.3.horizontal")
-                            }
-                            .disabled(navigator.status != .guiding)
-                        }
-                        if let error = navigator.stopEditError {
-                            Text(error).font(.footnote).foregroundStyle(.secondary)
-                        }
-                                Divider()
-                        Button { showsAddStop = true } label: {
-                            Label("เพิ่มจุดแวะ", systemImage: "plus.circle.fill")
-                        }
-                        .disabled(navigator.status != .guiding)
-                        Button("จบการนำทาง", role: .destructive) { dashScreen.stopNavigation() }
-                    } else {
-                        Button { showsSearch = true } label: { searchField }
-                            .buttonStyle(.plain)
-                        ForEach(Array(navigator.recents.prefix(3))) { place in
-                            Button { previewing = place } label: { RecentPlaceRow(place: place) }
-                                        .buttonStyle(.plain)
-                        }
-                    }
-                        }
-                }
-
-                    AppPanel {
-                        VStack(alignment: .leading, spacing: 14) {
-                            AppSectionTitle(title: "การแสดงผลและเส้นทาง")
-                    Toggle("เสียงนำทาง", isOn: $voice)
-                            Divider()
-                    Toggle("เตือนกล้องตรวจจับความเร็ว", isOn: $speedCameras)
-                            Divider()
-                    Toggle("เลี่ยงทางด่วน/มอเตอร์เวย์", isOn: $avoidTolls)
-                            Divider()
-                    Toggle("เลี่ยงทางหลวง", isOn: $avoidHighways)
-                            Divider()
-                    Picker("ธีม", selection: $theme) {
-                        ForEach(DashSettings.Theme.allCases) { option in
-                            Text(option.title).tag(option.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                            Divider()
-                    Picker("มุมมอง", selection: $threeD) {
-                        Text("2D").tag(false)
-                        Text("3D").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                            Divider()
-                    Picker("แผนที่", selection: $mapOnRight) {
-                        Text("แผนที่ซ้าย").tag(false)
-                        Text("แผนที่ขวา").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                        }
-                }
-
-                    AppPanel {
-                        VStack(alignment: .leading, spacing: 0) {
-                            AppSectionTitle(title: "เครื่องมือ").padding(.bottom, 8)
-                    Button { showsVideo = true } label: {
-                                toolRow("YouTube บนจอรถ", symbol: "play.rectangle.fill")
-                    }
-                            .buttonStyle(.plain)
-                            Divider().padding(.leading, 40)
-
-                    Button {
-                        launcher.launch()
-                    } label: {
-                                toolRow("แชร์หน้าจอ", symbol: "rectangle.on.rectangle")
-                    }
-                            .buttonStyle(.plain)
-                    .disabled(dashScreen.isRunning)
-                    .background(BroadcastPickerHost(launcher: launcher).frame(width: 1, height: 1))
-                            Divider().padding(.leading, 40)
-
-                    NavigationLink {
-                        DashcamView()
-                    } label: {
-                                toolRow("กล้องรถ", symbol: "video")
-                    }
-                            Divider().padding(.leading, 40)
-
-                    NavigationLink {
-                        LegacyToolsView()
-                    } label: {
-                                toolRow("ตั้งค่าจอและ log", symbol: "slider.horizontal.3")
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-            }
-            .background(AppTheme.background.ignoresSafeArea())
-            .navigationTitle("จอรถ")
-            .sheet(isPresented: $showsSearch) {
-                DashDestinationSearch(dashScreen: dashScreen, navigator: navigator)
-            }
-            .sheet(isPresented: $showsAddStop) {
-                DashDestinationSearch(dashScreen: dashScreen, navigator: navigator) { place in
-                    navigator.addStop(place)
-                }
-            }
-            .sheet(isPresented: $showsStopOrder) {
-                DashStopOrderView(stops: navigator.stops, onSave: navigator.reorderStops)
-            }
-            .sheet(item: $previewing) { place in
-                NavigationStack {
-                    DashRoutePreview(destination: place, dashScreen: dashScreen) { previewing = nil }
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("ปิด") { previewing = nil }
-                            }
-                        }
-                }
-            }
-            .fullScreenCover(isPresented: $showsMap) {
-                DashMapScreen(dashScreen: dashScreen, navigator: navigator)
-            }
-            .fullScreenCover(isPresented: $showsVideo) {
-                DashYouTubeView(dashScreen: dashScreen)
-            }
-            .onAppear { dashScreen.previewEnabled = true }
-            .onDisappear { dashScreen.previewEnabled = false }
-        }
-    }
-
-    private func toolRow(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 12) {
-            AppRowIcon(symbol: symbol)
-            Text(title).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-        }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
-    }
-
-    /// The dash as it is now, at its own shape (1280x528). Tap for the full-screen map.
-    private var screenPreview: some View {
-        ZStack(alignment: .topTrailing) {
-            ZStack {
-                Color(white: 0.07)
-                if dashScreen.isRunning, let preview = dashScreen.preview {
-                    Image(decorative: preview, scale: 1)
-                        .resizable()
-                        .interpolation(.medium)
-                } else {
-                    Image(systemName: "speedometer")
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(.white)
-                .padding(8)
-                .background(.black.opacity(0.45), in: Circle())
-                .padding(10)
-        }
-        .aspectRatio(1280.0 / 528.0, contentMode: .fit)
-    }
-
-    private var statusRow: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 9, height: 9)
-            Text(statusText)
-                .font(.subheadline.weight(.medium))
-            Spacer(minLength: 8)
-            Button(dashScreen.isRunning ? "ปิด" : "เปิดจอ") {
-                dashScreen.isRunning ? dashScreen.stop() : dashScreen.start()
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(dashScreen.isRunning ? .red : .accentColor)
-            .controlSize(.small)
-        }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-            Text("ค้นหาสถานที่")
-            Spacer()
-        }
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .frame(height: 42)
-        .background(Color(white: 0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .contentShape(Rectangle())
-    }
-
-    private var statusText: String {
-        guard dashScreen.isRunning else { return "ปิดอยู่" }
-        switch dashScreen.state {
-        case .streaming: return "แสดงบนจอรถ"
-        case .reconnecting, .failed: return "ต่อ Wi-Fi รถไม่ได้"
-        default: return "กำลังเชื่อมต่อ"
-        }
-    }
-
-    private var statusColor: Color {
-        guard dashScreen.isRunning else { return .secondary }
-        switch dashScreen.state {
-        case .streaming: return .green
-        case .reconnecting, .failed: return .red
-        default: return .orange
-        }
-    }
-}
-
-private struct RecentPlaceRow: View {
-    let place: DashDestination
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "clock.arrow.circlepath")
-                .foregroundStyle(.secondary)
-                .frame(width: 24)
-            Text(place.name)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-        }
-    }
-}
-
 private struct ServiceView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @ObservedObject var trips: TripRecorder
@@ -1136,7 +802,7 @@ private struct MetricRow: View {
     }
 }
 
-private struct LegacyToolsView: View {
+struct LegacyToolsView: View {
     @State private var probeRunning = false
     @State private var probeResult: String?
     @AppStorage("profileID", store: groupDefaults) private var profileID = DashProfile.zontesH.id
@@ -1221,7 +887,7 @@ private struct LegacyToolsView: View {
 private struct AccountView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @ObservedObject var bluetooth: VehicleBluetoothMonitor
-    @ObservedObject var dashScreen: DashScreenService
+    @ObservedObject var carPlay: CarPlayDash
     @ObservedObject var parking: ParkingSpotTracker
 
     var body: some View {
@@ -1262,13 +928,13 @@ private struct AccountView: View {
                     AppPanel {
                         VStack(spacing: 0) {
                     NavigationLink {
-                        ConnectionDiagnosticsView(bluetooth: bluetooth, dashScreen: dashScreen)
+                        ConnectionDiagnosticsView(bluetooth: bluetooth, carPlay: carPlay)
                     } label: {
                                 accountRow("ตรวจการเชื่อมต่อ", symbol: "antenna.radiowaves.left.and.right")
                     }
                             Divider().padding(.leading, 40)
                     NavigationLink {
-                        DataManagementView(dashScreen: dashScreen, parking: parking)
+                        DataManagementView(carPlay: carPlay, parking: parking)
                     } label: {
                                 accountRow("จัดการข้อมูล", symbol: "externaldrive")
                             }

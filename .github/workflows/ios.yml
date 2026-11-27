@@ -72,6 +72,26 @@ jobs:
             build 2>&1 | tee build/xcodebuild.log | grep -E 'error:|warning: .*(SmartAuto|Shared)|BUILD (SUCCEEDED|FAILED)' || true
           grep -q 'BUILD SUCCEEDED' build/xcodebuild.log
 
+      # CarPlay on the dash uses private iOS interfaces (CarWithin's approach), so the app is
+      # sideloaded rather than shipped through TestFlight. The IPA carries ad-hoc signatures with
+      # the entitlements; the sideloading tool re-signs it with the rider's own identity.
+      - name: Package sideload IPA (unsigned)
+        run: |
+          set -euo pipefail
+          APP=build/DerivedData/Build/Products/Release-iphoneos/SmartAuto.app
+          codesign --force --sign - --entitlements SmartAutoBroadcast/SmartAutoBroadcast.entitlements "$APP/PlugIns/SmartAutoBroadcast.appex"
+          codesign --force --sign - --entitlements SmartAuto/SmartAuto.entitlements "$APP"
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../SmartAuto-unsigned.ipa Payload)
+          ls -l build/SmartAuto-unsigned.ipa
+
+      - name: Upload sideload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartAuto-unsigned-ipa
+          path: build/SmartAuto-unsigned.ipa
+
       - name: Unit tests (protocol, find vehicle)
         run: |
           set -euo pipefail
