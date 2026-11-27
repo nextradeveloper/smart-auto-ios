@@ -230,7 +230,7 @@ enum TripRoads {
                         let road = roads[roadIndex]
                         let a = CLLocationCoordinate2D(latitude: road.latitudes[segment], longitude: road.longitudes[segment])
                         let b = CLLocationCoordinate2D(latitude: road.latitudes[segment + 1], longitude: road.longitudes[segment + 1])
-                        let off = DashRoute.project(coordinate, onto: a, b).meters
+                        let off = RideGeometry.project(coordinate, onto: a, b).meters
                         if off <= matchMeters, off < (best?.off ?? .greatestFiniteMagnitude) { best = (roadIndex, off) }
                     }
                 }

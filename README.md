@@ -1,23 +1,32 @@
 # Smart Auto for iPhone
 
-ส่งภาพหน้าจอ iPhone (เช่น CarPlay จากแอป iCarCast โหมด *This iPhone*) ขึ้นจอ Zontes 368G ผ่านโปรโตคอล EasyConn โดยใช้ iPhone เครื่องเดียว
+แสดง CarPlay จริงของ iPhone ขึ้นจอ Zontes 368G ผ่านโปรโตคอล EasyConn โดยใช้ iPhone เครื่องเดียว
+ด้วยวิธีของ [CarWithin](https://github.com/xmz28/CarWithin)
 
-Sends the iPhone screen (for example CarPlay drawn by iCarCast's *This iPhone* mode) to a
-Zontes 368G motorcycle dash over EasyConn, with no second phone.
+Shows this iPhone's own CarPlay on a Zontes 368G motorcycle dash over EasyConn, the way
+CarWithin does it.
 
 ## How it works
 
 ```
-iCarCast (CarPlay on this iPhone, in front)
-        │ screen
+SameDeviceProbe ── private CoreAccessories transport: a virtual CarPlay accessory (iAP2, MFi auth)
+        │ the iPhone's CarPlay connects back over the dash's Wi-Fi
         ▼
-ReplayKit broadcast upload extension  ── SmartAutoBroadcast/
-  VideoPipeline: rotate + scale to 1280x528, H.264 Baseline 3.1, IDR every 1 s, 100 ms repeat
-  DashSession:   wake probe :10930 → EC init → Go hudlib session (dash connects back on 10920-10922)
-        │ Wi-Fi (the dash's own AP, ZT_…)
+NativeReceiver ── RTSP, pairing, MFiSAP, screen stream: CarPlay's H.264 at 1280x528
+        │                                   └─► phone view (H264Surface) for touch
+        ▼
+CarPlayTranscoder (Baseline 20 fps, default) or passthrough
+        ▼
+DashSession ── wake probe :10930 → EC init → Go hudlib (dash connects back on 10920-10922)
         ▼
 Zontes 368G dash
 ```
+
+- Needs an MFi accessory identity (`certificate.p7b`, `leaf.cer`, `private.x963`), imported in
+  the app; none is in this repository, and without one CarPlay does not start.
+- Uses private iOS interfaces: sideload only (CI uploads `SmartAuto-unsigned-ipa`), not App Store.
+- `SmartAuto/CarPlay/` — ported from CarWithin commit b01f34f (AGPL-3.0-only, with GPL-3.0-or-later
+  parts from PlayPort/DiPlay/xcertplay, BigInt MIT); see `SmartAuto/CarPlay/Licenses/`.
 
 - `SmartAuto/` — the app: start button (system broadcast picker), dash test, settings, log.
 - `SmartAutoBroadcast/` — the broadcast extension. iOS keeps it running whichever app is in
@@ -43,6 +52,6 @@ There is no Mac in the loop: `.github/workflows/ios.yml` builds on a GitHub macO
 ## Using it
 
 1. Settings › Wi-Fi: join the bike's Wi-Fi (`ZT_…`).
-2. Open Smart Auto, tap **ทดสอบหาจอรถ** (allow Local Network the first time).
-3. Tap **เริ่มส่งภาพขึ้นจอรถ** → Smart Auto → Start Broadcast.
-4. Open iCarCast › This iPhone and turn the phone to landscape.
+2. Smart Auto › จอรถ: import the CarPlay identity once, check the Wi-Fi name and password.
+3. Tap **เริ่ม CarPlay**. CarPlay opens full screen on the phone and appears on the dash.
+4. If the dash stays black with "ส่งภาพ CarPlay ตรง" on, turn it off (re-encoded is the default).

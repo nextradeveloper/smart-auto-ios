@@ -46,24 +46,6 @@ final class RideTests: XCTestCase {
         XCTAssertNil(builder.summary)
     }
 
-    func testAlerts() {
-        var vehicle = DashScene.Vehicle(fuelPercent: 30, rangeKm: 50)
-        XCTAssertEqual(RideAlerts.alert(for: vehicle, distanceAhead: 45_000)?.text, "น้ำมันอาจไม่พอ")
-        XCTAssertNil(RideAlerts.alert(for: vehicle, distanceAhead: 20_000))
-        vehicle.fuelPercent = 12
-        XCTAssertEqual(RideAlerts.alert(for: vehicle, distanceAhead: nil)?.critical, false)
-        vehicle.rearTireKPa = 150
-        let tyre = RideAlerts.alert(for: vehicle, distanceAhead: nil)
-        XCTAssertEqual(tyre?.text, "ลมยางหลัง 150 kPa")
-        XCTAssertEqual(tyre?.critical, true)
-    }
-
-    /// 120 km of range on a 200 km route: look for fuel 90 km in (three quarters of the range).
-    func testFuelStopTarget() {
-        XCTAssertEqual(FuelPlanner.target(routeDistance: 200_000, rangeMeters: 120_000), 90_000, accuracy: 1)
-        XCTAssertEqual(FuelPlanner.target(routeDistance: 200_000, rangeMeters: 20_000), 1000, accuracy: 1)
-    }
-
     /// 72 km/h turning at 0.3 rad/s: about 31 degrees.
     func testLeanFromSpeedAndTurnRate() {
         XCTAssertEqual(LeanMeter.lean(speed: 20, yawRate: 0.3), 31.4, accuracy: 0.2)
@@ -103,20 +85,6 @@ final class RideTests: XCTestCase {
     func testCrossingStreetIsSmoothedOut() {
         XCTAssertEqual(TripRoads.smooth([0, 0, 1, 0, 0]), [0, 0, 0, 0, 0])
         XCTAssertEqual(TripRoads.smooth([0, 0, 1, 1, 1, 1]), [0, 0, 1, 1, 1, 1])
-    }
-
-    func testSpeedCameras() {
-        let json = """
-        {"elements":[{"type":"node","id":101,"lat":13.75,"lon":100.5,"tags":{"highway":"speed_camera","maxspeed":"90","direction":"NE"}},
-                     {"type":"node","id":102,"lat":13.76,"lon":100.51,"tags":{"highway":"speed_camera"}}]}
-        """
-        let cameras = SpeedCameraSource.parse(Data(json.utf8))
-        XCTAssertEqual(cameras.count, 2)
-        XCTAssertEqual(cameras.first?.limit, 90)
-        XCTAssertEqual(cameras.first?.direction, 45)
-        XCTAssertNil(cameras.last?.limit)
-        XCTAssertEqual(SpeedCameraSource.direction("270;90"), 270)
-        XCTAssertNil(SpeedCameraSource.direction("forward"))
     }
 
     private func fix(_ coordinate: CLLocationCoordinate2D, speed: Double, at time: Date) -> CLLocation {

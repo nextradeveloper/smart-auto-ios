@@ -7,10 +7,16 @@ enum AppDataFiles {
         catch let error as CocoaError where error.code == .fileNoSuchFile { return }
     }
 
+    /// Map tiles left by builds that drew their own dash map.
     static func clearMapCache() throws {
-        try removeIfPresent(DashTiles.folder)
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        try removeIfPresent(caches.appendingPathComponent("DashTiles", isDirectory: true))
         try removeIfPresent(caches.appendingPathComponent("DashMaps", isDirectory: true))
+    }
+
+    /// Places searched for by builds that navigated on the dash.
+    static func clearOldRecentPlaces() {
+        UserDefaults.standard.removeObject(forKey: "dash.recentDestinations")
     }
 }
 
@@ -48,16 +54,15 @@ private struct HistoryDocument: FileDocument {
 }
 
 private enum DataRemoval: String, Identifiable {
-    case cache, parking, trips, fuel, recent, log, history
+    case cache, parking, trips, fuel, log, history
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .cache: return "ล้างแคชรูปและแผนที่"
+        case .cache: return "ล้างแคชรูป"
         case .parking: return "ลบจุดจอดที่บันทึกไว้"
         case .trips: return "ลบทริปทั้งหมด"
         case .fuel: return "ลบการเติมน้ำมันทั้งหมด"
-        case .recent: return "ลบสถานที่ล่าสุด"
         case .log: return "ล้างบันทึกการทำงาน"
         case .history: return "ลบประวัติทั้งหมด"
         }
@@ -65,23 +70,20 @@ private enum DataRemoval: String, Identifiable {
 
     var detail: String {
         switch self {
-        case .cache: return "ล้างภาพรถและแผนที่ที่แอปเก็บไว้ชั่วคราว แผนที่จะต้องโหลดใหม่เมื่อใช้งาน ประวัติและบัญชียังคงอยู่"
+        case .cache: return "ล้างภาพรถและรูปที่แอปเก็บไว้ชั่วคราว ประวัติและบัญชียังคงอยู่"
         case .parking: return "ลบจุดจอดของรถทุกคันที่แอปเคยบันทึกในเครื่อง จุดจอดใหม่ยังบันทึกได้เมื่อมีการล็อกหรือออกห่างจากรถ"
         case .trips: return "ลบประวัติทริป พิกัด และข้อมูลถนนของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้"
         case .fuel: return "ลบรายการเติมน้ำมันและข้อมูลคำนวณอัตราสิ้นเปลืองของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้"
-        case .recent: return "ลบสถานที่ที่ค้นหาและเลือกไว้ล่าสุดในแอป โดยไม่เปลี่ยนเส้นทางที่กำลังนำทาง"
         case .log: return "ล้าง log ที่แอปเก็บในเครื่อง บันทึกใหม่จะเกิดขึ้นตามการใช้งาน และไม่ลบสำเนาที่คุณเคยแชร์"
-        case .history: return "ลบทริป การเติมน้ำมัน จุดจอด สถานที่ล่าสุด และ log ของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้ บัญชี การตั้งค่า และแคชยังคงอยู่"
+        case .history: return "ลบทริป การเติมน้ำมัน จุดจอด และ log ของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้ บัญชี การตั้งค่า และแคชยังคงอยู่"
         }
     }
 }
 
 struct DataManagementView: View {
-    @ObservedObject var dashScreen: DashScreenService
+    @ObservedObject var carPlay: CarPlayDash
     @ObservedObject var parking: ParkingSpotTracker
     @ObservedObject private var trips: TripRecorder
-    @ObservedObject private var maps: DashMapProvider
-    @ObservedObject private var navigator: DashNavigator
     @ObservedObject private var fuel = FuelLog.shared
     @State private var pendingRemoval: DataRemoval?
     @State private var isWorking = false
@@ -90,18 +92,13 @@ struct DataManagementView: View {
     @State private var exportDocument: HistoryDocument?
     @State private var showsExporter = false
 
-    init(dashScreen: DashScreenService, parking: ParkingSpotTracker) {
-        self.dashScreen = dashScreen
+    init(carPlay: CarPlayDash, parking: ParkingSpotTracker) {
+        self.carPlay = carPlay
         self.parking = parking
-        trips = dashScreen.trips
-        maps = dashScreen.maps
-        navigator = dashScreen.navigator
+        trips = carPlay.trips
     }
 
-    private var historyInUse: Bool { dashScreen.isRunning || trips.current != nil }
-    private var cacheInUse: Bool {
-        dashScreen.isRunning || navigator.isNavigating || maps.preparing != nil || maps.isSavingTiles || dashScreen.isMaintainingCache
-    }
+    private var historyInUse: Bool { carPlay.isRunning || trips.current != nil }
 
     var body: some View {
         List {
@@ -123,14 +120,13 @@ struct DataManagementView: View {
             }
 
             Section {
-                removalButton(.cache, disabled: cacheInUse)
+                removalButton(.cache)
             } header: { Text("พื้นที่จัดเก็บ") } footer: {
-                Text(cacheInUse ? "ปิดจอรถ จบการนำทาง และรอให้บันทึกแผนที่เสร็จก่อนล้างแคช" : "แคชจะถูกสร้างใหม่เมื่อเปิดภาพรถหรือใช้แผนที่")
+                Text("แคชจะถูกสร้างใหม่เมื่อเปิดภาพรถ")
             }
 
             Section {
                 removalButton(.parking)
-                removalButton(.recent)
                 removalButton(.trips, disabled: historyInUse)
                 removalButton(.fuel)
                 removalButton(.log)
@@ -206,10 +202,6 @@ struct DataManagementView: View {
             error = "ปิดจอรถและหยุดบันทึกทริปก่อนลบประวัติ"
             return
         }
-        if removal == .cache && cacheInUse {
-            error = "ปิดจอรถ จบการนำทาง และรอให้บันทึกแผนที่เสร็จก่อนล้างแคช"
-            return
-        }
         isWorking = true
         status = nil
         Task {
@@ -217,14 +209,10 @@ struct DataManagementView: View {
             do {
                 switch removal {
                 case .cache:
-                    try await dashScreen.withCacheMaintenance {
-                        maps.reset()
-                        await VehicleArtworkStore.shared.clearCache()
-                        await DashcamImageStore.shared.clearCache()
-                        try await Task.detached(priority: .utility) { try AppDataFiles.clearMapCache() }.value
-                    }
+                    await VehicleArtworkStore.shared.clearCache()
+                    await DashcamImageStore.shared.clearCache()
+                    try await Task.detached(priority: .utility) { try AppDataFiles.clearMapCache() }.value
                 case .parking: parking.clearSavedSpots()
-                case .recent: dashScreen.navigator.clearRecents()
                 case .trips: try trips.deleteAll()
                 case .fuel: try fuel.deleteAll()
                 case .log: try await EventLog.clearAndWait()
@@ -232,7 +220,7 @@ struct DataManagementView: View {
                     try trips.deleteAll()
                     try fuel.deleteAll()
                     parking.clearSavedSpots()
-                    dashScreen.navigator.clearRecents()
+                    AppDataFiles.clearOldRecentPlaces()
                     try await EventLog.clearAndWait()
                 }
                 status = "\(removal.title)แล้ว"

@@ -13,3 +13,8 @@ xcuserdata/
 *.p8
 *.p12
 *.mobileprovision
+# CarPlay accessory (MFi) identity: imported on the phone or staged locally, never committed
+certificate.p7b
+leaf.cer
+*.x963
+/SmartAuto/CarPlay/BundledIdentity/
