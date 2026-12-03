@@ -38,6 +38,7 @@ private struct MainShellView: View {
     @StateObject private var bluetooth = VehicleBluetoothMonitor()
     @StateObject private var carPlay = CarPlayDash()
     @StateObject private var parking = ParkingSpotTracker()
+    @AppStorage("ridingWarningAccepted") private var ridingWarningAccepted = 0
 
     var body: some View {
         TabView(selection: $selection) {
@@ -58,6 +59,12 @@ private struct MainShellView: View {
                 .tag(3)
         }
         .tint(AppTheme.accent)
+        .fullScreenCover(isPresented: Binding(
+            get: { ridingWarningAccepted < AppPolicy.ridingWarningVersion },
+            set: { _ in }
+        )) {
+            RidingWarningView { ridingWarningAccepted = AppPolicy.ridingWarningVersion }
+        }
     }
 }
 
@@ -889,6 +896,7 @@ private struct AccountView: View {
     @ObservedObject var bluetooth: VehicleBluetoothMonitor
     @ObservedObject var carPlay: CarPlayDash
     @ObservedObject var parking: ParkingSpotTracker
+    @AppStorage(Analytics.enabledKey) private var analyticsEnabled = true
 
     var body: some View {
         NavigationStack {
@@ -938,6 +946,21 @@ private struct AccountView: View {
                     } label: {
                                 accountRow("จัดการข้อมูล", symbol: "externaldrive")
                             }
+                        }
+                    }
+
+                    if Analytics.isAvailable {
+                        AppPanel {
+                            Toggle(isOn: Binding(get: { analyticsEnabled },
+                                                 set: { analyticsEnabled = $0; Analytics.setEnabled($0) })) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("ส่งสถิติการใช้งานแบบไม่ระบุตัวตน")
+                                    Text("ช่วยให้รู้ว่าฟังก์ชันไหนถูกใช้ ไม่มีบัญชี รหัสรถ หรือตำแหน่ง")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(AppTheme.accent)
                         }
                     }
 

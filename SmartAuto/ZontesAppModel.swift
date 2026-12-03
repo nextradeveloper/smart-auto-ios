@@ -58,6 +58,7 @@ final class ZontesAppModel: ObservableObject {
             busyText = "กำลังโหลดข้อมูลรถ…"
             await refresh()
         } catch {
+            Analytics.signal("vehicle.command", ["command": command.rawValue, "result": "failed"])
             message = error.localizedDescription
         }
     }
@@ -67,6 +68,7 @@ final class ZontesAppModel: ObservableObject {
         let newSession = code.session
         do {
             try ZontesSessionStore.save(newSession)
+            Analytics.signal("vehicle.paired")
         } catch {
             message = error.localizedDescription
             return
@@ -140,6 +142,7 @@ final class ZontesAppModel: ObservableObject {
         defer { commandInProgress = nil }
         do {
             try await VehicleCommandClient.shared.send(command, session: session, vehicle: vehicle)
+            Analytics.signal("vehicle.command", ["command": command.rawValue, "result": "ok"])
             message = "รถตอบรับคำสั่ง “\(command.title)” แล้ว"
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             await refresh()

@@ -41,20 +41,36 @@ enum AppPolicy: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Shown in the terms and on the login screen.
+    static let affiliationNotice = "Smart Auto เป็นแอปอิสระ ไม่ได้เป็นของ ไม่ได้รับการรับรอง และไม่มีความเกี่ยวข้องกับ Apple Inc. หรือ ZONTES หรือบริษัทในเครือ Apple, iPhone, iOS และ CarPlay เป็นเครื่องหมายการค้าของ Apple Inc. ZONTES เป็นเครื่องหมายการค้าของเจ้าของ ชื่อเหล่านี้ใช้เพื่อระบุอุปกรณ์ที่แอปทำงานด้วยเท่านั้น"
+
+    /// Riding warning shown once before the main screen, and again whenever its version is bumped.
+    static let ridingWarningVersion = 1
+    static let ridingWarningPoints: [(symbol: String, text: String)] = [
+        ("eye", "มองถนนเสมอ อย่าดูหรือแตะโทรศัพท์ขณะขี่ ตั้งค่าจอรถ เพลง และจุดหมายก่อนออกรถ"),
+        ("hand.raised", "ถ้าต้องใช้แอป ให้จอดรถในที่ปลอดภัยก่อน"),
+        ("exclamationmark.triangle", "ความเร็ว ความเร็วจำกัด แผนที่ และการแจ้งเตือนอาจผิดหรือช้า ให้ยึดป้ายจราจร สภาพถนน และเครื่องวัดของรถ"),
+        ("lock.open", "ตรวจรถและรอบตัวก่อนสั่งล็อก ปลดล็อก หรือเปิดเบาะ และดูผลที่ตัวรถทุกครั้ง"),
+        ("checkmark.shield", "ปฏิบัติตามกฎหมายจราจรเรื่องการใช้โทรศัพท์และอุปกรณ์ขณะขับขี่ในพื้นที่ของคุณ"),
+    ]
+
     var sections: [PolicySection] {
         switch self {
         case .terms:
             return [
+                .init("แอปนี้ไม่ใช่แอปทางการ", AppPolicy.affiliationNotice),
                 .init("การเชื่อมต่อบัญชี", "ใช้บัญชี ZONTES Smart ของคุณ หรือบัญชีที่คุณได้รับอนุญาตให้ใช้งาน การเข้าสู่ระบบจะส่งข้อมูลยืนยันบัญชีไปยังบริการของ ZONTES เพื่อดึงข้อมูลรถ โดยบริการของ ZONTES มีเงื่อนไขและนโยบายของตนเอง หากเชื่อมรถด้วย QR Code แอปจะเก็บรหัสรถจาก QR (PKE Code และ MCU ID) ไว้ใน iOS Keychain เพื่อสั่งรถผ่าน Bluetooth โดยไม่ส่งรหัสนี้ไปยังเซิร์ฟเวอร์ใด"),
                 .init("การควบคุมรถ", "ส่งคำสั่งเฉพาะรถที่คุณมีสิทธิ์ควบคุม ตรวจสอบรถและบริเวณโดยรอบก่อนล็อก ปลดล็อก เปิดเบาะ หรือเปิดฝาถังน้ำมัน"),
                 .init("ระหว่างขับขี่", "ตั้งค่าแอปและจุดหมายก่อนออกรถ หยุดรถในที่ปลอดภัยก่อนใช้โทรศัพท์ ข้อมูลแผนที่ ความเร็วจำกัด และการแจ้งเตือนอาจคลาดเคลื่อน ให้ยึดป้ายจราจรและสภาพถนนจริง"),
                 .init("ความพร้อมของบริการ", "การทำงานขึ้นอยู่กับรถ สิทธิ์ของ iOS สัญญาณ Bluetooth, Wi-Fi และบริการภายนอก คำสั่งหรือข้อมูลอาจล่าช้าหรือไม่สำเร็จ ตรวจสอบผลที่ตัวรถเสมอ"),
+                .init("การรับประกันและความรับผิด", "แอปให้บริการตามสภาพที่เป็นอยู่ (as is) โดยไม่มีการรับประกันใด ๆ ฟังก์ชันจอรถและ CarPlay ใช้ช่องทางที่ไม่ได้รับรองจากผู้ผลิต อาจหยุดทำงานเมื่อ iOS หรือซอฟต์แวร์รถอัปเดต ผู้พัฒนาไม่รับผิดชอบต่ออุบัติเหตุ ความเสียหายต่อรถหรืออุปกรณ์ การเสียสิทธิ์รับประกันจากผู้ผลิต หรือค่าปรับจราจรที่เกิดจากการใช้งาน"),
             ]
         case .privacy:
             return [
                 .init("บัญชีและข้อมูลรถ", "แอปใช้บัญชีและข้อมูลยืนยันตัวตนเพื่อเชื่อมต่อ ZONTES แล้วแสดงข้อมูลรถ เช่น รหัสรถ สถานะล็อก น้ำมัน และแบตเตอรี่ แอปไม่บันทึกรหัสผ่านที่คุณกรอก ส่วนเซสชันสำหรับเข้าใช้งานต่อเก็บใน iOS Keychain"),
                 .init("ข้อมูลที่เก็บในเครื่อง", "แอปเก็บการตั้งค่า รุ่นและสีรถที่เลือก สถานที่ล่าสุด จุดจอด ประวัติทริปพร้อมพิกัด เวลาและความเร็ว และบันทึกเติมน้ำมันตามการใช้งาน นอกจากนี้ยังมีภาพรถและแผนที่ที่แคชไว้ รวมถึงบันทึกการทำงานเพื่อช่วยตรวจปัญหา ภาพจากกล้องรถที่เปิดดูใช้แคชในหน่วยความจำ ส่วนไฟล์กล้องที่เลือกดาวน์โหลดเก็บในพื้นที่ชั่วคราวก่อนแชร์ สำเนาที่บันทึกหรือแชร์จะอยู่ในปลายทางที่คุณเลือก"),
                 .init("ข้อมูลที่ส่งให้บริการภายนอก", "การเข้าสู่ระบบและดึงข้อมูลรถติดต่อบริการ ZONTES การค้นหาสถานที่ แผนที่ และเส้นทางใช้บริการ Apple Maps เมื่อใช้การค้นหาถนนที่ผ่านหรือกล้องความเร็ว แอปส่งพิกัดบางจุดของทริป เส้นทาง หรือจุดที่ค้นหาไปยัง Overpass (ข้อมูล OpenStreetMap) หากเปิดนำทางด้วยแอปแผนที่อื่น จุดหมายจะถูกส่งให้แอปนั้น"),
+                .init("สถิติการใช้งาน", "แอปส่งสถิติแบบไม่ระบุตัวตนไปยัง TelemetryDeck เช่น การเปิดแอป การเริ่มจอรถ และชนิดคำสั่งรถที่ใช้พร้อมผลสำเร็จหรือไม่ รวมถึงรุ่น iOS รุ่นเครื่อง และเวอร์ชันแอป ไม่ส่งบัญชี รหัสรถ ตำแหน่ง หรือเส้นทาง TelemetryDeck แปลงรหัสอุปกรณ์เป็นค่าแฮชและไม่เก็บ IP ปิดได้ที่ บัญชี › ส่งสถิติการใช้งาน"),
                 .init("ตำแหน่งและการทำงานเบื้องหลัง", "ตำแหน่งใช้สำหรับแผนที่ การนำทาง บันทึกทริป และจำจุดจอด บางฟังก์ชันใช้ตำแหน่งหรือ Bluetooth ขณะล็อกหน้าจอหรืออยู่เบื้องหลัง คุณเปลี่ยนสิทธิ์ได้ในตั้งค่า iOS และปิดการบันทึกทริปได้ในหน้าทริป"),
                 .init("การส่งภาพขึ้นจอรถ", "ภาพจากจอรถของแอปหรือการแชร์หน้าจอจะส่งไปยังจอรถผ่านเครือข่ายภายใน เมื่อเริ่มแชร์หน้าจอ เนื้อหาที่ปรากฏบนโทรศัพท์อาจแสดงบนจอรถด้วย"),
                 .init("การเก็บรักษา", "เซสชันเก็บไว้จนกว่าจะออกจากระบบ ส่วนทริป จุดจอด การเติมน้ำมัน และการตั้งค่ายังคงอยู่หลังออกจากระบบ ภาพรถและแผนที่ใช้พื้นที่แคชที่อาจถูกแทนที่หรือล้างโดยระบบ แอปกับส่วนแชร์หน้าจอใช้พื้นที่ร่วมกันสำหรับการตั้งค่าจอ สถานะ และ log"),
@@ -100,5 +116,53 @@ struct AppPolicyView: View {
         .background(AppTheme.background.ignoresSafeArea())
         .navigationTitle(policy.shortTitle)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Full-screen riding warning the rider must acknowledge once per warning version.
+struct RidingWarningView: View {
+    let onAccept: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 52))
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text("ความปลอดภัยมาก่อน")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(AppPolicy.ridingWarningPoints, id: \.text) { point in
+                    HStack(alignment: .top, spacing: 14) {
+                        Image(systemName: point.symbol)
+                            .font(.title3)
+                            .foregroundStyle(AppTheme.accent)
+                            .frame(width: 28)
+                            .accessibilityHidden(true)
+                        Text(point.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Text(AppPolicy.affiliationNotice)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: onAccept) {
+                    Text("เข้าใจแล้ว")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppTheme.accent)
+                .foregroundStyle(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .frame(maxWidth: 440, alignment: .leading)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+        .background(AppTheme.background.ignoresSafeArea())
+        .interactiveDismissDisabled()
     }
 }

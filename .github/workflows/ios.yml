@@ -69,6 +69,7 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            TELEMETRYDECK_APP_ID="${{ vars.TELEMETRYDECK_APP_ID }}" \
             build 2>&1 | tee build/xcodebuild.log | grep -E 'error:|warning: .*(SmartAuto|Shared)|BUILD (SUCCEEDED|FAILED)' || true
           grep -q 'BUILD SUCCEEDED' build/xcodebuild.log
 
@@ -170,6 +171,7 @@ jobs:
             -archivePath build/SmartAuto.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            TELEMETRYDECK_APP_ID="${{ vars.TELEMETRYDECK_APP_ID }}" \
             "${AUTH[@]}" \
             archive 2>&1 | tee build/archive.log | grep -E 'error:|ARCHIVE (SUCCEEDED|FAILED)' || true
           grep -q 'ARCHIVE SUCCEEDED' build/archive.log

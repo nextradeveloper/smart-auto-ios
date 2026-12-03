@@ -256,6 +256,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             phase = .failed("ไม่สามารถเริ่มการเชื่อมต่อได้")
             return
         }
+        Analytics.signal("carplay.start")
         guard let address = ReceiverConfiguration.wifiIPv4Address() else {
             phase = .failed("ต่อ Wi-Fi ของรถก่อน (ZT_…)")
             return

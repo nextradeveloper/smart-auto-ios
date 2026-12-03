@@ -75,6 +75,12 @@ struct LoginView: View {
                     .tint(AppTheme.accent)
                     .foregroundStyle(.black)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                    Text(AppPolicy.affiliationNotice)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
                 }
             }
             .frame(maxWidth: 440, alignment: .leading)

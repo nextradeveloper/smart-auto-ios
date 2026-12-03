@@ -5,6 +5,10 @@ import UIKit
 struct SmartAutoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        Analytics.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
