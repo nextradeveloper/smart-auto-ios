@@ -58,7 +58,6 @@ final class ZontesAppModel: ObservableObject {
             busyText = "กำลังโหลดข้อมูลรถ…"
             await refresh()
         } catch {
-            Analytics.signal("vehicle.command", ["command": command.rawValue, "result": "failed"])
             message = error.localizedDescription
         }
     }
@@ -147,6 +146,7 @@ final class ZontesAppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             await refresh()
         } catch {
+            Analytics.signal("vehicle.command", ["command": command.rawValue, "result": "failed"])
             message = error.localizedDescription
         }
     }
