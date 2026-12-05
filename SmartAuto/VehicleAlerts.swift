@@ -128,26 +128,33 @@ enum VehicleRemote {
     }
 }
 
-/// "หวัดดี Siri เปิดเบาะ Smart Auto", and the same actions in Shortcuts and on the Action button.
+/// Siri phrases. Apple requires the app's name in each; INAlternativeAppNames (project.yml) adds
+/// "รถ" and "มอไซค์" as names, so "หวัดดี Siri เปิดเบาะรถ" or "ล็อกมอไซค์" is enough.
 struct SmartAutoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: OpenSeatIntent(), phrases: [
+            "เปิดเบาะ\(.applicationName)",
             "เปิดเบาะ \(.applicationName)",
             "\(.applicationName) เปิดเบาะ",
             "Open the seat with \(.applicationName)",
         ])
         AppShortcut(intent: LockVehicleIntent(), phrases: [
-            "ล็อกรถ \(.applicationName)",
+            "ล็อก\(.applicationName)",
+            "ล็อก \(.applicationName)",
+            "ล็อค\(.applicationName)",
             "\(.applicationName) ล็อกรถ",
             "Lock my bike with \(.applicationName)",
         ])
         AppShortcut(intent: UnlockVehicleIntent(), phrases: [
-            "ปลดล็อกรถ \(.applicationName)",
+            "ปลดล็อก\(.applicationName)",
+            "ปลดล็อก \(.applicationName)",
+            "ปลดล็อค\(.applicationName)",
             "\(.applicationName) ปลดล็อกรถ",
             "Unlock my bike with \(.applicationName)",
         ])
         AppShortcut(intent: OpenFuelLidIntent(), phrases: [
-            "เปิดฝาถังน้ำมัน \(.applicationName)",
+            "เปิดฝาถังน้ำมัน\(.applicationName)",
+            "เปิดฝาถัง\(.applicationName)",
             "\(.applicationName) เปิดฝาถัง",
             "Open the fuel lid with \(.applicationName)",
         ])
