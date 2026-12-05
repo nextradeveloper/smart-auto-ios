@@ -163,10 +163,10 @@ private struct VehicleDashboardView: View {
             SecureField("รหัส 6 หลัก", text: $bluetoothPassword)
                 .keyboardType(.numberPad)
             Button("ตรวจสอบ") { checkBluetoothPassword(bluetoothPassword) }
-            Button("สแกน QR แชร์รถจากแอป ZONTES") { bluetoothPassword = ""; scansShareCode = true }
+            Button("สแกน QR ของรถ") { bluetoothPassword = ""; scansShareCode = true }
             Button("ยกเลิก", role: .cancel) { bluetoothPassword = ""; pendingCommand = nil }
         } message: {
-            Text("ตอนผูกรถ แอป ZONTES Smart ให้เจ้าของตั้งรหัส Bluetooth 6 หลักเอง รถคันนี้ไม่รับรหัสที่ใช้กันบ่อย (000000, 123456, 888888 และรหัสโรงงาน) กรอกรหัสที่ตั้งไว้ หรือสแกน QR แชร์รถจากแอป ZONTES Smart ซึ่งมีรหัสอยู่ในนั้น")
+            Text("ตอนผูกรถ แอป ZONTES Smart ให้เจ้าของตั้งรหัส Bluetooth 6 หลักเอง รถคันนี้ไม่รับรหัสที่ใช้กันบ่อย (000000, 123456, 888888 และรหัสโรงงาน) กรอกรหัสที่ตั้งไว้ หรือสแกน QR แชร์รถจากแอป ZONTES Smart ซึ่งมีรหัสอยู่ในนั้น ถ้ารหัสคือ 000000 อยู่แล้ว ให้สแกน QR บนกล่อง PKE ใหม่ เพื่ออัปเดตรหัสประจำตัวรถ")
         }
         .sheet(isPresented: $scansShareCode) {
             PairingScannerView { code in
@@ -255,7 +255,11 @@ private struct VehicleDashboardView: View {
         parking.configure(pke: pke)
         let tracker = parking
         bluetooth.onEvent = { event in tracker.handle(event) }
-        bluetooth.configure(pke: pke, mcu: model.vehicle?.mcuID ?? "")
+        let mcu = model.vehicle?.mcuID ?? ""
+        if !pke.isEmpty {
+            EventLog.record("BLE", "Vehicle key from \(model.session?.isBluetoothOnly == true ? "QR code" : "ZONTES account"): MCU \(VehicleBluetoothMonitor.fingerprint(mcu)).")
+        }
+        bluetooth.configure(pke: pke, mcu: mcu)
     }
 
     private func run(_ command: VehicleCommand) {
@@ -300,11 +304,24 @@ private struct VehicleDashboardView: View {
         }
     }
 
-    /// The official app's share QR code carries the password the owner's phone signs with.
+    /// A QR code of the connected vehicle. Its MCU ID signs every Bluetooth command, so a
+    /// different one replaces the kept one; a share code also carries the owner's password.
     private func useShareCode(_ code: VehiclePairingCode) {
-        guard code.pkeCode.uppercased() == model.vehicle?.carCode.trimmingCharacters(in: .whitespaces).uppercased() else {
+        guard let vehicle = model.vehicle,
+              code.pkeCode.uppercased() == vehicle.carCode.trimmingCharacters(in: .whitespaces).uppercased() else {
             pendingCommand = nil
-            model.message = "QR นี้เป็นของรถคันอื่น ใช้ QR แชร์ของรถคันที่เชื่อมอยู่"
+            model.message = "QR นี้เป็นของรถคันอื่น ใช้ QR ของรถคันที่เชื่อมอยู่"
+            return
+        }
+        if code.mcuID.uppercased() != vehicle.mcuID.trimmingCharacters(in: .whitespaces).uppercased() {
+            pendingCommand = nil
+            EventLog.record("BLE", "The QR code's MCU \(VehicleBluetoothMonitor.fingerprint(code.mcuID)) differs from the kept \(VehicleBluetoothMonitor.fingerprint(vehicle.mcuID)).")
+            guard model.session?.isBluetoothOnly == true else {
+                model.message = "รหัสประจำตัวรถใน QR ไม่ตรงกับที่ได้จากบัญชี ZONTES กด เลิกเชื่อม แล้วเชื่อมรถใหม่ด้วย QR นี้"
+                return
+            }
+            model.pair(with: code)
+            model.message = "อัปเดตรหัสประจำตัวรถจาก QR แล้ว รอเชื่อมต่อ Bluetooth แล้วกดสั่งงานอีกครั้ง"
             return
         }
         guard let password = code.bluetoothPassword else {

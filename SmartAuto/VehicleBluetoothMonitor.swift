@@ -215,6 +215,13 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
         central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
     }
 
+    /// First and last four characters, enough to tell two MCU IDs apart in a shared log.
+    static func fingerprint(_ mcu: String) -> String {
+        let value = mcu.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard value.count > 8 else { return value.isEmpty ? "(none)" : "(\(value.count) chars)" }
+        return "\(value.prefix(4))…\(value.suffix(4)) (\(value.count) chars)"
+    }
+
     func configure(pke: String, mcu: String) {
         guard self.pke != pke || self.mcu != mcu else { return }
         if self.pke != pke.trimmingCharacters(in: .whitespacesAndNewlines) { requiresRelock = false }
@@ -313,7 +320,7 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
             needsPassword = false
             return candidate
         }
-        EventLog.record("BLE", "The vehicle refuses all \(candidates.count) known Bluetooth passwords; asking the rider.")
+        EventLog.record("BLE", "The vehicle refuses all \(candidates.count) known Bluetooth passwords (signed with MCU \(Self.fingerprint(mcu))); asking the rider.")
         return nil
     }
 
