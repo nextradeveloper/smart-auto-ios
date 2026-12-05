@@ -18,7 +18,7 @@ enum LocateFailure: Error, CustomStringConvertible {
         case .noWifiAddress:
             return "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)"
         case let .noAcknowledgement(host, lastError):
-            return "จอที่ \(host) ไม่ตอบ (\(lastError)) ตรวจว่า iPhone ต่อ Wi-Fi ZT_... ของรถอยู่ และเปิดสิทธิ์ Local Network ให้ Smart Auto แล้ว"
+            return "จอที่ \(host) ไม่ตอบ (\(lastError)) ตรวจว่า iPhone ต่อ Wi-Fi ของรถอยู่ และเปิดสิทธิ์ Local Network ให้ Smart Auto แล้ว"
         case .cancelled:
             return "ยกเลิกแล้ว"
         }

@@ -838,7 +838,7 @@ struct LegacyToolsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
-                Text("ต่อ Wi-Fi ของรถ (ZT_…) ก่อนใช้งานการส่งภาพขึ้นหน้าจอ")
+                Text("ต่อ Wi-Fi ของรถก่อนใช้งานการส่งภาพขึ้นหน้าจอ")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

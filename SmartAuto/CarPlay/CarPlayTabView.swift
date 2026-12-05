@@ -119,14 +119,14 @@ struct CarPlayTabView: View {
                         .font(.footnote.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("ไม่ต้องตั้งค่าอะไร: กด \"เริ่ม CarPlay\" แอปจะต่อ Wi-Fi ของรถ (ZT_…) ให้เอง ครั้งแรก iOS จะถาม ให้กด \"เข้าร่วม\" ครั้งต่อไป iPhone ต่อเองและ CarPlay เริ่มอัตโนมัติ")
+                Text("ไม่ต้องตั้งค่าอะไร: กด \"เริ่ม CarPlay\" แอปจะต่อ Wi-Fi ของรถ (ZT_…) ให้เอง ถ้า Wi-Fi รถชื่ออื่น ให้ต่อใน ตั้งค่า iPhone ครั้งเดียว (รหัส \(DashWiFi.defaultPassword)) แอปจะจำได้เอง ครั้งแรก iOS จะถาม ให้กด \"เข้าร่วม\" ครั้งต่อไป iPhone ต่อเองและ CarPlay เริ่มอัตโนมัติ")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 DisclosureGroup("ตั้งค่า Wi-Fi เอง (ถ้าเคยเปลี่ยนรหัสจอรถ)") {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            TextField("ชื่อ Wi-Fi ของรถ (ZT_…)", text: $carPlay.ssid)
+                            TextField("ชื่อ Wi-Fi ของรถ (เช่น ZT_…)", text: $carPlay.ssid)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                             Button { carPlay.detectWiFi() } label: { Image(systemName: "wifi") }

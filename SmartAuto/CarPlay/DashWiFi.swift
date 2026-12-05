@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import NetworkExtension
 
 /// The dash's Wi-Fi (`ZT_…`), from its QR code or typed in once, and joined by the app so the rider
@@ -62,7 +63,8 @@ struct DashWiFiCode: Equatable {
 }
 
 enum DashWiFi {
-    /// Every ZONTES dash names its Wi-Fi `ZT_…`.
+    /// Most ZONTES dashes name their Wi-Fi `ZT_…`; not all do, so a network is also recognised as
+    /// the dash's by `gatewayIsDash()`.
     static let ssidPrefix = "ZT_"
     /// The dash's factory Wi-Fi password, the same on every bike, so riders type nothing.
     static let defaultPassword = "12345678"
@@ -110,8 +112,42 @@ enum DashWiFi {
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
-        if let ssid { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid) }
-        throw ZontesError.message("ต่อ \(label) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\"")
+        if let ssid {
+            NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
+            throw ZontesError.message("ต่อ \(label) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\"")
+        }
+        // No ZT_… network in range: this bike's Wi-Fi has another name. Joined once in Settings,
+        // the app recognises it from then on (gatewayIsDash) and remembers it.
+        throw ZontesError.message("ไม่เจอ Wi-Fi ของรถที่ขึ้นต้นด้วย \(ssidPrefix) ถ้า Wi-Fi รถคันนี้ชื่ออื่น ให้ต่อ Wi-Fi ของรถใน ตั้งค่า > Wi-Fi ของ iPhone ครั้งเดียว (รหัส \(defaultPassword)) แล้วกลับมากด \"เริ่ม CarPlay\" แอปจะจำไว้ใช้ครั้งต่อไป")
+    }
+
+    /// Whether the Wi-Fi the phone is on is a dash's, whatever its name: the dash is the network's
+    /// `.1` and listens on EasyConnect's port, which a home router or hotspot does not. Only connects
+    /// and closes; nothing is sent.
+    static func gatewayIsDash(timeout: TimeInterval = 2) async -> Bool {
+        guard let host = DashLocator.wifiGatewayGuess(),
+              let port = NWEndpoint.Port(rawValue: AppConstants.easyConnPort) else { return false }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        let queue = DispatchQueue(label: "smartauto.dashcheck")
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            // Every callback below runs on `queue`, so `answered` needs no lock.
+            var answered = false
+            func finish(_ isDash: Bool) {
+                guard !answered else { return }
+                answered = true
+                connection.cancel()
+                continuation.resume(returning: isDash)
+            }
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready: finish(true)
+                case .waiting, .failed, .cancelled: finish(false) // refused, no route, no permission
+                default: break
+                }
+            }
+            connection.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + timeout) { finish(false) }
+        }
     }
 
     static func currentSSID() async -> String? {

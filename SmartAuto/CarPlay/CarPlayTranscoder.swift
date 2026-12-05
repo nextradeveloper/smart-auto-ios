@@ -20,8 +20,9 @@ final class CarPlayTranscoder {
     /// Asks CarPlay for a key frame (decoder rebuilt or backlog dropped).
     var onNeedKeyFrame: ((String) -> Void)?
 
-    private let encoder: SoftwareVideoEncoder
-    private let context: CGContext
+    // Encode queue only (after init): replaced when the dash asks for another picture size.
+    private var encoder: SoftwareVideoEncoder
+    private var context: CGContext
     private let log: (String) -> Void
     private let decodeQueue = DispatchQueue(label: "smartauto.carplay.decode", qos: .userInitiated)
     private let encodeQueue = DispatchQueue(label: "smartauto.carplay.encode", qos: .userInteractive)
@@ -68,6 +69,30 @@ final class CarPlayTranscoder {
         timer?.cancel()
         timer = nil
         decodeQueue.async { [weak self] in self?.invalidateDecoder() }
+    }
+
+    /// The dash's video area (16-aligned) differs from the size being encoded: encode at that
+    /// size from now on, CarPlay's picture fitted into it. A dash fed another size smears the
+    /// picture into stripes, since it decodes at its own width.
+    func resize(width: Int, height: Int) {
+        encodeQueue.async { [weak self] in
+            guard let self, width != self.context.width || height != self.context.height else { return }
+            guard let encoder = SoftwareVideoEncoder(width: width, height: height, bitRate: Self.bitRate, frameRate: Self.frameRate),
+                  let context = encoder.makeContext() else {
+                self.log("Could not encode at the dash's \(width)x\(height); keeping \(self.context.width)x\(self.context.height).")
+                return
+            }
+            context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            self.log("Dash picture is \(width)x\(height): encoding at that size (was \(self.context.width)x\(self.context.height)).")
+            self.encoder = encoder
+            self.context = context
+            self.lock.lock()
+            // Redraw the last CarPlay picture into the new size and start with a key frame.
+            self.fresh = self.latest != nil
+            self.keyFrameRequested = true
+            self.lock.unlock()
+        }
     }
 
     func requestKeyFrame() {

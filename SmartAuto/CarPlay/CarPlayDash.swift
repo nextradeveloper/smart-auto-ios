@@ -34,6 +34,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let passthroughKey = "carplay.passthrough"
     static let audioKey = "carplay.audio"
     static let ssidKey = "carplay.ssid"
+    /// The dash's video area [width, height] as it last asked for it.
+    static let dashAreaKey = "carplay.dashArea"
     static let pipKey = "carplay.pictureInPicture"
     static let rhdKey = "carplay.rightHandDrive"
     /// Day/night: 0 = follow the phone, 1 = day, 2 = night.
@@ -239,8 +241,13 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if locationManager.authorizationStatus == .notDetermined { locationManager.requestWhenInUseAuthorization() }
         NEHotspotNetwork.fetchCurrent { [weak self] network in
             Task { @MainActor in
-                // Only the dash's network: home Wi-Fi must never become the CarPlay network.
-                guard let self, let network, network.ssid == self.ssid || DashWiFi.isDash(network.ssid) else { return }
+                // Only the dash's network: home Wi-Fi must never become the CarPlay network. A dash
+                // whose Wi-Fi is not named ZT_… is recognised by its answering on the dash's port.
+                guard let self, let network else { return }
+                if network.ssid != self.ssid, !DashWiFi.isDash(network.ssid) {
+                    guard await DashWiFi.gatewayIsDash() else { return }
+                    EventLog.record("CARPLAY", "Wi-Fi \(network.ssid) answers as a dash; using it.")
+                }
                 self.wifiIsSecure = network.isSecure
                 self.adopt(network.ssid)
                 self.attemptAutoStart()
@@ -352,6 +359,15 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 launch(currentSSID: current)
                 return
             }
+            // A dash whose Wi-Fi has another name (not every bike's is ZT_…): its gateway answers
+            // on the dash's port, which home Wi-Fi does not.
+            if ReceiverConfiguration.wifiIPv4Address() != nil, await DashWiFi.gatewayIsDash() {
+                guard !isRunning, !isJoiningWiFi else { return }
+                EventLog.record("CARPLAY", "Wi-Fi \(current ?? "(name unknown)") answers as a dash; starting on it.")
+                if let current { adopt(current) }
+                launch(currentSSID: current)
+                return
+            }
             // The network's name is unknown (no location permission) but there is Wi-Fi: try it.
             if current == nil, ReceiverConfiguration.wifiIPv4Address() != nil, !name.isEmpty {
                 launch(currentSSID: nil)
@@ -386,7 +402,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             if !ssid.trimmingCharacters(in: .whitespaces).isEmpty, !password.isEmpty {
                 connectWiFi(startAfterwards: true)
             } else {
-                phase = .failed("ต่อ Wi-Fi ของรถก่อน (ZT_…)")
+                phase = .failed("ต่อ Wi-Fi ของรถก่อน")
             }
             return
         }
@@ -394,8 +410,19 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         let profile = DashProfile.byID(SharedStore.profileID)
         var config = ReceiverConfiguration(address: address, ssid: ssid.trimmingCharacters(in: .whitespaces),
                                            password: password, deviceID: ReceiverConfiguration.persistentDeviceID())
-        config.width = profile.fallbackWidth
-        config.height = profile.fallbackHeight
+        // CarPlay drawn in the dash's shape, from the dash's video area last time (1280x528 on the
+        // 368G, 800x368 on the 150X): at least 1280 wide, since iOS may refuse a small screen, and
+        // scaled down to the dash's size when re-encoded.
+        if let area = defaults.array(forKey: Self.dashAreaKey) as? [Int], area.count == 2,
+           (160...3840).contains(area[0]), (160...3840).contains(area[1]) {
+            let width = max(area[0], profile.fallbackWidth) / 2 * 2
+            let height = min(max(Int((Double(area[1]) * Double(width) / Double(area[0])).rounded()) / 2 * 2, 320), 3840)
+            config.width = width
+            config.height = height
+        } else {
+            config.width = profile.fallbackWidth
+            config.height = profile.fallbackHeight
+        }
         config.audioEnabled = defaults.object(forKey: Self.audioKey) as? Bool ?? true
         config.rightHandDrive = defaults.bool(forKey: Self.rhdKey)
         if CarPlayVehicleButton.isEnabled {
@@ -541,7 +568,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 switch event {
                 case let .state(newState, text):
                     Task { @MainActor in self?.dashChanged(newState, text) }
-                case .linkUp, .streamStart, .needKeyFrame, .videoArea:
+                case let .videoArea(width, height):
+                    // Next time CarPlay is drawn in the dash's shape, so the picture fills it.
+                    UserDefaults.standard.set([width, height], forKey: Self.dashAreaKey)
+                    transcoder?.resize(width: width, height: height)
+                case .linkUp, .streamStart, .needKeyFrame:
                     transcoder?.requestKeyFrame()
                 }
             }
