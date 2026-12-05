@@ -118,7 +118,7 @@ enum ZontesError: LocalizedError, Equatable {
         case .commandConnectionClosed:
             return "การเชื่อมต่อระบบควบคุมรถถูกตัดก่อนรถตอบรับ"
         case .bluetoothPasswordRejected:
-            return "รถไม่รับรหัส Bluetooth ที่ลองแล้ว กรอกรหัส 6 หลักที่ตั้งไว้ตอนผูกรถในแอป ZONTES"
+            return "รถไม่รับรหัส Bluetooth ที่ลองแล้ว กรอกรหัส 6 หลักที่เจ้าของตั้งไว้ตอนผูกรถในแอป ZONTES Smart หรือสแกน QR แชร์รถจากแอปนั้น"
         }
     }
 }

@@ -85,13 +85,16 @@ final class VehicleCommandProtocolTests: XCTestCase {
                                                             challenge: "12345678", password: "000000"))
     }
 
-    /// Kept password first, then 000000, then the factory one (the PKE code's last six), no repeats.
+    /// Kept password first, then 000000, the factory one (the PKE code's last six), then the
+    /// common ones, no repeats.
     func testLegacyBluetoothPasswordCandidates() {
-        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: nil), ["000000", "000123"])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: nil),
+                       ["000000", "000123", "123456", "888888"])
         XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: "135790"),
-                       ["135790", "000000", "000123"])
-        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: "000123"), ["000123", "000000"])
-        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "ZT1000000", saved: nil), ["000000"])
+                       ["135790", "000000", "000123", "123456", "888888"])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: "123456"),
+                       ["123456", "000000", "000123", "888888"])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "ZT1000000", saved: nil), ["000000", "123456", "888888"])
     }
 
     /// Read as hex pairs like the official app; a non-hex character counts as -1 (Character.digit).

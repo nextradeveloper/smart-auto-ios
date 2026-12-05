@@ -111,6 +111,10 @@ private struct VehicleDashboardView: View {
     /// No known Bluetooth password works: ask for the one set when binding in the ZONTES app.
     @State private var asksBluetoothPassword = false
     @State private var bluetoothPassword = ""
+    /// The command the password prompt interrupted; sent again once a password works.
+    @State private var pendingCommand: VehicleCommand?
+    /// Reading the official app's share QR code, which carries the Bluetooth password.
+    @State private var scansShareCode = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(bluetooth: VehicleBluetoothMonitor, parking: ParkingSpotTracker) {
@@ -158,10 +162,17 @@ private struct VehicleDashboardView: View {
         .alert("รหัส Bluetooth ของรถ", isPresented: $asksBluetoothPassword) {
             SecureField("รหัส 6 หลัก", text: $bluetoothPassword)
                 .keyboardType(.numberPad)
-            Button("ตรวจสอบ") { checkBluetoothPassword() }
-            Button("ยกเลิก", role: .cancel) { bluetoothPassword = "" }
+            Button("ตรวจสอบ") { checkBluetoothPassword(bluetoothPassword) }
+            Button("สแกน QR แชร์รถจากแอป ZONTES") { bluetoothPassword = ""; scansShareCode = true }
+            Button("ยกเลิก", role: .cancel) { bluetoothPassword = ""; pendingCommand = nil }
         } message: {
-            Text("รถไม่รับรหัส Bluetooth ที่แอปลองให้ (000000 และรหัสโรงงาน) กรอกรหัส 6 หลักที่ตั้งไว้ตอนผูกรถในแอป ZONTES Smart")
+            Text("ตอนผูกรถ แอป ZONTES Smart ให้เจ้าของตั้งรหัส Bluetooth 6 หลักเอง รถคันนี้ไม่รับรหัสที่ใช้กันบ่อย (000000, 123456, 888888 และรหัสโรงงาน) กรอกรหัสที่ตั้งไว้ หรือสแกน QR แชร์รถจากแอป ZONTES Smart ซึ่งมีรหัสอยู่ในนั้น")
+        }
+        .sheet(isPresented: $scansShareCode) {
+            PairingScannerView { code in
+                scansShareCode = false
+                useShareCode(code)
+            }
         }
     }
 
@@ -258,6 +269,7 @@ private struct VehicleDashboardView: View {
                 if justOpened == command { justOpened = nil }
             } catch ZontesError.bluetoothPasswordRejected {
                 bluetoothPassword = ""
+                pendingCommand = command
                 asksBluetoothPassword = true
             } catch {
                 model.message = error.localizedDescription
@@ -265,19 +277,42 @@ private struct VehicleDashboardView: View {
         }
     }
 
-    private func checkBluetoothPassword() {
-        let candidate = bluetoothPassword
+    /// Checks a password with the vehicle; if it works, sends the interrupted command again.
+    private func checkBluetoothPassword(_ candidate: String) {
         bluetoothPassword = ""
+        let command = pendingCommand
+        pendingCommand = nil
         Task {
             do {
                 try await bluetooth.verifyPassword(candidate)
-                model.message = "รหัส Bluetooth ถูกต้องและบันทึกแล้ว กดสั่งงานรถอีกครั้งได้เลย"
             } catch ZontesError.bluetoothPasswordRejected {
                 model.message = "รหัส Bluetooth ไม่ถูกต้อง กดสั่งงานอีกครั้งเพื่อกรอกรหัสใหม่"
+                return
             } catch {
                 model.message = error.localizedDescription
+                return
+            }
+            if let command {
+                run(command)
+            } else {
+                model.message = "รหัส Bluetooth ถูกต้องและบันทึกแล้ว"
             }
         }
+    }
+
+    /// The official app's share QR code carries the password the owner's phone signs with.
+    private func useShareCode(_ code: VehiclePairingCode) {
+        guard code.pkeCode.uppercased() == model.vehicle?.carCode.trimmingCharacters(in: .whitespaces).uppercased() else {
+            pendingCommand = nil
+            model.message = "QR นี้เป็นของรถคันอื่น ใช้ QR แชร์ของรถคันที่เชื่อมอยู่"
+            return
+        }
+        guard let password = code.bluetoothPassword else {
+            pendingCommand = nil
+            model.message = "QR นี้ไม่มีรหัส Bluetooth ใช้ QR จากเมนูแชร์รถในแอป ZONTES Smart บนเครื่องที่ผูกรถไว้"
+            return
+        }
+        checkBluetoothPassword(password)
     }
 
     private var fuelPrompt: some View {

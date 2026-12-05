@@ -3,6 +3,31 @@ import CoreMedia
 import Foundation
 import VideoToolbox
 
+/// Sizes for a CarPlay session: CarPlay's screen, and the picture re-encoded for the dash.
+enum CarPlayPictureSize {
+    typealias Size = (width: Int, height: Int)
+
+    /// `dashArea` is the dash's video area from last time (1280x528 on the 368G, 800x368 on the
+    /// 150X). CarPlay is drawn in that shape, at least `fallbackWidth` wide since iOS may refuse a
+    /// small screen; the dash gets its own area, which minih264e needs in multiples of 16 (a
+    /// 150X's 800x368 scaled to 1280 wide is 1280x588, which it cannot encode).
+    static func plan(dashArea: [Int]?, fallbackWidth: Int, fallbackHeight: Int) -> (carPlay: Size, dash: Size) {
+        let fallback: Size = (fallbackWidth, fallbackHeight)
+        guard let area = dashArea, area.count == 2,
+              (160...3840).contains(area[0]), (160...3840).contains(area[1]) else {
+            return (fallback, aligned(fallback))
+        }
+        let width = max(area[0], fallbackWidth) / 2 * 2
+        let height = min(max(Int((Double(area[1]) * Double(width) / Double(area[0])).rounded()) / 2 * 2, 320), 3840)
+        return ((width, height), aligned((area[0], area[1])))
+    }
+
+    /// Down to multiples of 16, so the picture stays within the dash's area.
+    static func aligned(_ size: Size) -> Size {
+        (max(size.width / 16 * 16, 16), max(size.height / 16 * 16, 16))
+    }
+}
+
 /// CarPlay's own H.264 is High profile and sent only when the picture changes; the 368G is fed
 /// Baseline 3.1 at a steady rate by the official app. This decodes CarPlay with VideoToolbox and
 /// re-encodes the latest picture with SoftwareVideoEncoder (minih264e), the encoder whose output

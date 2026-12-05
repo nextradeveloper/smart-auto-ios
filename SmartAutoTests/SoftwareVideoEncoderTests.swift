@@ -22,6 +22,26 @@ final class SoftwareVideoEncoderTests: XCTestCase {
         XCTAssertLessThan(next.count, key.count)
     }
 
+    /// A 150X's 800x368 area made CarPlay 1280x588, which minih264e refused: the dash is encoded
+    /// at its own area instead.
+    func testCarPlaySizesEncodeTheDashAreaInMultiplesOf16() throws {
+        let small = CarPlayPictureSize.plan(dashArea: [800, 368], fallbackWidth: 1280, fallbackHeight: 528)
+        XCTAssertEqual(small.carPlay.width, 1280)
+        XCTAssertEqual(small.carPlay.height, 588)
+        XCTAssertEqual(small.dash.width, 800)
+        XCTAssertEqual(small.dash.height, 368)
+        XCTAssertNotNil(SoftwareVideoEncoder(width: small.dash.width, height: small.dash.height, bitRate: 1_000_000, frameRate: 20))
+
+        let wide = CarPlayPictureSize.plan(dashArea: [1280, 528], fallbackWidth: 1280, fallbackHeight: 528)
+        XCTAssertEqual([wide.carPlay.width, wide.carPlay.height, wide.dash.width, wide.dash.height], [1280, 528, 1280, 528])
+
+        let odd = CarPlayPictureSize.plan(dashArea: [810, 370], fallbackWidth: 1280, fallbackHeight: 528)
+        XCTAssertEqual([odd.dash.width, odd.dash.height], [800, 368])
+
+        let none = CarPlayPictureSize.plan(dashArea: nil, fallbackWidth: 1280, fallbackHeight: 528)
+        XCTAssertEqual([none.carPlay.width, none.carPlay.height, none.dash.width, none.dash.height], [1280, 528, 1280, 528])
+    }
+
     func testUnitsSplitsThreeAndFourByteStartCodes() {
         let stream = Data([0, 0, 0, 1, 0x67, 0xAA, 0, 0, 1, 0x68, 0xBB, 0, 0, 0, 1, 0x65, 0xCC, 0xDD])
         XCTAssertEqual(H264NAL.units(inAnnexB: stream), [Data([0x67, 0xAA]), Data([0x68, 0xBB]), Data([0x65, 0xCC, 0xDD])])

@@ -4,10 +4,13 @@ import Foundation
 
 // ZONTES Smart 1.12 BLE authentication (vf9.a). The key mixes in the vehicle's 6-digit
 // Bluetooth password: the factory value is the PKE code's last six characters, and binding in
-// the official app sets one the owner types (often 000000), so it differs from bike to bike.
+// the official app makes the owner type a new one (BindMotorActivity, action 11), kept only on
+// that phone and in its share QR codes, so it differs from bike to bike.
 enum LegacyBluetoothProtocol {
     /// The Bluetooth password most bound vehicles use; tried first.
     static let password = "000000"
+    /// Other passwords owners commonly type when binding; tried after the factory one.
+    static let commonPasswords = ["123456", "888888"]
     /// Version query. The official app sends it to check a password: it moves nothing on the
     /// vehicle, and a wrong password gets a trailing 0 like any refused action.
     static let versionQuery = "10"
@@ -15,10 +18,11 @@ enum LegacyBluetoothProtocol {
     /// The factory password: the PKE code's last six characters (BindMotorActivity).
     static func factoryPassword(pke: String) -> String { String(pke.suffix(6)) }
 
-    /// Passwords to try, in order: the one kept for this vehicle, then 000000, then the factory one.
+    /// Passwords to try, in order: the one kept for this vehicle, 000000, the factory one, then
+    /// the common ones.
     static func passwordCandidates(pke: String, saved: String?) -> [String] {
         var list: [String] = []
-        for candidate in [saved, password, factoryPassword(pke: pke)].compactMap({ $0 }) where !list.contains(candidate) {
+        for candidate in ([saved, password, factoryPassword(pke: pke)].compactMap { $0 } + commonPasswords) where !list.contains(candidate) {
             list.append(candidate)
         }
         return list
@@ -300,7 +304,10 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
             } catch let error as ZontesError where error == .commandRejected {
                 continue
             }
-            let label = candidate == saved ? "saved" : candidate == LegacyBluetoothProtocol.password ? "000000" : "factory"
+            let label = candidate == saved ? "saved"
+                : candidate == LegacyBluetoothProtocol.factoryPassword(pke: pke) ? "factory"
+                : LegacyBluetoothProtocol.commonPasswords.contains(candidate) || candidate == LegacyBluetoothProtocol.password ? candidate
+                : "other"
             EventLog.record("BLE", "The vehicle takes the \(label) Bluetooth password.")
             try? BluetoothPasswordStore.save(candidate, pke: pke)
             needsPassword = false

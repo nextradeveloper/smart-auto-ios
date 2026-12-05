@@ -410,19 +410,10 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         let profile = DashProfile.byID(SharedStore.profileID)
         var config = ReceiverConfiguration(address: address, ssid: ssid.trimmingCharacters(in: .whitespaces),
                                            password: password, deviceID: ReceiverConfiguration.persistentDeviceID())
-        // CarPlay drawn in the dash's shape, from the dash's video area last time (1280x528 on the
-        // 368G, 800x368 on the 150X): at least 1280 wide, since iOS may refuse a small screen, and
-        // scaled down to the dash's size when re-encoded.
-        if let area = defaults.array(forKey: Self.dashAreaKey) as? [Int], area.count == 2,
-           (160...3840).contains(area[0]), (160...3840).contains(area[1]) {
-            let width = max(area[0], profile.fallbackWidth) / 2 * 2
-            let height = min(max(Int((Double(area[1]) * Double(width) / Double(area[0])).rounded()) / 2 * 2, 320), 3840)
-            config.width = width
-            config.height = height
-        } else {
-            config.width = profile.fallbackWidth
-            config.height = profile.fallbackHeight
-        }
+        let sizes = CarPlayPictureSize.plan(dashArea: defaults.array(forKey: Self.dashAreaKey) as? [Int],
+                                            fallbackWidth: profile.fallbackWidth, fallbackHeight: profile.fallbackHeight)
+        config.width = sizes.carPlay.width
+        config.height = sizes.carPlay.height
         config.audioEnabled = defaults.object(forKey: Self.audioKey) as? Bool ?? true
         config.rightHandDrive = defaults.bool(forKey: Self.rhdKey)
         if CarPlayVehicleButton.isEnabled {
@@ -443,7 +434,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
         let passthrough = defaults.bool(forKey: Self.passthroughKey)
         EventLog.record("CARPLAY", "Starting: \(config.width)x\(config.height) @ \(config.maxFPS), \(passthrough ? "passthrough" : "re-encoded") to the dash, profile \(profile.id), Wi-Fi \(DashLocator.wifiAddressDescription()), password \(config.password.isEmpty ? "empty" : "\(config.password.utf8.count) chars"), secured \(wifiIsSecure.map(String.init) ?? "unknown"), on Wi-Fi \(currentSSID ?? "unknown") (dash \(config.ssid)), \(Self.deviceDescription).")
-        guard startDash(profile: profile, width: config.width, height: config.height, passthrough: passthrough) else {
+        guard startDash(profile: profile, width: config.width, height: config.height,
+                        encodeWidth: sizes.dash.width, encodeHeight: sizes.dash.height, passthrough: passthrough) else {
             phase = .failed("เริ่มตัวเข้ารหัสภาพไม่ได้")
             return
         }
@@ -542,7 +534,10 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // MARK: Dash
 
-    private func startDash(profile: DashProfile, width: Int, height: Int, passthrough: Bool) -> Bool {
+    /// `width`x`height` is CarPlay's screen; `encodeWidth`x`encodeHeight` (multiples of 16) the
+    /// picture re-encoded for the dash.
+    private func startDash(profile: DashProfile, width: Int, height: Int,
+                           encodeWidth: Int, encodeHeight: Int, passthrough: Bool) -> Bool {
         let dash: DashSession
         if passthrough {
             dash = DashSession(profile: profile,
@@ -560,7 +555,10 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 }
             }
         } else {
-            guard let transcoder = CarPlayTranscoder(width: width, height: height, log: { EventLog.record("TRANSCODE", $0) }) else {
+            let log: (String) -> Void = { EventLog.record("TRANSCODE", $0) }
+            guard let transcoder = CarPlayTranscoder(width: encodeWidth, height: encodeHeight, log: log)
+                    ?? CarPlayTranscoder(width: profile.fallbackWidth, height: profile.fallbackHeight, log: log) else {
+                EventLog.record("TRANSCODE", "Could not start the encoder at \(encodeWidth)x\(encodeHeight) or \(profile.fallbackWidth)x\(profile.fallbackHeight).")
                 return false
             }
             dash = DashSession(profile: profile) { EventLog.record("DASH", $0) }
