@@ -44,11 +44,10 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        # Siri phrases must name the app; these names make "เปิดเบาะรถ" and "ล็อกมอไซค์" work.
+        # Siri phrases must name the app; these names make "เปิดเบาะรถ" and "ล็อกมอไซค์" work (iOS allows 3).
         INAlternativeAppNames:
           - INAlternativeAppName: รถ
           - INAlternativeAppName: มอไซค์
-          - INAlternativeAppName: มอเตอร์ไซค์
           - INAlternativeAppName: ZONTES
         # Anonymous usage counts (SmartAuto/Analytics.swift); empty turns analytics off.
         TelemetryDeckAppID: $(TELEMETRYDECK_APP_ID)
