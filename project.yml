@@ -85,6 +85,8 @@ targets:
           - group.com.nextradeveloper.smartauto
         # Reads the dash Wi-Fi's name for CarPlay's Wi-Fi details.
         com.apple.developer.networking.wifi-info: true
+        # Joins the dash Wi-Fi from its QR code or the saved password, once; iOS keeps it.
+        com.apple.developer.networking.HotspotConfiguration: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nextradeveloper.smartauto

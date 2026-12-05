@@ -1,0 +1,103 @@
+import Foundation
+import NetworkExtension
+
+/// The dash's Wi-Fi (`ZT_…`), from its QR code or typed in once, and joined by the app so the rider
+/// never types the password in Settings. iOS keeps the network (joinOnce off) and rejoins it by itself
+/// whenever the dash is on; the password also stays in the Keychain for CarPlay's session request.
+struct DashWiFiCode: Equatable {
+    let ssid: String
+    let password: String
+
+    static let invalidCode = ZontesError.message(
+        "QR Code นี้ไม่มีชื่อและรหัส Wi-Fi ของรถ ลองสแกน QR Wi-Fi ที่จอรถแสดง หรือใส่ชื่อและรหัสเอง"
+    )
+
+    /// Reads either the official ZONTES app's form, fields split by `&` such as
+    /// `ssid=ZT_1234&pwd=12345678&mac=…` (DVRActivity.k0), or the common `WIFI:T:WPA;S:…;P:…;;`.
+    static func parse(_ text: String) throws -> DashWiFiCode {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fields = text.uppercased().hasPrefix("WIFI:") ? wifiURIFields(text) : keyValueFields(text)
+        let ssid = fields["ssid"] ?? fields["s"] ?? ""
+        let password = fields["pwd"] ?? fields["password"] ?? fields["pass"] ?? fields["p"] ?? ""
+        guard !ssid.isEmpty, ssid.utf8.count <= 32,
+              password.isEmpty || (8...63).contains(password.utf8.count)
+        else { throw invalidCode }
+        return DashWiFiCode(ssid: ssid, password: password)
+    }
+
+    /// `key=value` pairs split by `&` or line breaks; a URL's `?` before the first key is skipped.
+    private static func keyValueFields(_ text: String) -> [String: String] {
+        var fields: [String: String] = [:]
+        for part in text.components(separatedBy: CharacterSet(charactersIn: "&\r\n")) {
+            guard let equals = part.firstIndex(of: "=") else { continue }
+            var key = String(part[..<equals]).trimmingCharacters(in: .whitespaces).lowercased()
+            if let query = key.lastIndex(of: "?") { key = String(key[key.index(after: query)...]) }
+            let value = String(part[part.index(after: equals)...]).trimmingCharacters(in: .whitespaces)
+            if fields[key] == nil { fields[key] = value }
+        }
+        return fields
+    }
+
+    /// `WIFI:T:WPA;S:name;P:secret;;`, where `\` escapes `;`, `,`, `:`, `"` and itself.
+    private static func wifiURIFields(_ text: String) -> [String: String] {
+        var fields: [String: String] = [:]
+        var current = ""
+        var escaped = false
+        func flush() {
+            if let colon = current.firstIndex(of: ":") {
+                let key = current[..<colon].lowercased()
+                if fields[key] == nil { fields[key] = String(current[current.index(after: colon)...]) }
+            }
+            current = ""
+        }
+        for character in text.dropFirst(5) {
+            if escaped { current.append(character); escaped = false }
+            else if character == "\\" { escaped = true }
+            else if character == ";" { flush() }
+            else { current.append(character) }
+        }
+        flush()
+        return fields
+    }
+}
+
+enum DashWiFi {
+    /// Joins `ssid` and waits until the phone is on it with an address, so CarPlay can start next.
+    /// iOS asks the rider once to allow it; after that the network is saved like one joined in Settings.
+    static func join(ssid: String, password: String) async throws {
+        let configuration = password.isEmpty
+            ? NEHotspotConfiguration(ssid: ssid)
+            : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
+        configuration.joinOnce = false
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                NEHotspotConfigurationManager.shared.apply(configuration) { error in
+                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                }
+            }
+        } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain {
+            switch NEHotspotConfigurationError(rawValue: error.code) ?? .unknown {
+            case .alreadyAssociated: break
+            case .userDenied: throw ZontesError.message("ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดต่ออีกครั้งแล้วเลือก \"เข้าร่วม\"")
+            case .invalidWPAPassphrase, .invalid:
+                throw ZontesError.message("รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง")
+            default: throw ZontesError.message("ต่อ \(ssid) ไม่ได้ (\(error.code)) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่")
+            }
+        }
+        // apply reports success even when the password is wrong or the dash is off: check that the
+        // phone really is on the network before going on.
+        for _ in 0..<30 {
+            if await currentSSID() == ssid, ReceiverConfiguration.wifiIPv4Address() != nil { return }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
+        NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
+        throw ZontesError.message("ต่อ \(ssid) ไม่สำเร็จ ตรวจว่าจอรถเปิดอยู่ใกล้ ๆ และรหัสถูกต้อง แล้วลองใหม่")
+    }
+
+    static func currentSSID() async -> String? {
+        await withCheckedContinuation { continuation in
+            NEHotspotNetwork.fetchCurrent { continuation.resume(returning: $0?.ssid) }
+        }
+    }
+}

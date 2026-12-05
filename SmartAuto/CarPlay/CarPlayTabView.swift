@@ -8,6 +8,7 @@ struct CarPlayTabView: View {
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
+    @State private var showsWiFiScanner = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
     @AppStorage(CarPlayDash.audioKey) private var audio = true
     @AppStorage(CarPlayDash.pipKey) private var pictureInPicture = true
@@ -32,6 +33,9 @@ struct CarPlayTabView: View {
             .navigationTitle("จอรถ")
             .fullScreenCover(isPresented: $showsCarPlay) {
                 CarPlayScreen(carPlay: carPlay)
+            }
+            .sheet(isPresented: $showsWiFiScanner) {
+                DashWiFiScannerView { code in carPlay.useScanned(code) }
             }
             .onAppear { if carPlay.ssid.isEmpty { carPlay.detectWiFi() } }
             .onChange(of: carPlay.phase) { phase in
@@ -108,11 +112,37 @@ struct CarPlayTabView: View {
                         .buttonStyle(.bordered)
                 }
                 .disabled(carPlay.isRunning)
-                SecureField("รหัส Wi-Fi ของรถ (เว้นว่างถ้าไม่มี)", text: $carPlay.password)
+                SecureField("รหัส Wi-Fi ของรถ", text: $carPlay.password)
                     .disabled(carPlay.isRunning)
-                Text("CarPlay ของ iPhone ใช้ Wi-Fi วงเดียวกับจอรถ ต้องต่อ Wi-Fi ของรถก่อนกดเริ่ม")
+                HStack(spacing: 10) {
+                    Button { showsWiFiScanner = true } label: {
+                        Label("สแกน QR", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Button { carPlay.connectWiFi() } label: {
+                        HStack(spacing: 6) {
+                            if carPlay.isJoiningWiFi { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "wifi") }
+                            Text("ต่อ Wi-Fi ของรถ")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .disabled(carPlay.isRunning || carPlay.isJoiningWiFi)
+                if !carPlay.wifiMessage.isEmpty {
+                    Text(carPlay.wifiMessage)
+                        .font(.footnote.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("ตั้งครั้งเดียว: สแกน QR Wi-Fi ที่จอรถ หรือใส่ชื่อและรหัสแล้วกด \"ต่อ Wi-Fi ของรถ\" แอปจะต่อให้และจำไว้ ครั้งต่อไปเปิดรถแล้ว iPhone ต่อเองและ CarPlay เริ่มอัตโนมัติ")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("ไม่รู้รหัส? ถ้าเคยต่อ ZT_… ใน iPhone แล้ว ดูได้ที่การตั้งค่า › Wi-Fi › (i) › รหัสผ่าน")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

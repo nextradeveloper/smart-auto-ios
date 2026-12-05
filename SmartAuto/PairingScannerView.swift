@@ -133,14 +133,11 @@ struct PairingScannerView: View {
 
     private func read(_ item: PhotosPickerItem) async {
         guard let data = try? await item.loadTransferable(type: Data.self),
-              let image = CIImage(data: data, options: [.applyOrientationProperty: true])
+              let texts = qrCodeTexts(inImage: data)
         else {
             error = "เปิดรูปนี้ไม่ได้ กรุณาเลือกรูปอื่น"
             return
         }
-        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
-                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-        let texts = detector?.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
         guard !texts.isEmpty else {
             error = "ไม่พบ QR Code ในรูปนี้ ลองครอปให้เห็น QR ชัด ๆ แล้วเลือกใหม่"
             return
@@ -160,7 +157,16 @@ struct PairingScannerView: View {
     }
 }
 
-private struct QRCameraView: UIViewRepresentable {
+/// QR codes in a picture from the photo library; nil if the picture cannot be opened.
+func qrCodeTexts(inImage data: Data) -> [String]? {
+    guard let image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return nil }
+    let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                              options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+    return detector?.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
+}
+
+/// The camera, reporting each QR code it sees (also used for the dash's Wi-Fi code).
+struct QRCameraView: UIViewRepresentable {
     let onCode: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
