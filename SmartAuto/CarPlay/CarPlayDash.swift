@@ -306,7 +306,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             return
         }
         EventLog.record("CARPLAY", "Auto-starting CarPlay receiver after MFi authentication succeeded.")
-        start()
+        start(automatic: true)
     }
 
     private func verifyIdentityBeforeStart(_ identity: AccessoryIdentity) throws {
@@ -320,7 +320,31 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // MARK: Start and stop
 
-    func start() {
+    /// Starts CarPlay once the phone is on the dash's Wi-Fi. On another network (home Wi-Fi, say)
+    /// CarPlay can never connect back, so a manual start joins the saved dash network first and an
+    /// automatic one waits.
+    func start(automatic: Bool = false) {
+        guard !isRunning, !isJoiningWiFi else { return }
+        Task { @MainActor in
+            let current = await DashWiFi.currentSSID()
+            let name = ssid.trimmingCharacters(in: .whitespaces)
+            guard !isRunning, !isJoiningWiFi else { return }
+            if let current, !name.isEmpty, current != name {
+                if automatic {
+                    EventLog.record("CARPLAY", "Not auto-starting: the phone is on Wi-Fi \(current), not the dash's \(name).")
+                } else if !password.isEmpty {
+                    EventLog.record("CARPLAY", "The phone is on Wi-Fi \(current), not the dash's \(name); joining the dash first.")
+                    connectWiFi(startAfterwards: true)
+                } else {
+                    phase = .failed("iPhone ต่อ Wi-Fi \(current) อยู่ ไม่ใช่ของรถ (\(name)) ต่อ Wi-Fi ของรถก่อน")
+                }
+                return
+            }
+            launch(currentSSID: current)
+        }
+    }
+
+    private func launch(currentSSID: String?) {
         guard !isRunning else { return }
         guard let identity else {
             EventLog.record("CARPLAY", "Cannot start receiver: MFi identity is not available.")
@@ -369,7 +393,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if !config.password.isEmpty { try? WiFiCredentials.save(config.password, for: config.ssid) }
 
         let passthrough = defaults.bool(forKey: Self.passthroughKey)
-        EventLog.record("CARPLAY", "Starting: \(config.width)x\(config.height) @ \(config.maxFPS), \(passthrough ? "passthrough" : "re-encoded") to the dash, profile \(profile.id), Wi-Fi \(DashLocator.wifiAddressDescription()), password \(config.password.isEmpty ? "empty" : "\(config.password.utf8.count) chars"), secured \(wifiIsSecure.map(String.init) ?? "unknown"), \(Self.deviceDescription).")
+        EventLog.record("CARPLAY", "Starting: \(config.width)x\(config.height) @ \(config.maxFPS), \(passthrough ? "passthrough" : "re-encoded") to the dash, profile \(profile.id), Wi-Fi \(DashLocator.wifiAddressDescription()), password \(config.password.isEmpty ? "empty" : "\(config.password.utf8.count) chars"), secured \(wifiIsSecure.map(String.init) ?? "unknown"), on Wi-Fi \(currentSSID ?? "unknown") (dash \(config.ssid)), \(Self.deviceDescription).")
         guard startDash(profile: profile, width: config.width, height: config.height, passthrough: passthrough) else {
             phase = .failed("เริ่มตัวเข้ารหัสภาพไม่ได้")
             return
