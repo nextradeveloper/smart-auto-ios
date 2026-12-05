@@ -69,7 +69,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         return "\(model) iOS \(UIDevice.current.systemVersion)"
     }
-    static let passwordRequiredMessage = "ใส่รหัส Wi-Fi ของรถก่อน (รหัสเดียวกับที่ใช้ต่อ ZT_… ในการตั้งค่า › Wi-Fi)"
+    static let passwordRequiredMessage = "ใส่รหัส Wi-Fi ของรถใน \"ตั้งค่า Wi-Fi เอง\" (ค่าเริ่มต้นของจอรถคือ \(DashWiFi.defaultPassword))"
 
     var isRunning: Bool {
         switch phase {
@@ -154,7 +154,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             },
         ]
         loadIdentityFromKeychain()
-        if password.isEmpty, !ssid.isEmpty { password = (try? WiFiCredentials.password(for: ssid)) ?? "" }
+        if password.isEmpty { password = Self.savedPassword(for: ssid) }
         if ssid.isEmpty { detectWiFi() }
         Task { @MainActor [weak self] in
             await self?.initializeIdentityOnStartup()
@@ -218,18 +218,31 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     // MARK: Wi-Fi
 
+    /// The password kept for `ssid`, else the dash's factory one (the same on every bike).
+    private static func savedPassword(for ssid: String) -> String {
+        guard !ssid.isEmpty, let saved = try? WiFiCredentials.password(for: ssid), !saved.isEmpty else {
+            return DashWiFi.defaultPassword
+        }
+        return saved
+    }
+
+    /// The phone is on a dash's Wi-Fi: use that network and its password from now on.
+    private func adopt(_ name: String) {
+        guard name != ssid else { return }
+        ssid = name
+        password = Self.savedPassword(for: name)
+        UserDefaults.standard.set(name, forKey: Self.ssidKey)
+    }
+
     /// Fills in the Wi-Fi the phone is on (the dash's), and its saved password.
     func detectWiFi() {
         if locationManager.authorizationStatus == .notDetermined { locationManager.requestWhenInUseAuthorization() }
         NEHotspotNetwork.fetchCurrent { [weak self] network in
             Task { @MainActor in
-                guard let self, let network, !network.ssid.isEmpty else { return }
-                let name = network.ssid
+                // Only the dash's network: home Wi-Fi must never become the CarPlay network.
+                guard let self, let network, network.ssid == self.ssid || DashWiFi.isDash(network.ssid) else { return }
                 self.wifiIsSecure = network.isSecure
-                if name != self.ssid {
-                    self.ssid = name
-                    self.password = (try? WiFiCredentials.password(for: name)) ?? ""
-                }
+                self.adopt(network.ssid)
                 self.attemptAutoStart()
             }
         }
@@ -249,28 +262,33 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     func connectWiFi(startAfterwards: Bool = false) {
         guard !isJoiningWiFi, !isRunning else { return }
         let name = ssid.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty, name.utf8.count <= 32 else { wifiMessage = "ใส่ชื่อ Wi-Fi ของรถก่อน (ZT_…)"; return }
-        guard !password.isEmpty else { wifiMessage = Self.passwordRequiredMessage; return }
+        guard name.utf8.count <= 32 else { wifiMessage = "ชื่อ Wi-Fi ยาวเกินไป"; return }
+        if password.isEmpty { password = DashWiFi.defaultPassword }
         guard (8...63).contains(password.utf8.count) else { wifiMessage = "รหัส Wi-Fi ต้องยาว 8–63 ตัว"; return }
-        ssid = name
         let secret = password
-        UserDefaults.standard.set(name, forKey: Self.ssidKey)
-        try? WiFiCredentials.save(secret, for: name)
+        // With the factory password any ZT_… network will do (whichever bike is in range); a
+        // changed password belongs to the one network it was set on.
+        let target: String? = name.isEmpty || (DashWiFi.isDash(name) && secret == DashWiFi.defaultPassword) ? nil : name
+        let label = target ?? "Wi-Fi ของรถ"
         isJoiningWiFi = true
-        wifiMessage = "กำลังต่อ \(name)…"
+        wifiMessage = "กำลังต่อ \(label)…"
         if startAfterwards {
             isWaitingForWiFi = true
-            phase = .starting("กำลังต่อ Wi-Fi ของรถ \(name)")
+            phase = .starting("กำลังต่อ \(label)")
         }
-        EventLog.record("CARPLAY", "Joining dash Wi-Fi \(name) from the app.")
+        EventLog.record("CARPLAY", "Joining dash Wi-Fi \(target ?? "\(DashWiFi.ssidPrefix)*") from the app (password \(secret == DashWiFi.defaultPassword ? "factory" : "\(secret.utf8.count) chars")).")
         Task { @MainActor [weak self] in
             do {
-                try await DashWiFi.join(ssid: name, password: secret)
+                let joined = try await DashWiFi.join(ssid: target, password: secret)
                 guard let self else { return }
                 self.isJoiningWiFi = false
                 self.wifiIsSecure = true
-                self.wifiMessage = "ต่อ \(name) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ"
-                EventLog.record("CARPLAY", "Joined dash Wi-Fi \(name); iOS keeps it for next time.")
+                self.ssid = joined
+                self.password = secret
+                UserDefaults.standard.set(joined, forKey: Self.ssidKey)
+                try? WiFiCredentials.save(secret, for: joined)
+                self.wifiMessage = "ต่อ \(joined) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ"
+                EventLog.record("CARPLAY", "Joined dash Wi-Fi \(joined); iOS keeps it for next time.")
                 Analytics.signal("carplay.wifiJoined")
                 if !startAfterwards { self.attemptAutoStart() }
                 else if self.isWaitingForWiFi { self.isWaitingForWiFi = false; self.phase = .idle; self.start() }
@@ -282,7 +300,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                     self.isWaitingForWiFi = false
                     self.phase = .failed(error.localizedDescription)
                 }
-                EventLog.record("CARPLAY", "Joining dash Wi-Fi \(name) failed: \(error.localizedDescription)")
+                EventLog.record("CARPLAY", "Joining dash Wi-Fi \(label) failed: \(error.localizedDescription)")
             }
         }
     }
@@ -329,18 +347,22 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             let current = await DashWiFi.currentSSID()
             let name = ssid.trimmingCharacters(in: .whitespaces)
             guard !isRunning, !isJoiningWiFi else { return }
-            if let current, !name.isEmpty, current != name {
-                if automatic {
-                    EventLog.record("CARPLAY", "Not auto-starting: the phone is on Wi-Fi \(current), not the dash's \(name).")
-                } else if !password.isEmpty {
-                    EventLog.record("CARPLAY", "The phone is on Wi-Fi \(current), not the dash's \(name); joining the dash first.")
-                    connectWiFi(startAfterwards: true)
-                } else {
-                    phase = .failed("iPhone ต่อ Wi-Fi \(current) อยู่ ไม่ใช่ของรถ (\(name)) ต่อ Wi-Fi ของรถก่อน")
-                }
+            if let current, current == name || DashWiFi.isDash(current) {
+                adopt(current)
+                launch(currentSSID: current)
                 return
             }
-            launch(currentSSID: current)
+            // The network's name is unknown (no location permission) but there is Wi-Fi: try it.
+            if current == nil, ReceiverConfiguration.wifiIPv4Address() != nil, !name.isEmpty {
+                launch(currentSSID: nil)
+                return
+            }
+            if automatic {
+                EventLog.record("CARPLAY", "Not auto-starting: the phone is on \(current.map { "Wi-Fi \($0)" } ?? "no Wi-Fi"), not the dash's.")
+                return
+            }
+            EventLog.record("CARPLAY", "The phone is on \(current.map { "Wi-Fi \($0)" } ?? "no Wi-Fi"); joining the dash first.")
+            connectWiFi(startAfterwards: true)
         }
     }
 

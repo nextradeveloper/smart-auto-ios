@@ -62,13 +62,29 @@ struct DashWiFiCode: Equatable {
 }
 
 enum DashWiFi {
-    /// Joins `ssid` and waits until the phone is on it with an address, so CarPlay can start next.
-    /// iOS asks the rider once to allow it; after that the network is saved like one joined in Settings.
-    static func join(ssid: String, password: String) async throws {
-        let configuration = password.isEmpty
-            ? NEHotspotConfiguration(ssid: ssid)
-            : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
+    /// Every ZONTES dash names its Wi-Fi `ZT_…`.
+    static let ssidPrefix = "ZT_"
+    /// The dash's factory Wi-Fi password, the same on every bike, so riders type nothing.
+    static let defaultPassword = "12345678"
+
+    static func isDash(_ ssid: String) -> Bool { ssid.hasPrefix(ssidPrefix) }
+
+    /// Joins the dash's Wi-Fi and waits until the phone is on it with an address, so CarPlay can
+    /// start next; returns the network's name. With no `ssid` any `ZT_…` network is joined (whichever
+    /// bike is in range). iOS asks the rider once to allow it; after that the network is saved like
+    /// one joined in Settings and rejoined by itself.
+    @discardableResult
+    static func join(ssid: String?, password: String) async throws -> String {
+        let configuration: NEHotspotConfiguration
+        if let ssid {
+            configuration = password.isEmpty
+                ? NEHotspotConfiguration(ssid: ssid)
+                : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
+        } else {
+            configuration = NEHotspotConfiguration(ssidPrefix: ssidPrefix, passphrase: password, isWEP: false)
+        }
         configuration.joinOnce = false
+        let label = ssid ?? "Wi-Fi ของรถ (\(ssidPrefix)…)"
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 NEHotspotConfigurationManager.shared.apply(configuration) { error in
@@ -78,21 +94,24 @@ enum DashWiFi {
         } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain {
             switch NEHotspotConfigurationError(rawValue: error.code) ?? .unknown {
             case .alreadyAssociated: break
-            case .userDenied: throw ZontesError.message("ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดต่ออีกครั้งแล้วเลือก \"เข้าร่วม\"")
+            case .userDenied: throw ZontesError.message("ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\"")
             case .invalidWPAPassphrase, .invalid:
                 throw ZontesError.message("รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง")
-            default: throw ZontesError.message("ต่อ \(ssid) ไม่ได้ (\(error.code)) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่")
+            default: throw ZontesError.message("ต่อ \(label) ไม่ได้ (\(error.code)) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่")
             }
         }
         // apply reports success even when the password is wrong or the dash is off: check that the
         // phone really is on the network before going on.
         for _ in 0..<30 {
-            if await currentSSID() == ssid, ReceiverConfiguration.wifiIPv4Address() != nil { return }
+            if let current = await currentSSID(), ssid.map({ current == $0 }) ?? isDash(current),
+               ReceiverConfiguration.wifiIPv4Address() != nil {
+                return current
+            }
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
-        NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
-        throw ZontesError.message("ต่อ \(ssid) ไม่สำเร็จ ตรวจว่าจอรถเปิดอยู่ใกล้ ๆ และรหัสถูกต้อง แล้วลองใหม่")
+        if let ssid { NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid) }
+        throw ZontesError.message("ต่อ \(label) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\"")
     }
 
     static func currentSSID() async -> String? {

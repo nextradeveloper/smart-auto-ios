@@ -104,45 +104,54 @@ struct CarPlayTabView: View {
                     }
                     Divider()
                 }
-                HStack {
-                    TextField("ชื่อ Wi-Fi ของรถ (ZT_…)", text: $carPlay.ssid)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button { carPlay.detectWiFi() } label: { Image(systemName: "wifi") }
-                        .buttonStyle(.bordered)
-                }
-                .disabled(carPlay.isRunning)
-                SecureField("รหัส Wi-Fi ของรถ", text: $carPlay.password)
-                    .disabled(carPlay.isRunning)
-                HStack(spacing: 10) {
-                    Button { showsWiFiScanner = true } label: {
-                        Label("สแกน QR", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                HStack(spacing: 12) {
+                    AppRowIcon(symbol: "wifi")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Wi-Fi ของรถ").font(.subheadline.weight(.medium))
+                        Text(carPlay.ssid.isEmpty ? "แอปต่อให้เองเมื่อกดเริ่ม CarPlay" : carPlay.ssid)
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.bordered)
-                    Button { carPlay.connectWiFi() } label: {
-                        HStack(spacing: 6) {
-                            if carPlay.isJoiningWiFi { ProgressView().controlSize(.small) }
-                            else { Image(systemName: "wifi") }
-                            Text("ต่อ Wi-Fi ของรถ")
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
+                    Spacer(minLength: 8)
+                    if carPlay.isJoiningWiFi { ProgressView().controlSize(.small) }
                 }
-                .disabled(carPlay.isRunning || carPlay.isJoiningWiFi)
                 if !carPlay.wifiMessage.isEmpty {
                     Text(carPlay.wifiMessage)
                         .font(.footnote.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("ตั้งครั้งเดียว: สแกน QR Wi-Fi ที่จอรถ หรือใส่ชื่อและรหัสแล้วกด \"ต่อ Wi-Fi ของรถ\" แอปจะต่อให้และจำไว้ ครั้งต่อไปเปิดรถแล้ว iPhone ต่อเองและ CarPlay เริ่มอัตโนมัติ")
+                Text("ไม่ต้องตั้งค่าอะไร: กด \"เริ่ม CarPlay\" แอปจะต่อ Wi-Fi ของรถ (ZT_…) ให้เอง ครั้งแรก iOS จะถาม ให้กด \"เข้าร่วม\" ครั้งต่อไป iPhone ต่อเองและ CarPlay เริ่มอัตโนมัติ")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("ไม่รู้รหัส? ถ้าเคยต่อ ZT_… ใน iPhone แล้ว ดูได้ที่การตั้งค่า › Wi-Fi › (i) › รหัสผ่าน")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("ตั้งค่า Wi-Fi เอง (ถ้าเคยเปลี่ยนรหัสจอรถ)") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            TextField("ชื่อ Wi-Fi ของรถ (ZT_…)", text: $carPlay.ssid)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Button { carPlay.detectWiFi() } label: { Image(systemName: "wifi") }
+                                .buttonStyle(.bordered)
+                        }
+                        SecureField("รหัส Wi-Fi ของรถ", text: $carPlay.password)
+                        HStack(spacing: 10) {
+                            Button { showsWiFiScanner = true } label: {
+                                Label("สแกน QR", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            Button { carPlay.connectWiFi() } label: {
+                                Label("ต่อ Wi-Fi", systemImage: "wifi").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        Text("รหัสเริ่มต้นของจอรถคือ \(DashWiFi.defaultPassword) ถ้าเปลี่ยนไว้ ให้ใส่รหัสใหม่แล้วกด \"ต่อ Wi-Fi\" ครั้งเดียว แอปจะจำไว้")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 8)
+                }
+                .font(.subheadline)
+                .disabled(carPlay.isRunning || carPlay.isJoiningWiFi)
             }
         }
     }

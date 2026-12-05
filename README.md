@@ -51,7 +51,8 @@ There is no Mac in the loop: `.github/workflows/ios.yml` builds on a GitHub macO
 
 ## Using it
 
-1. Settings › Wi-Fi: join the bike's Wi-Fi (`ZT_…`).
-2. Smart Auto › จอรถ: import the CarPlay identity once, check the Wi-Fi name and password.
-3. Tap **เริ่ม CarPlay**. CarPlay opens full screen on the phone and appears on the dash.
-4. If the dash stays black with "ส่งภาพ CarPlay ตรง" on, turn it off (re-encoded is the default).
+1. Smart Auto › จอรถ: tap **เริ่ม CarPlay**. The app joins the bike's Wi-Fi (any `ZT_…`
+   network, with the dash's factory password `12345678`) and iOS keeps it, so later rides start
+   by themselves. A changed dash password goes under "ตั้งค่า Wi-Fi เอง" (typed or from a QR code).
+2. CarPlay opens full screen on the phone and appears on the dash.
+3. If the dash stays black with "ส่งภาพ CarPlay ตรง" on, turn it off (re-encoded is the default).
