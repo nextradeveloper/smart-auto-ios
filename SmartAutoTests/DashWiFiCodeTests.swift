@@ -14,7 +14,7 @@ final class DashWiFiCodeTests: XCTestCase {
     }
 
     func testStandardWiFiCodeWithEscapes() throws {
-        let code = try DashWiFiCode.parse(#"WIFI:T:WPA;S:ZT_TEST\;03;P:pa\:ss\word;;"#)
+        let code = try DashWiFiCode.parse(#"WIFI:T:WPA;S:ZT_TEST\;03;P:pa\:ss\\word;;"#)
         XCTAssertEqual(code, DashWiFiCode(ssid: "ZT_TEST;03", password: #"pa:ss\word"#))
     }
 
