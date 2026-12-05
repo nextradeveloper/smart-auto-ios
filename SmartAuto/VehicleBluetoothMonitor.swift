@@ -1,6 +1,7 @@
 import CoreBluetooth
 import Combine
 import Foundation
+import UIKit
 
 // ZONTES Smart 1.12 BLE authentication (vf9.a). The key mixes in the vehicle's 6-digit
 // Bluetooth password: the factory value is the PKE code's last six characters, and binding in
@@ -163,17 +164,29 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
         var symbol: String { isPositive ? "bolt.horizontal.circle.fill" : "antenna.radiowaves.left.and.right" }
         var isPositive: Bool { if case .connected = self { return true }; return false }
     }
-    @Published private(set) var status: Status = .unavailable
+    /// One link to the vehicle for the whole app: the screens, Siri and the widgets share it.
+    static let shared = VehicleBluetoothMonitor()
+
+    @Published private(set) var status: Status = .unavailable {
+        didSet {
+            guard status.isPositive != oldValue.isPositive else { return }
+            VehicleWidgetSync.record(connected: status.isPositive)
+        }
+    }
     @Published private(set) var commandInProgress: VehicleCommand?
     /// Live from the vehicle while connected; nil until it reports.
-    @Published private(set) var isLocked: Bool?
+    @Published private(set) var isLocked: Bool? {
+        didSet { if let isLocked, isLocked != oldValue { VehicleWidgetSync.record(locked: isLocked) } }
+    }
     /// Keep recovery visible across finder dismissal and Bluetooth reconnects.
     @Published private(set) var requiresRelock = false
     @Published private(set) var signalInProgress = false
     /// No known password works for this vehicle: ask the rider for the one set in the ZONTES app.
     @Published private(set) var needsPassword = false
     @Published private(set) var isCheckingPassword = false
-    @Published private(set) var batteryVoltage: Double?
+    @Published private(set) var batteryVoltage: Double? {
+        didSet { if let batteryVoltage, batteryVoltage != oldValue { VehicleWidgetSync.record(voltage: batteryVoltage) } }
+    }
     /// Smoothed RSSI in dBm while the find screen measures it.
     @Published private(set) var signalStrength: Int?
 
@@ -236,12 +249,50 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
         refresh()
     }
 
+    var hasVehicle: Bool { !pke.isEmpty }
+
+    /// Siri or a widget started the app with no screen: take the vehicle from the saved pairing.
+    func configureFromSavedSession() {
+        guard pke.isEmpty, let session = ZontesSessionStore.load(), !session.carCode.isEmpty else { return }
+        configure(pke: session.carCode, mcu: session.mcuID)
+    }
+
+    /// Connects if needed and waits for the link, for actions started outside the app's screens.
+    func waitUntilConnected(seconds: Double) async -> Bool {
+        if status.isPositive, writer != nil { return true }
+        refresh()
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if status.isPositive, writer != nil { return true }
+            if status == .ready { refresh() }
+        }
+        return false
+    }
+
+    private static func peripheralKey(_ pke: String) -> String { "ble.peripheral.\(pke)" }
+
     func refresh() {
         guard central.state == .poweredOn else { update(central.state); return }
         guard !pke.isEmpty else { status = .ready; return }
         if status.isPositive || status == .connecting { return }
         generation += 1
         let current = generation
+        // In the background iOS reports nothing to a scan without service UUIDs, so connect to
+        // the vehicle seen before by its identifier instead.
+        if UIApplication.shared.applicationState != .active,
+           let saved = UserDefaults.standard.string(forKey: Self.peripheralKey(pke)).flatMap(UUID.init(uuidString:)),
+           let known = central.retrievePeripherals(withIdentifiers: [saved]).first {
+            status = .connecting
+            peripheral = known
+            known.delegate = self
+            central.connect(known)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self, weak known] in
+                guard let self, let known, self.generation == current, self.status == .connecting else { return }
+                self.central.cancelPeripheralConnection(known); self.peripheral = nil; self.status = .ready
+            }
+            return
+        }
         central.stopScan()
         status = .scanning
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
@@ -523,7 +574,10 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
             let fields = raw[start...].dropLast().split(separator: ",", omittingEmptySubsequences: false).map(String.init)
             if let reading = LegacyBluetoothProtocol.reading(fields: fields, pke: pke) {
                 if let locked = reading.locked { isLocked = locked }
-                if let voltage = reading.voltage { batteryVoltage = voltage }
+                if let voltage = reading.voltage {
+                    batteryVoltage = voltage
+                    VehicleAlerts.batteryReading(voltage, pke: pke)
+                }
             }
             if phase == 3 {
                 if fields.count > 3, fields[3] == "008" { phase = 0 }
@@ -597,8 +651,14 @@ extension VehicleBluetoothMonitor: CBCentralManagerDelegate {
         Task { @MainActor [weak self] in
             guard let self, self.peripheral === peripheral else { return }
             let wasConnected = self.status.isPositive
+            // Unlocked, or a signal that may have left it unlocked, as the rider walks away.
+            let leftUnlocked = self.isLocked == false || self.requiresRelock
+            let vehicle = self.pke
             self.disconnect(); self.status = .ready
-            if wasConnected { self.onEvent?(.disconnected); self.onLinkChange?(false) }
+            if wasConnected {
+                if leftUnlocked { VehicleAlerts.vehicleLeftUnlocked(pke: vehicle) }
+                self.onEvent?(.disconnected); self.onLinkChange?(false)
+            }
         }
     }
 }
@@ -626,6 +686,8 @@ extension VehicleBluetoothMonitor: CBPeripheralDelegate {
             guard let self, self.peripheral === peripheral, characteristic.uuid == self.notifyID else { return }
             guard error == nil, characteristic.isNotifying, self.writer != nil else { self.disconnect(); self.status = .ready; return }
             self.status = .connected(peripheral.name ?? "ZONTES")
+            UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.peripheralKey(self.pke))
+            VehicleAlerts.vehicleReconnected(pke: self.pke)
             self.onEvent?(.connected)
             self.onLinkChange?(true)
             self.enqueue(Data("*BT,\(self.pke),10,001,7#".utf8))

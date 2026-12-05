@@ -22,15 +22,28 @@ struct FuelFill: Codable, Identifiable, Equatable {
 }
 
 /// Km per litre, the way riders measure it: from one full tank to the next, odometer difference
-/// over the litres put in since (the first full fill only sets the start).
+/// over the litres put in since (the first full fill only sets the start). Without both odometer
+/// readings, the distance of the trips recorded in between stands in for it.
 struct FuelStats: Equatable {
+    /// One closed measurement, for the chart.
+    struct Point: Equatable, Identifiable {
+        let id: UUID
+        let date: Date
+        let kmPerLiter: Double
+        /// Distance from recorded trips rather than the odometer.
+        let fromTrips: Bool
+    }
+
     /// Per full fill that closes a measurement.
     var kmPerLiter: [UUID: Double] = [:]
     var overallKmPerLiter: Double?
     var bahtPerKm: Double?
+    /// Oldest first.
+    var series: [Point] = []
 
-    init(_ fills: [FuelFill]) {
+    init(_ fills: [FuelFill], trips: [TripSummary] = []) {
         var startOdometer: Double?
+        var startDate: Date?
         var liters = 0.0
         var baht = 0.0
         var totalDistance = 0.0, totalLiters = 0.0, totalBaht = 0.0
@@ -38,18 +51,47 @@ struct FuelStats: Equatable {
             liters += fill.liters
             baht += fill.total
             guard fill.full else { continue }
-            if let start = startOdometer, let end = fill.odometer, end > start, liters > 0 {
-                kmPerLiter[fill.id] = (end - start) / liters
-                totalDistance += end - start
+            var distance: Double?
+            var fromTrips = false
+            if let start = startOdometer, let end = fill.odometer, end > start {
+                distance = end - start
+            } else if let startDate {
+                let kilometres = trips.filter { $0.start > startDate && $0.start <= fill.date }
+                    .reduce(0) { $0 + $1.distance } / 1000
+                if kilometres >= 1 { distance = kilometres; fromTrips = true }
+            }
+            if let distance, liters > 0 {
+                kmPerLiter[fill.id] = distance / liters
+                series.append(Point(id: fill.id, date: fill.date, kmPerLiter: distance / liters, fromTrips: fromTrips))
+                totalDistance += distance
                 totalLiters += liters
                 totalBaht += baht
             }
             startOdometer = fill.odometer
+            startDate = fill.date
             liters = 0
             baht = 0
         }
         if totalLiters > 0 { overallKmPerLiter = totalDistance / totalLiters }
         if totalDistance > 0 { bahtPerKm = totalBaht / totalDistance }
+    }
+}
+
+/// Baht and litres in one calendar month.
+struct FuelMonth: Equatable, Identifiable {
+    let month: Date
+    var baht: Double
+    var liters: Double
+    var id: Date { month }
+
+    /// The last `count` months up to `now`'s, oldest first, empty months included.
+    static func recent(_ fills: [FuelFill], count: Int = 6, now: Date = Date(), calendar: Calendar = .current) -> [FuelMonth] {
+        guard let current = calendar.dateInterval(of: .month, for: now)?.start else { return [] }
+        return (0..<count).reversed().compactMap { back -> FuelMonth? in
+            guard let month = calendar.date(byAdding: .month, value: -back, to: current) else { return nil }
+            let inMonth = fills.filter { calendar.isDate($0.date, equalTo: month, toGranularity: .month) }
+            return FuelMonth(month: month, baht: inMonth.reduce(0) { $0 + $1.total }, liters: inMonth.reduce(0) { $0 + $1.liters })
+        }
     }
 }
 
@@ -71,6 +113,9 @@ final class FuelLog: ObservableObject {
     }
 
     var stats: FuelStats { FuelStats(fills) }
+
+    /// Km per litre also from recorded trips where a fill has no odometer reading.
+    func statsIncludingTrips(_ trips: [TripSummary]) -> FuelStats { FuelStats(fills, trips: trips) }
 
     /// The latest odometer entered, to start the next one from.
     var lastOdometer: Double? { fills.first { $0.odometer != nil }?.odometer }

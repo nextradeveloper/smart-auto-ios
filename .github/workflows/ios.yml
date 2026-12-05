@@ -81,6 +81,7 @@ jobs:
           set -euo pipefail
           APP=build/DerivedData/Build/Products/Release-iphoneos/SmartAuto.app
           codesign --force --sign - --entitlements SmartAutoBroadcast/SmartAutoBroadcast.entitlements "$APP/PlugIns/SmartAutoBroadcast.appex"
+          codesign --force --sign - --entitlements SmartAutoWidgets/SmartAutoWidgets.entitlements "$APP/PlugIns/SmartAutoWidgets.appex"
           codesign --force --sign - --entitlements SmartAuto/SmartAuto.entitlements "$APP"
           rm -rf build/ipa && mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/

@@ -35,7 +35,7 @@ struct ContentView: View {
 private struct MainShellView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @State private var selection = 0
-    @StateObject private var bluetooth = VehicleBluetoothMonitor()
+    @StateObject private var bluetooth = VehicleBluetoothMonitor.shared
     @StateObject private var carPlay = CarPlayDash()
     @StateObject private var parking = ParkingSpotTracker()
     @AppStorage("ridingWarningAccepted") private var ridingWarningAccepted = 0
@@ -254,7 +254,12 @@ private struct VehicleDashboardView: View {
         let pke = model.vehicle?.carCode ?? ""
         parking.configure(pke: pke)
         let tracker = parking
-        bluetooth.onEvent = { event in tracker.handle(event) }
+        bluetooth.onEvent = { event in
+            tracker.handle(event)
+            // Asked once the vehicle is in reach, where the alerts start to matter.
+            if event == .connected { VehicleAlerts.requestPermission() }
+        }
+        if !pke.isEmpty { VehicleWidgetSync.record(name: model.vehicleTitle) }
         let mcu = model.vehicle?.mcuID ?? ""
         if !pke.isEmpty {
             EventLog.record("BLE", "Vehicle key from \(model.session?.isBluetoothOnly == true ? "QR code" : "ZONTES account"): MCU \(VehicleBluetoothMonitor.fingerprint(mcu)).")
@@ -818,9 +823,9 @@ private struct ServiceView: View {
                                     value: trips.current != nil ? "กำลังบันทึก" : (trips.trips.isEmpty ? "" : "\(trips.trips.count)"))
                     }
                             Divider().padding(.leading, 40)
-                    NavigationLink { FuelLogView() } label: {
+                    NavigationLink { FuelLogView(trips: trips.trips) } label: {
                         RideLinkRow(symbol: "fuelpump.fill", title: "เติมน้ำมัน",
-                                    value: fuel.stats.overallKmPerLiter.map { String(format: "%.1f กม./ลิตร", $0) } ?? "")
+                                    value: fuel.statsIncludingTrips(trips.trips).overallKmPerLiter.map { String(format: "%.1f กม./ลิตร", $0) } ?? "")
                     }
                         }
                 }
@@ -978,6 +983,8 @@ private struct AccountView: View {
     @ObservedObject var carPlay: CarPlayDash
     @ObservedObject var parking: ParkingSpotTracker
     @AppStorage(Analytics.enabledKey) private var analyticsEnabled = true
+    @AppStorage(VehicleAlerts.leftUnlockedKey) private var leftUnlockedAlert = true
+    @AppStorage(VehicleAlerts.lowBatteryKey) private var lowBatteryAlert = true
 
     var body: some View {
         NavigationStack {
@@ -1030,6 +1037,17 @@ private struct AccountView: View {
                         }
                     }
 
+                    AppSectionTitle(title: "การแจ้งเตือน")
+                    AppPanel {
+                        VStack(spacing: 12) {
+                            alertToggle("เตือนลืมล็อกรถ", detail: "เมื่อเดินออกห่างจนสัญญาณ Bluetooth หลุดแต่รถยังปลดล็อกอยู่",
+                                        isOn: $leftUnlockedAlert)
+                            Divider()
+                            alertToggle("เตือนแบตเตอรี่อ่อน", detail: "เมื่อแบตเตอรี่รถต่ำกว่า 12.0 V ซึ่งอาจสตาร์ทไม่ติด",
+                                        isOn: $lowBatteryAlert)
+                        }
+                    }
+
                     if Analytics.isAvailable {
                         AppPanel {
                             Toggle(isOn: Binding(get: { analyticsEnabled },
@@ -1075,6 +1093,21 @@ private struct AccountView: View {
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("บัญชี")
         }
+    }
+
+    private func alertToggle(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: Binding(get: { isOn.wrappedValue }, set: { value in
+            isOn.wrappedValue = value
+            if value { VehicleAlerts.requestPermission() }
+        })) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .tint(AppTheme.accent)
     }
 
     private func accountRow(_ title: String, symbol: String) -> some View {

@@ -18,6 +18,47 @@ final class RideTests: XCTestCase {
         XCTAssertEqual(stats.bahtPerKm ?? 0, 380.0 / 300, accuracy: 0.001)
     }
 
+    /// Without odometer readings, the trips recorded between two full fills give the distance.
+    func testKilometresPerLitreFromTrips() {
+        let day: TimeInterval = 86_400
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = FuelFill(date: start, liters: 10, total: 380, odometer: nil, full: true, fuel: "95")
+        let second = FuelFill(date: start.addingTimeInterval(3 * day), liters: 8, total: 300, odometer: nil, full: true, fuel: "95")
+        func trip(_ offset: TimeInterval, _ meters: Double) -> TripSummary {
+            TripSummary(id: UUID(), start: start.addingTimeInterval(offset), end: start.addingTimeInterval(offset + 600),
+                        distance: meters, movingTime: 600, maxSpeed: 20, maxLeanLeft: 0, maxLeanRight: 0)
+        }
+        let trips = [trip(-day, 50_000), trip(day, 120_000), trip(2 * day, 120_000)]
+        let stats = FuelStats([first, second], trips: trips)
+        XCTAssertEqual(stats.kmPerLiter[second.id] ?? 0, 30, accuracy: 0.001)
+        XCTAssertEqual(stats.series.map(\.fromTrips), [true])
+        XCTAssertNil(FuelStats([first, second]).overallKmPerLiter)
+    }
+
+    /// Six months oldest first, the empty ones included.
+    func testRecentMonths() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Bangkok")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 6))!
+        let november = calendar.date(from: DateComponents(year: 2026, month: 11, day: 20))!
+        let fills = [FuelFill(date: now, liters: 5, total: 200, fuel: "95"),
+                     FuelFill(date: november, liters: 4, total: 150, fuel: "95")]
+        let months = FuelMonth.recent(fills, count: 6, now: now, calendar: calendar)
+        XCTAssertEqual(months.count, 6)
+        XCTAssertEqual(months.map(\.baht), [0, 0, 0, 0, 150, 200])
+        XCTAssertEqual(calendar.component(.month, from: months[0].month), 7)
+    }
+
+    /// Below 12.0 V warns, once per twelve hours; a charging reading never does.
+    func testLowBatteryWarning() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(VehicleAlerts.shouldWarnBattery(volts: 11.8, lastWarned: nil, now: now))
+        XCTAssertFalse(VehicleAlerts.shouldWarnBattery(volts: 12.4, lastWarned: nil, now: now))
+        XCTAssertFalse(VehicleAlerts.shouldWarnBattery(volts: 14.1, lastWarned: nil, now: now))
+        XCTAssertFalse(VehicleAlerts.shouldWarnBattery(volts: 11.8, lastWarned: now.addingTimeInterval(-3600), now: now))
+        XCTAssertTrue(VehicleAlerts.shouldWarnBattery(volts: 11.8, lastWarned: now.addingTimeInterval(-13 * 3600), now: now))
+    }
+
     /// Two minutes north at 10 m/s make a 1.2 km trip; ten minutes parked with GPS wandering add nothing.
     func testTripCountsOnlyMoving() {
         let time = Date(timeIntervalSince1970: 1_800_000_000)

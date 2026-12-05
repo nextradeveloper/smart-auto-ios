@@ -32,6 +32,7 @@ enum ZontesSessionStore {
     static func clear() {
         SecItemDelete(baseQuery as CFDictionary)
         BluetoothPasswordStore.clearAll()
+        Task { @MainActor in VehicleWidgetSync.clear() }
     }
 
     private static var baseQuery: [String: Any] {

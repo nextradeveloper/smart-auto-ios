@@ -9,6 +9,8 @@ xcuserdata/
 /SmartAuto/SmartAuto.entitlements
 /SmartAutoBroadcast/Info.plist
 /SmartAutoBroadcast/SmartAutoBroadcast.entitlements
+/SmartAutoWidgets/Info.plist
+/SmartAutoWidgets/SmartAutoWidgets.entitlements
 # Signing material never belongs in the repo
 *.p8
 *.p12

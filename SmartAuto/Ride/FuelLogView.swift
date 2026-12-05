@@ -1,14 +1,16 @@
 import CoreLocation
 import SwiftUI
 
-/// Fill-ups, newest first, with km per litre, baht per km and this month's spend on top.
+/// Fill-ups, newest first, with km per litre, baht per km and spend as charts on top.
 struct FuelLogView: View {
+    /// Recorded rides, for km per litre where a fill has no odometer reading.
+    var trips: [TripSummary] = []
     @ObservedObject private var log = FuelLog.shared
     @State private var editing: FuelFill?
     @State private var adding = false
 
     var body: some View {
-        let stats = log.stats
+        let stats = log.statsIncludingTrips(trips)
         List {
             if log.fills.isEmpty {
                 Section {
@@ -17,12 +19,9 @@ struct FuelLogView: View {
                 }
             } else {
                 Section {
-                    HStack(spacing: 0) {
-                        RideStat(value: stats.overallKmPerLiter.map { String(format: "%.1f", $0) } ?? "–", label: "กม./ลิตร")
-                        RideStat(value: stats.bahtPerKm.map { String(format: "%.2f", $0) } ?? "–", label: "บาท/กม.")
-                        RideStat(value: RideFormat.baht(log.month().baht), label: "เดือนนี้")
-                    }
-                    .padding(.vertical, 4)
+                    FuelInsightsView(stats: stats, months: FuelMonth.recent(log.fills))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
                 Section {
                     ForEach(log.fills) { fill in

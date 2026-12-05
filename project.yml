@@ -26,6 +26,8 @@ targets:
     sources:
       - path: SmartAuto
       - path: Shared
+      # Vehicle actions for Siri, Shortcuts, widgets and Control Center (also in the widgets).
+      - path: SmartAutoIntents
       # Software H.264 for Smart Auto's own dash screen (minih264e, CC0); see SoftH264.h.
       - path: Vendor/minih264
         excludes:
@@ -103,6 +105,7 @@ targets:
     dependencies:
       - package: TelemetryDeck
       - target: SmartAutoBroadcast
+      - target: SmartAutoWidgets
       - framework: Frameworks/Api.xcframework
         embed: false
       - sdk: ReplayKit.framework
@@ -158,6 +161,37 @@ targets:
       - sdk: VideoToolbox.framework
       - sdk: CoreMedia.framework
       - sdk: Security.framework
+
+  # Home Screen and Lock Screen widget, and Control Center / Action button controls (iOS 18).
+  SmartAutoWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: SmartAutoWidgets
+      - path: SmartAutoIntents
+      - path: Shared/AppConstants.swift
+    info:
+      path: SmartAutoWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Smart Auto
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: SmartAutoWidgets/SmartAutoWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.nextradeveloper.smartauto
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nextradeveloper.smartauto.widgets
+        PRODUCT_NAME: SmartAutoWidgets
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework
 
   SmartAutoTests:
     type: bundle.unit-test
