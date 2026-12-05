@@ -97,6 +97,7 @@ enum ZontesError: LocalizedError, Equatable {
     case commandTimedOut
     case commandRejected
     case commandConnectionClosed
+    case bluetoothPasswordRejected
 
     var errorDescription: String? {
         switch self {
@@ -116,6 +117,8 @@ enum ZontesError: LocalizedError, Equatable {
             return "รถปฏิเสธคำสั่ง กรุณารีเฟรชสถานะรถแล้วลองใหม่"
         case .commandConnectionClosed:
             return "การเชื่อมต่อระบบควบคุมรถถูกตัดก่อนรถตอบรับ"
+        case .bluetoothPasswordRejected:
+            return "รถไม่รับรหัส Bluetooth ที่ลองแล้ว กรอกรหัส 6 หลักที่ตั้งไว้ตอนผูกรถในแอป ZONTES"
         }
     }
 }

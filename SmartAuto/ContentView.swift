@@ -108,6 +108,9 @@ private struct VehicleDashboardView: View {
     @State private var fuelPromptUntil: Date?
     @State private var showsFuelEntry = false
     @State private var lastFuelPercent: Int?
+    /// No known Bluetooth password works: ask for the one set when binding in the ZONTES app.
+    @State private var asksBluetoothPassword = false
+    @State private var bluetoothPassword = ""
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(bluetooth: VehicleBluetoothMonitor, parking: ParkingSpotTracker) {
@@ -151,6 +154,14 @@ private struct VehicleDashboardView: View {
         }
         .sheet(isPresented: $showsFuelEntry, onDismiss: { fuelPromptUntil = nil }) {
             FuelEntryView(fill: nil)
+        }
+        .alert("รหัส Bluetooth ของรถ", isPresented: $asksBluetoothPassword) {
+            SecureField("รหัส 6 หลัก", text: $bluetoothPassword)
+                .keyboardType(.numberPad)
+            Button("ตรวจสอบ") { checkBluetoothPassword() }
+            Button("ยกเลิก", role: .cancel) { bluetoothPassword = "" }
+        } message: {
+            Text("รถไม่รับรหัส Bluetooth ที่แอปลองให้ (000000 และรหัสโรงงาน) กรอกรหัส 6 หลักที่ตั้งไว้ตอนผูกรถในแอป ZONTES Smart")
         }
     }
 
@@ -245,6 +256,24 @@ private struct VehicleDashboardView: View {
                 if command == .fuelLid { fuelPromptUntil = Date().addingTimeInterval(20 * 60) }
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 if justOpened == command { justOpened = nil }
+            } catch ZontesError.bluetoothPasswordRejected {
+                bluetoothPassword = ""
+                asksBluetoothPassword = true
+            } catch {
+                model.message = error.localizedDescription
+            }
+        }
+    }
+
+    private func checkBluetoothPassword() {
+        let candidate = bluetoothPassword
+        bluetoothPassword = ""
+        Task {
+            do {
+                try await bluetooth.verifyPassword(candidate)
+                model.message = "รหัส Bluetooth ถูกต้องและบันทึกแล้ว กดสั่งงานรถอีกครั้งได้เลย"
+            } catch ZontesError.bluetoothPasswordRejected {
+                model.message = "รหัส Bluetooth ไม่ถูกต้อง กดสั่งงานอีกครั้งเพื่อกรอกรหัสใหม่"
             } catch {
                 model.message = error.localizedDescription
             }
@@ -373,7 +402,7 @@ private struct VehicleDashboardView: View {
                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius))
             }
         }
-        .disabled(!bluetooth.status.isPositive || bluetooth.signalInProgress || bluetooth.commandInProgress != nil)
+        .disabled(!bluetooth.status.isPositive || bluetooth.signalInProgress || bluetooth.commandInProgress != nil || bluetooth.isCheckingPassword)
     }
 
     /// Rough 12 V battery charge from the resting voltage; charging reads as full.
@@ -456,7 +485,7 @@ private struct VehicleDashboardView: View {
                             isWorking: bluetooth.commandInProgress == .seat) { run(.seat) }
                     .offset(y: 82 * scale)
             }
-            .disabled(!bluetooth.status.isPositive || bluetooth.signalInProgress || bluetooth.commandInProgress != nil)
+            .disabled(!bluetooth.status.isPositive || bluetooth.signalInProgress || bluetooth.commandInProgress != nil || bluetooth.isCheckingPassword)
 
             Image(systemName: bluetooth.status.isPositive ? "bolt.fill" : "bolt.slash.fill")
                 .font(.system(size: 24, weight: .semibold))

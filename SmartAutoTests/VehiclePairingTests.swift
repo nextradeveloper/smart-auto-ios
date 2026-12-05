@@ -17,8 +17,23 @@ final class VehiclePairingTests: XCTestCase {
         XCTAssertEqual(code.imsi, "520990000000001")
     }
 
+    /// The same, with `"blePwd": "135790"` inside (encrypted with openssl the same way).
+    private let shareCodeWithPassword = #"{ "type" : "ZontesShare", "motoData" : "SbQI0+RT9BJB+/Q80WECcZMeUSEDT/U8v2QovRwshgMatewjuSLz8w/qwZkger0XSoOwOTD2p0+dIWpRkCTSnpCD/GyGuP9EECIOjSRp3gnaPn/Np2cNY6r3dumfY3y+GwSfvpQw5NRJNRqXS+pgy5EXPa5QmNrEZ4rITd9/PN84VfVtt9QcnazAdTW4itFJMi7KzSatSbF9FMNRZN0Y2g=="}"#
+
     func testShareCodeFromOfficialAppDecrypts() throws {
-        XCTAssertEqual(try VehiclePairingCode.parse(shareCode), try VehiclePairingCode.parse(label))
+        let shared = try VehiclePairingCode.parse(shareCode)
+        let scanned = try VehiclePairingCode.parse(label)
+        XCTAssertEqual(shared.pkeCode, scanned.pkeCode)
+        XCTAssertEqual(shared.mcuID, scanned.mcuID)
+        XCTAssertEqual(shared.imsi, scanned.imsi)
+        XCTAssertEqual(shared.bluetoothPassword, "000000")
+        XCTAssertNil(scanned.bluetoothPassword)
+    }
+
+    func testShareCodeCarriesTheOwnersBluetoothPassword() throws {
+        let shared = try VehiclePairingCode.parse(shareCodeWithPassword)
+        XCTAssertEqual(shared.pkeCode, "ZT00TESTPKE00001")
+        XCTAssertEqual(shared.bluetoothPassword, "135790")
     }
 
     func testOtherCodesAreRejected() {

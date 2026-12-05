@@ -70,6 +70,40 @@ final class VehicleCommandProtocolTests: XCTestCase {
         }
         XCTAssertThrowsError(try LegacyBluetoothProtocol.packet(action: "1", pke: "123456789000123", mcu: "bad", challenge: "12345678", password: "000123"))
     }
+    /// The version query checks a password without moving anything; it answers with version data.
+    func testLegacyBluetoothVersionQuery() throws {
+        let pke = "123456789000123"
+        func parse(_ frame: String) -> LegacyBluetoothProtocol.Response {
+            let fields = frame.dropLast().split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            return LegacyBluetoothProtocol.response(fields: fields, pke: pke, action: "10", awaitingChallenge: false)
+        }
+        XCTAssertEqual(parse("*AT,\(pke),10,001,10,V1.0#"), .acknowledged)
+        XCTAssertEqual(parse("*AT,\(pke),10,001,10,1#"), .acknowledged)
+        XCTAssertEqual(parse("*AT,\(pke),10,001,10,0#"), .rejected)
+        XCTAssertEqual(parse("*AT,\(pke),10,001,6,1#"), .ignored)
+        XCTAssertNoThrow(try LegacyBluetoothProtocol.packet(action: "10", pke: pke, mcu: "12345678901234567890123456789012",
+                                                            challenge: "12345678", password: "000000"))
+    }
+
+    /// Kept password first, then 000000, then the factory one (the PKE code's last six), no repeats.
+    func testLegacyBluetoothPasswordCandidates() {
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: nil), ["000000", "000123"])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: "135790"),
+                       ["135790", "000000", "000123"])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "123456789000123", saved: "000123"), ["000123", "000000"])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordCandidates(pke: "ZT1000000", saved: nil), ["000000"])
+    }
+
+    /// Read as hex pairs like the official app; a non-hex character counts as -1 (Character.digit).
+    func testLegacyBluetoothPasswordBytes() {
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordBytes("000123"), [0x00, 0x01, 0x23])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordBytes("abCD12"), [0xAB, 0xCD, 0x12])
+        XCTAssertEqual(LegacyBluetoothProtocol.passwordBytes("ZZ0000"), [0xEF, 0x00, 0x00])
+        XCTAssertTrue(LegacyBluetoothProtocol.isValidPassword("135790"))
+        XCTAssertFalse(LegacyBluetoothProtocol.isValidPassword("12345"))
+        XCTAssertFalse(LegacyBluetoothProtocol.isValidPassword("12 456"))
+    }
+
     func testOfficial112PacketVector() throws {
         let packets = try LegacyRemoteProtocol.makePackets(
             commandPrefix: "*ULoc",

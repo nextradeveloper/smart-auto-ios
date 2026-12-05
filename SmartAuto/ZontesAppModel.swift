@@ -67,6 +67,10 @@ final class ZontesAppModel: ObservableObject {
         let newSession = code.session
         do {
             try ZontesSessionStore.save(newSession)
+            // A share code carries the password the owner's phone signs with; use it from the start.
+            if let password = code.bluetoothPassword {
+                try? BluetoothPasswordStore.save(password, pke: code.pkeCode)
+            }
             Analytics.signal("vehicle.paired")
         } catch {
             message = error.localizedDescription

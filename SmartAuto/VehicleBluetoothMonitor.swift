@@ -3,10 +3,39 @@ import Combine
 import Foundation
 
 // ZONTES Smart 1.12 BLE authentication (vf9.a). The key mixes in the vehicle's 6-digit
-// Bluetooth password.
+// Bluetooth password: the factory value is the PKE code's last six characters, and binding in
+// the official app sets one the owner types (often 000000), so it differs from bike to bike.
 enum LegacyBluetoothProtocol {
-    /// The Bluetooth password the ZONTES vehicles use.
+    /// The Bluetooth password most bound vehicles use; tried first.
     static let password = "000000"
+    /// Version query. The official app sends it to check a password: it moves nothing on the
+    /// vehicle, and a wrong password gets a trailing 0 like any refused action.
+    static let versionQuery = "10"
+
+    /// The factory password: the PKE code's last six characters (BindMotorActivity).
+    static func factoryPassword(pke: String) -> String { String(pke.suffix(6)) }
+
+    /// Passwords to try, in order: the one kept for this vehicle, then 000000, then the factory one.
+    static func passwordCandidates(pke: String, saved: String?) -> [String] {
+        var list: [String] = []
+        for candidate in [saved, password, factoryPassword(pke: pke)].compactMap({ $0 }) where !list.contains(candidate) {
+            list.append(candidate)
+        }
+        return list
+    }
+
+    /// Six characters, as the official app requires.
+    static func isValidPassword(_ password: String) -> Bool {
+        password.count == 6 && password.unicodeScalars.allSatisfy { (33...126).contains($0.value) }
+    }
+
+    /// The password's bytes the way the official app reads them (vf9.N): pairs of hex digits,
+    /// where a non-hex character counts as -1, as Java's Character.digit gives.
+    static func passwordBytes(_ password: String) -> [UInt8] {
+        let digits = password.replacingOccurrences(of: "0x", with: "", options: .anchored)
+            .map { Int(String($0), radix: 16) ?? -1 }
+        return stride(from: 0, to: digits.count - 1, by: 2).map { UInt8(truncatingIfNeeded: (digits[$0] << 4) + digits[$0 + 1]) }
+    }
 
     /// What the vehicle reports without being asked for an action.
     struct Reading: Equatable {
@@ -51,7 +80,9 @@ enum LegacyBluetoothProtocol {
         if fields.count == 5 { return .acknowledged }
         // As in the official app, a trailing 0 is a refusal for every action.
         if fields.last == "0" { return .rejected }
-        return fields[5] == "1" ? .acknowledged : .ignored
+        if fields[5] == "1" { return .acknowledged }
+        // The version query answers with version data instead of a status flag.
+        return action == versionQuery ? .acknowledged : .ignored
     }
 
     static func packet(action: String, pke: String, mcu: String, challenge: String, password: String) throws -> Data {
@@ -69,13 +100,14 @@ enum LegacyBluetoothProtocol {
         }
         let code = Array(pke.utf8)
         guard (1...64).contains(code.count), code.allSatisfy({ (33...126).contains($0) && $0 != 44 && $0 != 35 }),
-              ["1", "2", "5", "6"].contains(action) else { throw ZontesError.invalidVehicleKey }
+              ["1", "2", "5", "6", versionQuery].contains(action) else { throw ZontesError.invalidVehicleKey }
         let seed = try hex(mcu, count: 16)
         let nonce = try hex(challenge, count: 4)
-        let passwordBytes = try hex(password, count: 3)
+        let mixed = passwordBytes(password)
+        guard !mixed.isEmpty else { throw ZontesError.invalidVehicleKey }
         var key = [UInt8](try LegacyRemoteProtocol.aesECBEncrypt(Data(seed), key: Data("TAYOBTa1YCWc2gTS".utf8)))
         for i in 0..<4 { key[12 + i] ^= nonce[i] }
-        for i in 0..<3 { key[i] ^= passwordBytes[i] }
+        for i in 0..<min(3, mixed.count) { key[i] ^= mixed[i] }
         var block = Array(code.prefix(15))
         block += Array(repeating: 0, count: 16 - block.count)
         let signature = try LegacyRemoteProtocol.aesECBEncrypt(Data(block), key: Data(key))
@@ -134,6 +166,9 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
     /// Keep recovery visible across finder dismissal and Bluetooth reconnects.
     @Published private(set) var requiresRelock = false
     @Published private(set) var signalInProgress = false
+    /// No known password works for this vehicle: ask the rider for the one set in the ZONTES app.
+    @Published private(set) var needsPassword = false
+    @Published private(set) var isCheckingPassword = false
     @Published private(set) var batteryVoltage: Double?
     /// Smoothed RSSI in dBm while the find screen measures it.
     @Published private(set) var signalStrength: Int?
@@ -156,6 +191,8 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
     private var frameBuffer = ""
     private var continuation: CheckedContinuation<Void, Error>?
     private var action = ""
+    /// The Bluetooth password the current exchange signs with.
+    private var password = LegacyBluetoothProtocol.password
     /// A challenge the vehicle sent after this action was signed; it replaces the one used.
     private var newerChallenge: String?
     private var retriedWithNewerChallenge = false
@@ -182,7 +219,7 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
         if let peripheral { central.cancelPeripheralConnection(peripheral) }
         self.peripheral = nil
         writer = nil
-        isLocked = nil; batteryVoltage = nil
+        isLocked = nil; batteryVoltage = nil; needsPassword = false
         self.pke = pke.trimmingCharacters(in: .whitespacesAndNewlines)
         self.mcu = mcu.trimmingCharacters(in: .whitespacesAndNewlines)
         refresh()
@@ -211,17 +248,97 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
 
     private func sendCommand(_ command: VehicleCommand, reportsEvent: Bool) async throws {
         guard status.isPositive, writer != nil else { throw ZontesError.message("กรุณาเชื่อมต่อ Bluetooth กับรถก่อน") }
-        guard continuation == nil, commandInProgress == nil else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        guard continuation == nil, commandInProgress == nil, !isCheckingPassword else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        let code: String
         switch command {
-        case .lock: action = "1"
-        case .unlock: action = "2"
-        case .fuelLid: action = "5"
-        case .seat: action = "6"
+        case .lock: code = "1"
+        case .unlock: code = "2"
+        case .fuelLid: code = "5"
+        case .seat: code = "6"
         case .find: throw ZontesError.message("ค้นหารถใช้การเชื่อมต่อระบบรถ")
         }
         guard pke.count >= 6 else { throw ZontesError.invalidVehicleKey }
         commandInProgress = command
         defer { commandInProgress = nil }
+        let commandVehicle = pke
+        let commandGeneration = generation
+        let first = BluetoothPasswordStore.load(pke: pke) ?? LegacyBluetoothProtocol.password
+        do {
+            try await exchange(code, password: first)
+        } catch let error as ZontesError where error == .commandRejected {
+            // A wrong Bluetooth password gets every action refused. Find this vehicle's among the
+            // known ones with the version query, which moves nothing, then send the action again.
+            guard pke == commandVehicle, generation == commandGeneration else { throw ZontesError.commandConnectionClosed }
+            guard let found = try await findPassword() else {
+                needsPassword = true
+                throw ZontesError.bluetoothPasswordRejected
+            }
+            // The password was right: the vehicle refused the action itself.
+            if found == first { throw error }
+            try await exchange(code, password: found)
+        }
+        guard pke == commandVehicle, generation == commandGeneration else {
+            throw ZontesError.commandConnectionClosed
+        }
+        if command == .lock {
+            isLocked = true
+            requiresRelock = false
+        }
+        if command == .unlock { isLocked = false }
+        guard reportsEvent else { return }
+        if command == .lock { onEvent?(.locked) }
+        if command == .unlock { onEvent?(.unlocked) }
+    }
+
+    /// Tries the known passwords with the version query; keeps and returns the one the vehicle takes.
+    private func findPassword() async throws -> String? {
+        let saved = BluetoothPasswordStore.load(pke: pke)
+        let candidates = LegacyBluetoothProtocol.passwordCandidates(pke: pke, saved: saved)
+        for candidate in candidates {
+            do {
+                try await exchange(LegacyBluetoothProtocol.versionQuery, password: candidate)
+            } catch let error as ZontesError where error == .commandRejected {
+                continue
+            }
+            let label = candidate == saved ? "saved" : candidate == LegacyBluetoothProtocol.password ? "000000" : "factory"
+            EventLog.record("BLE", "The vehicle takes the \(label) Bluetooth password.")
+            try? BluetoothPasswordStore.save(candidate, pke: pke)
+            needsPassword = false
+            return candidate
+        }
+        EventLog.record("BLE", "The vehicle refuses all \(candidates.count) known Bluetooth passwords; asking the rider.")
+        return nil
+    }
+
+    /// Checks the password the rider typed with the version query and keeps it if it is right.
+    func verifyPassword(_ typed: String) async throws {
+        let candidate = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard LegacyBluetoothProtocol.isValidPassword(candidate) else {
+            throw ZontesError.message("รหัส Bluetooth ต้องมี 6 ตัว")
+        }
+        guard status.isPositive, writer != nil else { throw ZontesError.message("กรุณาเชื่อมต่อ Bluetooth กับรถก่อน") }
+        guard continuation == nil, commandInProgress == nil, !isCheckingPassword else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        isCheckingPassword = true
+        defer { isCheckingPassword = false }
+        let target = pke
+        do {
+            try await exchange(LegacyBluetoothProtocol.versionQuery, password: candidate)
+        } catch let error as ZontesError where error == .commandRejected {
+            EventLog.record("BLE", "The typed Bluetooth password was refused.")
+            throw ZontesError.bluetoothPasswordRejected
+        }
+        guard pke == target else { throw ZontesError.commandConnectionClosed }
+        try BluetoothPasswordStore.save(candidate, pke: target)
+        needsPassword = false
+        EventLog.record("BLE", "The typed Bluetooth password works; kept for this vehicle.")
+    }
+
+    /// One signed action: ask for a challenge, sign with `password`, wait for the vehicle's answer.
+    private func exchange(_ code: String, password: String) async throws {
+        guard status.isPositive, writer != nil else { throw ZontesError.commandConnectionClosed }
+        guard continuation == nil else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        action = code
+        self.password = password
         // A battery reading already asked for a challenge; its reply serves this action.
         let challengeRequested = phase == 3
         phase = 1
@@ -253,14 +370,6 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
         guard pke == commandVehicle, generation == commandGeneration else {
             throw ZontesError.commandConnectionClosed
         }
-        if command == .lock {
-            isLocked = true
-            requiresRelock = false
-        }
-        if command == .unlock { isLocked = false }
-        guard reportsEvent else { return }
-        if command == .lock { onEvent?(.locked) }
-        if command == .unlock { onEvent?(.unlocked) }
     }
 
     /// Makes the vehicle beep and flash. It only does so when its lock state changes, so a
@@ -415,7 +524,7 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
             switch LegacyBluetoothProtocol.response(fields: fields, pke: pke, action: action, awaitingChallenge: phase == 1) {
             case let .challenge(value):
                 do {
-                    let packet = try LegacyBluetoothProtocol.packet(action: action, pke: pke, mcu: mcu, challenge: value, password: LegacyBluetoothProtocol.password)
+                    let packet = try LegacyBluetoothProtocol.packet(action: action, pke: pke, mcu: mcu, challenge: value, password: password)
                     phase = 2
                     enqueue(packet)
                 } catch { finish(error) }
@@ -423,7 +532,7 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
             case .rejected:
                 // Refused because a newer challenge replaced the signed one: sign once more.
                 if let challenge = newerChallenge, !retriedWithNewerChallenge,
-                   let packet = try? LegacyBluetoothProtocol.packet(action: action, pke: pke, mcu: mcu, challenge: challenge, password: LegacyBluetoothProtocol.password) {
+                   let packet = try? LegacyBluetoothProtocol.packet(action: action, pke: pke, mcu: mcu, challenge: challenge, password: password) {
                     retriedWithNewerChallenge = true
                     newerChallenge = nil
                     EventLog.record("BLE", "Refused after a newer challenge; signing again with it.")

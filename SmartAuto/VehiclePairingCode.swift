@@ -8,6 +8,8 @@ struct VehiclePairingCode: Equatable {
     let pkeCode: String
     let mcuID: String
     let imsi: String
+    /// The Bluetooth password the sharing phone keeps for this vehicle (`blePwd`); only share codes carry it.
+    var bluetoothPassword: String? = nil
 
     /// The official app's share code: `{"type":"ZontesShare","motoData":"<Base64>"}`, where the
     /// data is AES-256-CBC (zero IV, PKCS7) under this key padded with zeros to 32 bytes.
@@ -45,7 +47,11 @@ struct VehiclePairingCode: Equatable {
               let inner = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
               let label = inner["scanData"] as? String
         else { throw invalidCode }
-        return try parseLabel(label)
+        let code = try parseLabel(label)
+        let password = (inner["blePwd"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard LegacyBluetoothProtocol.isValidPassword(password) else { return code }
+        return VehiclePairingCode(pkeCode: code.pkeCode, mcuID: code.mcuID, imsi: code.imsi,
+                                  bluetoothPassword: password)
     }
 
     static var shareKeyData: Data {
