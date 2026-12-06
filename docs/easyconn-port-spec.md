@@ -119,3 +119,13 @@ Field log 2026-11-08 (build 25): screen share paints on the 368G with profile H.
 iCarCast in that log at all (its "This iPhone" server was not running). The relay now applies the
 same NAL header rewrite as screen share; its picture is still iCarCast's High-profile H.264, and
 this app cannot re-encode it while in the background.
+
+Field log 2026-12-06 (newer 368G, `JCDZ34-2081`, 16-character HUID, Wi-Fi `ZT_<mac>_3`): the
+whole PXC session comes up, CHECK_SN (`0x201C1`) and every app state (`0x20021`) are acked, and the
+dash then stays on its own page for minutes without CAPTURE_CONFIG. Older dashes ask within a
+second. The official app's answer to "connected but not mirroring" is `ECP_P2C_SWITCH_FRONT`
+(`0x201D0`, empty body; `PXCForCar.switchEc2Front`, sent from `HomeActivity.shortCutStartFragment`
+and the mirror-permission flow; skipped only on channels 5414/5417/5418). hudlib now sends it on
+CAR_DATA 3 s after the first heartbeat if the dash has not asked for video, then every 5 s, at most
+4 times (`SwitchFrontWhenIdle`, `hud/net/switchfront.go`); the app logs each try and the `0x201D1`
+ack.

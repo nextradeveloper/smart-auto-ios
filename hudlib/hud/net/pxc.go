@@ -262,6 +262,12 @@ type PXCControl struct {
 	// wire, so a rider's log carries the mode and whether the write landed. The dash's
 	// own 0x20031 ack arrives separately, through the unhandled-response branch.
 	OnAppStatus func(mode int, err error)
+
+	// Bringing the phone's page to the front of the dash; see switchfront.go.
+	switchFront switchFrontState
+	// OnSwitchFront reports each ECP_P2C_SWITCH_FRONT this session sent: which try, and
+	// whether the write landed. The dash's 0x201D1 ack arrives as an unhandled response.
+	OnSwitchFront func(attempt int, err error)
 }
 
 type pxcConnectionState struct {
@@ -832,6 +838,8 @@ func (s *PXCControl) handleEvent(event *PXCResponse, conn net.Conn) {
 		if s.repeatingAppStatus() {
 			time.AfterFunc(appStatusRepeatEvery, func() { s.StartAppStatusRepeat(0) })
 		}
+		// The session is up: if the dash then sits on its own page, ask it to show ours.
+		s.StartSwitchFrontWatch()
 	case PxcCheckSnDone:
 		// The bike acknowledges the phone-originated CHECK_SN_RESULT.
 		s.emitEvent(*event)

@@ -104,6 +104,10 @@ type MobileConfig struct {
 	// none of it. Off for everything else: it puts three unsolicited commands on the
 	// wire that no reference implementation sends. See net.PXCControl.SetPageSwitchProbe.
 	PageSwitchProbeEnabled bool
+	// SwitchFrontWhenIdle sends ECP_P2C_SWITCH_FRONT, as the official ZONTES app does,
+	// to a dash that has not asked for video a few seconds after the session is up: the
+	// newer 368G stays on its own page until told. See net.PXCControl.SetSwitchFrontWhenIdle.
+	SwitchFrontWhenIdle bool
 	// JpegStillsEnabled negotiates encoder=1 (JPEG) with the dash instead of echoing the
 	// H.264 it asked for, and switches the live queue to forwarding whole payloads. The
 	// host must be pushing stills through PushStill when this is on; nothing here
@@ -288,6 +292,7 @@ func NewMobileSession(cfg *MobileConfig, cb MobileCallback) (*MobileSession, err
 	ms.hud.SetProactivePxcHeartbeat(cfg.ProactivePxcHeartbeatEnabled)
 	ms.hud.SetPlainVideoFramingAllowed(cfg.PlainVideoFramingAllowed)
 	ms.hud.SetPageSwitchProbe(cfg.PageSwitchProbeEnabled)
+	ms.hud.SetSwitchFrontWhenIdle(cfg.SwitchFrontWhenIdle)
 	ms.hud.SetJpegStills(cfg.JpegStillsEnabled)
 	ms.hud.SetClientIdentity(cfg.ClientPackage, cfg.PhoneBrand, cfg.PhoneModel)
 	ms.hud.SetClientVersion(cfg.ClientVersionCode, cfg.ClientVersionFingerprint)

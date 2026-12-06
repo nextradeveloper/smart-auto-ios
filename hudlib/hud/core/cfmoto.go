@@ -61,6 +61,10 @@ const TransportCmdPageSwitchProbe = 3
 // like any other response, which is what makes it worth reading.
 const TransportCmdAppStatusNotify = 4
 
+// TransportCmdSwitchFront reports one ECP_P2C_SWITCH_FRONT sent to a dash that had not
+// asked for video: [try, ok]. See hud/net/switchfront.go.
+const TransportCmdSwitchFront = 5
+
 type HudEvent struct {
 	Source HudEventSource
 	Time   time.Time
@@ -96,6 +100,7 @@ type CfmotoHUD struct {
 	proactivePxcHeartbeat  bool
 	plainVideoFraming      bool
 	pageSwitchProbe        bool
+	switchFrontWhenIdle    bool
 	jpegStills             bool
 	appStatusNotify        bool
 	appStatusLiveOnly      bool
@@ -239,6 +244,15 @@ func (hud *CfmotoHUD) SetPageSwitchProbe(enabled bool) {
 	hud.mu.Lock()
 	defer hud.mu.Unlock()
 	hud.pageSwitchProbe = enabled
+}
+
+// SetSwitchFrontWhenIdle asks a dash that has not requested video a few seconds after
+// the session is up to bring the phone's page to the front, as the official ZONTES app
+// does. Configure it before StartStream. See net.PXCControl.SetSwitchFrontWhenIdle.
+func (hud *CfmotoHUD) SetSwitchFrontWhenIdle(enabled bool) {
+	hud.mu.Lock()
+	defer hud.mu.Unlock()
+	hud.switchFrontWhenIdle = enabled
 }
 
 // SetJpegStills answers the capture negotiation with encoder=1 (JPEG) instead of echoing the
@@ -565,6 +579,19 @@ func (hud *CfmotoHUD) startStream(ctx context.Context, initConn stdnet.Conn) (er
 			Data:   payload,
 		})
 	}
+	pxcServer.SetSwitchFrontWhenIdle(hud.switchFrontWhenIdle)
+	pxcServer.OnSwitchFront = func(attempt int, err error) {
+		payload := []byte{byte(attempt), 0}
+		if err == nil {
+			payload[1] = 1
+		}
+		hud.handleServerEvent(HudEvent{
+			Source: EventSourceTransport,
+			Time:   time.Now(),
+			Cmd:    TransportCmdSwitchFront,
+			Data:   payload,
+		})
+	}
 	pxcServer.SetAppStatusNotify(hud.appStatusNotify)
 	pxcServer.SetAppStatusLiveOnly(hud.appStatusLiveOnly)
 	pxcServer.SetAppStatusRepeat(hud.appStatusRepeatMode, hud.appStatusForeground)
@@ -605,6 +632,7 @@ func (hud *CfmotoHUD) startStream(ctx context.Context, initConn stdnet.Conn) (er
 	// dash has negotiated the capture and said it wants the stream. If a page command is
 	// what unblocks its UI, this is where it belongs.
 	mediaControl.OnVideoStart = func() {
+		pxcServer.NoteVideoRequested()
 		hud.muxSource.PrepareLiveConsumer()
 		pxcServer.StartPageSwitchProbe()
 		// The official app's second APPSTATUS_BACKGROUND goes out from setTrueMirror(),
@@ -631,6 +659,7 @@ func (hud *CfmotoHUD) startStream(ctx context.Context, initConn stdnet.Conn) (er
 	// outcome is forwarded to the phone: a field log must be able to say which
 	// format was on the wire, or a framing experiment cannot be read at all.
 	mediaControl.OnCaptureNegotiated = func(extended bool) {
+		pxcServer.NoteVideoRequested()
 		plain := mediaStream.NegotiatedExtendedProtocol(extended)
 		toByte := func(v bool) byte {
 			if v {

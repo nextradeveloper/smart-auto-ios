@@ -151,6 +151,7 @@ final class DashSession {
         config.proactivePxcHeartbeatEnabled = profile.proactivePxcHeartbeat
         config.plainVideoFramingAllowed = profile.plainVideoFraming
         config.pageSwitchProbeEnabled = false
+        config.switchFrontWhenIdle = profile.switchFrontWhenIdle
         config.jpegStillsEnabled = false
         config.clientPackage = profile.clientPackage
         config.phoneBrand = profile.phoneBrand
@@ -305,6 +306,17 @@ final class DashSession {
             // Same number as TransportCmdAppStatusNotify: [mode, written].
             let bytes = [UInt8](payload)
             log("App status sent: mode=\(bytes.first.map(String.init) ?? "?") written=\(bytes.dropFirst().first.map(String.init) ?? "?") (repeats every 1 s)")
+        case (4, 5):
+            // ECP_P2C_SWITCH_FRONT sent because the dash had not asked for video: [try, ok].
+            let bytes = [UInt8](payload)
+            let attempt = Int(bytes.first ?? 0)
+            let landed = bytes.dropFirst().first == 1
+            log("Dash has not asked for video; asked it to show the phone's page (SWITCH_FRONT, try \(attempt)\(landed ? "" : ", not sent")).")
+            if attempt >= 4 {
+                emit(.state(.waitingForDash, "จอยังไม่ขอภาพ ลองเลือกเมนูเชื่อมต่อมือถือ (ฉายภาพ) บนจอรถ"))
+            }
+        case (2, 0x201D1):
+            log("Dash acknowledged SWITCH_FRONT (0x201D1).")
         case (2, 0x20021):
             appStatusAcksLogged += 1
             if appStatusAcksLogged <= 3 {

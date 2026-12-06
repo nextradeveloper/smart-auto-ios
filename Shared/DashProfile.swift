@@ -38,6 +38,10 @@ struct DashProfile: Identifiable, Equatable {
     let frameRate = 30
     let baseBitRate = 2_500_000
     let keyframeIntervalSeconds = 1.0
+    /// Send ECP_P2C_SWITCH_FRONT, as the official ZONTES app does, when the dash has not asked
+    /// for video 3 s after the session is up. The newer 368G (JCDZ34-2081) otherwise stays on
+    /// its own page; older dashes ask within a second and never see it.
+    let switchFrontWhenIdle = true
 
     static let zontesG = DashProfile(
         id: "zontes_368g_g",
