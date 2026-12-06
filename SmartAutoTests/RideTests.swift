@@ -132,4 +132,22 @@ final class RideTests: XCTestCase {
         CLLocation(coordinate: coordinate, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5,
                    course: 0, speed: speed, timestamp: time)
     }
+    func testPumpBrandFromStationName() {
+        XCTAssertEqual(FuelBrand.detect("PTT Station พระราม 2"), .ptt)
+        XCTAssertEqual(FuelBrand.detect("ปั๊ม ปตท. บางนา"), .ptt)
+        XCTAssertEqual(FuelBrand.detect("Bangchak Ladprao"), .bangchak)
+        XCTAssertEqual(FuelBrand.detect("Shell Select"), .shell)
+        XCTAssertEqual(FuelBrand.detect("PT Max Energy"), .pt)
+        XCTAssertEqual(FuelBrand.detect("ปั๊มพีที ลำลูกกา"), .pt)
+        XCTAssertEqual(FuelBrand.detect("Esso Rama 9"), .esso)
+        XCTAssertNil(FuelBrand.detect("Optima Garage"))
+        XCTAssertNil(FuelBrand.detect(""))
+    }
+
+    func testFillsSavedBeforeBrandsStillLoad() throws {
+        let json = #"[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","date":0,"liters":5,"total":200,"full":true,"fuel":"95","station":"Shell Rama 4"}]"#
+        let fills = try JSONDecoder().decode([FuelFill].self, from: Data(json.utf8))
+        XCTAssertNil(fills[0].brand)
+        XCTAssertEqual(fills[0].shownBrand, .shell)
+    }
 }

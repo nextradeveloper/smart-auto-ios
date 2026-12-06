@@ -15,6 +15,11 @@ struct FuelFill: Codable, Identifiable, Equatable {
     var full = true
     var fuel: String
     var station = ""
+    /// The pump's brand, picked or read off the station name. Older fills have none.
+    var brand: FuelBrand?
+
+    /// The brand picked, else the one in the station name.
+    var shownBrand: FuelBrand? { brand ?? FuelBrand.detect(station) }
 
     var pricePerLiter: Double { liters > 0 ? total / liters : 0 }
 
@@ -30,6 +35,9 @@ struct FuelStats: Equatable {
         let id: UUID
         let date: Date
         let kmPerLiter: Double
+        /// Kilometres and litres of this tank.
+        let distance: Double
+        let liters: Double
         /// Distance from recorded trips rather than the odometer.
         let fromTrips: Bool
     }
@@ -62,7 +70,8 @@ struct FuelStats: Equatable {
             }
             if let distance, liters > 0 {
                 kmPerLiter[fill.id] = distance / liters
-                series.append(Point(id: fill.id, date: fill.date, kmPerLiter: distance / liters, fromTrips: fromTrips))
+                series.append(Point(id: fill.id, date: fill.date, kmPerLiter: distance / liters,
+                                    distance: distance, liters: liters, fromTrips: fromTrips))
                 totalDistance += distance
                 totalLiters += liters
                 totalBaht += baht

@@ -1,231 +1,414 @@
 import Charts
 import SwiftUI
+import UIKit
 
-/// The fuel log's summary: km per litre with a count-up, a few friendly numbers, km per litre per
-/// tank and spend per month as charts that grow in when the screen opens.
+/// The fuel log's summary, laid out like a trip computer: one large reading, a scale that puts
+/// the last tank between the best and the worst, the running costs, then km per litre per tank
+/// and spend per month. Tap a point or a bar to read it. The app's own black, surface and cyan;
+/// nothing else is coloured.
 struct FuelInsightsView: View {
     let stats: FuelStats
     let months: [FuelMonth]
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var progress: Double = 0
+    @State private var reveal: Double = 0
+    @State private var range: TankRange = .twelve
+    @State private var selectedTank: UUID?
+    @State private var selectedMonth: Date?
 
     var body: some View {
-        VStack(spacing: 14) {
-            hero
-            chips
-            if stats.series.count >= 2 { efficiencyChart }
-            if months.contains(where: { $0.baht > 0 }) { spendChart }
+        VStack(alignment: .leading, spacing: 12) {
+            summary
+            if stats.series.count >= 2 { efficiency }
+            if months.contains(where: { $0.baht > 0 }) { spending }
         }
+        .padding(.vertical, 4)
         .onAppear {
-            guard progress == 0 else { return }
-            if reduceMotion { progress = 1 } else {
-                withAnimation(.spring(response: 1.1, dampingFraction: 0.82).delay(0.1)) { progress = 1 }
+            guard reveal == 0 else { return }
+            if reduceMotion { reveal = 1 } else {
+                withAnimation(.easeOut(duration: 0.7).delay(0.05)) { reveal = 1 }
             }
         }
     }
 
-    // MARK: Hero
+    // MARK: Summary
 
-    private var hero: some View {
-        HStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(FuelPalette.warm)
-                    .frame(width: 64, height: 64)
-                    .shadow(color: FuelPalette.amber.opacity(0.35), radius: 12, y: 4)
-                Image(systemName: "drop.fill")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .scaleEffect(0.7 + 0.3 * progress)
-                    .rotationEffect(.degrees(-12 * (1 - progress)))
+    private var summary: some View {
+        AppPanel {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Eyebrow("ความประหยัดเฉลี่ย")
+                        Spacer()
+                        if !stats.series.isEmpty {
+                            Text("\(stats.series.count) ถัง")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(stats.overallKmPerLiter.map { FuelText.one($0) } ?? "–")
+                            .font(.system(size: 52, weight: .semibold).monospacedDigit())
+                            .minimumScaleFactor(0.6)
+                            .lineLimit(1)
+                        Text("กม./ลิตร")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    lastTankLine
+                }
+
+                if stats.series.count >= 2, let overall = stats.overallKmPerLiter {
+                    EfficiencyScale(values: stats.series.map(\.kmPerLiter), average: overall,
+                                    latest: stats.series.last?.kmPerLiter ?? overall)
+                        .opacity(reveal)
+                }
+
+                Divider().overlay(Color.white.opacity(0.06))
+
+                HStack(spacing: 0) {
+                    Figure(label: "ต่อกิโลเมตร", value: stats.bahtPerKm.map { String(format: "฿%.2f", $0) } ?? "–")
+                    FigureRule()
+                    Figure(label: "เดือนนี้", value: months.last.map { FuelText.baht($0.baht) } ?? "–")
+                    FigureRule()
+                    Figure(label: "ลิตรเดือนนี้", value: months.last.map { FuelText.one($0.liters) } ?? "–")
+                }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("ความประหยัดเฉลี่ย")
-                    .font(.caption.weight(.semibold))
+        }
+    }
+
+    @ViewBuilder
+    private var lastTankLine: some View {
+        if let last = stats.series.last, let overall = stats.overallKmPerLiter, stats.series.count >= 2 {
+            let difference = last.kmPerLiter - overall
+            HStack(spacing: 6) {
+                Text("ถังล่าสุด \(FuelText.one(last.kmPerLiter))")
                     .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let overall = stats.overallKmPerLiter {
-                        CountingNumber(value: overall * progress, format: "%.1f")
-                            .font(.system(size: 40, weight: .bold, design: .rounded))
-                    } else {
-                        Text("–").font(.system(size: 40, weight: .bold, design: .rounded))
-                    }
-                    Text("กม./ลิตร")
-                        .font(.subheadline.weight(.medium))
+                if abs(difference) >= 0.1 {
+                    Label(FuelText.one(abs(difference)), systemImage: difference > 0 ? "arrow.up.right" : "arrow.down.right")
+                        .labelStyle(TightLabel())
+                        .foregroundStyle(difference > 0 ? AppTheme.accent : Color.secondary)
+                    Text(difference > 0 ? "ประหยัดกว่าเฉลี่ย" : "กินกว่าเฉลี่ย")
                         .foregroundStyle(.secondary)
-                }
-                if let insight {
-                    Text(insight.text)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(insight.good ? FuelPalette.mint : FuelPalette.amber)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background((insight.good ? FuelPalette.mint : FuelPalette.amber).opacity(0.14), in: Capsule())
-                        .opacity(progress)
+                } else {
+                    Text("· เท่าค่าเฉลี่ย").foregroundStyle(.secondary)
                 }
             }
-            Spacer(minLength: 0)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FuelCard())
-    }
-
-    /// The latest tank against the average, in a friendly line.
-    private var insight: (text: String, good: Bool)? {
-        guard let last = stats.series.last, let overall = stats.overallKmPerLiter, stats.series.count >= 2 else {
-            return stats.series.isEmpty ? ("เติมเต็มถังอีกครั้งเพื่อเริ่มคำนวณ", true) : nil
-        }
-        let difference = last.kmPerLiter - overall
-        if abs(difference) < 0.3 { return ("ถังล่าสุดใกล้เคียงค่าเฉลี่ย ขี่สม่ำเสมอดีมาก", true) }
-        if difference > 0 { return (String(format: "ถังล่าสุดประหยัดกว่าเฉลี่ย %.1f กม./ลิตร 🌿", difference), true) }
-        return (String(format: "ถังล่าสุดกินน้ำมันกว่าเฉลี่ย %.1f กม./ลิตร", -difference), false)
-    }
-
-    // MARK: Chips
-
-    private var chips: some View {
-        let thisMonth = months.last
-        return HStack(spacing: 10) {
-            FuelChip(symbol: "bahtsign.circle.fill", tint: FuelPalette.amber,
-                     value: stats.bahtPerKm.map { String(format: "%.2f", $0 * progress) } ?? "–", label: "บาท/กม.")
-            FuelChip(symbol: "calendar", tint: FuelPalette.coral,
-                     value: thisMonth.map { String(format: "%.0f", $0.baht * progress) } ?? "–", label: "บาทเดือนนี้")
-            FuelChip(symbol: "drop.halffull", tint: FuelPalette.mint,
-                     value: thisMonth.map { String(format: "%.1f", $0.liters * progress) } ?? "–", label: "ลิตรเดือนนี้")
+            .font(.footnote.monospacedDigit())
+        } else {
+            Text("เติมเต็มถังพร้อมจดเลขไมล์อีกครั้ง แอปจะเริ่มคำนวณให้")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
-    // MARK: Charts
+    // MARK: Km per litre per tank
 
-    private var efficiencyChart: some View {
-        let points = Array(stats.series.suffix(12))
+    private var tanks: [FuelStats.Point] {
+        switch range {
+        case .six: return Array(stats.series.suffix(6))
+        case .twelve: return Array(stats.series.suffix(12))
+        case .all: return stats.series
+        }
+    }
+
+    private var efficiency: some View {
+        let points = tanks
         let values = points.map(\.kmPerLiter)
-        let low = max(0, (values.min() ?? 0) - 3)
-        let high = (values.max() ?? 1) + 3
-        return VStack(alignment: .leading, spacing: 10) {
-            AppSectionTitle(title: "กม./ลิตร แต่ละถัง", detail: points.contains(where: \.fromTrips) ? "บางถังคิดจากระยะทริป" : nil)
-            Chart {
-                ForEach(points) { point in
-                    let shown = low + (point.kmPerLiter - low) * progress
-                    AreaMark(x: .value("วันที่", point.date), yStart: .value("ฐาน", low), yEnd: .value("กม./ลิตร", shown))
-                        .interpolationMethod(.catmullRom)
-                        .foregroundStyle(LinearGradient(colors: [FuelPalette.mint.opacity(0.35), FuelPalette.mint.opacity(0.02)],
-                                                        startPoint: .top, endPoint: .bottom))
-                    LineMark(x: .value("วันที่", point.date), y: .value("กม./ลิตร", shown))
-                        .interpolationMethod(.catmullRom)
-                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .foregroundStyle(FuelPalette.mint)
-                    PointMark(x: .value("วันที่", point.date), y: .value("กม./ลิตร", shown))
-                        .symbolSize(point.id == points.last?.id ? 90 : 36)
-                        .foregroundStyle(point.fromTrips ? FuelPalette.amber : .white)
-                }
-                if let overall = stats.overallKmPerLiter {
-                    RuleMark(y: .value("เฉลี่ย", overall))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                        .foregroundStyle(.white.opacity(0.35 * progress))
-                        .annotation(position: .top, alignment: .leading) {
-                            Text(String(format: "เฉลี่ย %.1f", overall))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .opacity(progress)
-                        }
-                }
-            }
-            .chartYScale(domain: low ... high)
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated))
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { _ in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(.white.opacity(0.08))
-                    AxisValueLabel()
-                }
-            }
-            .frame(height: 180)
-        }
-        .padding(16)
-        .background(FuelCard())
-    }
+        let span = max((values.max() ?? 1) - (values.min() ?? 0), 2)
+        let low = max(0, (values.min() ?? 0) - span * 0.35)
+        let high = (values.max() ?? 1) + span * 0.35
+        let selected = points.first { $0.id == selectedTank }
+        let shown = selected ?? points.last
 
-    private var spendChart: some View {
-        let peak = max(months.map(\.baht).max() ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 10) {
-            AppSectionTitle(title: "ค่าน้ำมันรายเดือน", detail: "6 เดือนล่าสุด")
-            Chart(months) { month in
-                BarMark(x: .value("เดือน", month.month, unit: .month), y: .value("บาท", month.baht * progress), width: .ratio(0.55))
-                    .cornerRadius(8)
-                    .foregroundStyle(month.id == months.last?.id ? AnyShapeStyle(FuelPalette.warm)
-                                                                 : AnyShapeStyle(FuelPalette.amber.opacity(0.35)))
-                    .annotation(position: .top) {
-                        if month.baht > 0 {
-                            Text(String(format: "%.0f", month.baht))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .opacity(progress)
+        return AppPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Eyebrow("กม./ลิตร แต่ละถัง")
+                    Spacer()
+                    Picker("ช่วง", selection: $range) {
+                        ForEach(TankRange.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 170)
+                }
+
+                if let shown {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(FuelText.one(shown.kmPerLiter))
+                            .font(.title2.weight(.semibold).monospacedDigit())
+                            .numericTransition()
+                        Text("กม./ลิตร").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(FuelText.date(shown.date)) · \(Int(shown.distance.rounded())) กม. · \(FuelText.one(shown.liters)) ลิตร")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .animation(.easeOut(duration: 0.2), value: shown.id)
+                }
+
+                Chart {
+                    ForEach(points) { point in
+                        LineMark(x: .value("วันที่", point.date), y: .value("กม./ลิตร", point.kmPerLiter))
+                            .interpolationMethod(.monotone)
+                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                            .foregroundStyle(AppTheme.accent)
+                        PointMark(x: .value("วันที่", point.date), y: .value("กม./ลิตร", point.kmPerLiter))
+                            .symbol {
+                                TankDot(fromTrips: point.fromTrips, emphasised: point.id == shown?.id)
+                            }
+                    }
+                    if let overall = stats.overallKmPerLiter {
+                        RuleMark(y: .value("เฉลี่ย", overall))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .foregroundStyle(Color.white.opacity(0.28))
+                            .annotation(position: .top, alignment: .leading, spacing: 2) {
+                                Text("เฉลี่ย \(FuelText.one(overall))")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                    }
+                    if let selected {
+                        RuleMark(x: .value("วันที่", selected.date))
+                            .lineStyle(StrokeStyle(lineWidth: 1))
+                            .foregroundStyle(Color.white.opacity(0.2))
+                    }
+                }
+                .chartYScale(domain: low ... high)
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                        AxisValueLabel {
+                            if let date = value.as(Date.self) { Text(FuelText.date(date)) }
                         }
                     }
-            }
-            .chartYScale(domain: 0 ... peak * 1.25)
-            .chartYAxis(.hidden)
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .month)) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true)
+                }
+                .chartYAxis {
+                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { _ in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Color.white.opacity(0.07))
+                        AxisValueLabel()
+                    }
+                }
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .gesture(SpatialTapGesture().onEnded { tap in
+                                let origin = geometry[proxy.plotAreaFrame].origin
+                                guard let date: Date = proxy.value(atX: tap.location.x - origin.x) else { return }
+                                let nearest = points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+                                select(tank: nearest?.id == selectedTank ? nil : nearest?.id)
+                            })
+                    }
+                }
+                .frame(height: 190)
+                .mask(alignment: .leading) {
+                    GeometryReader { geometry in
+                        Rectangle().frame(width: geometry.size.width * reveal)
+                    }
+                }
+
+                if points.contains(where: \.fromTrips) {
+                    HStack(spacing: 6) {
+                        TankDot(fromTrips: true, emphasised: false)
+                        Text("ระยะจากทริปที่บันทึก เพราะไม่ได้จดเลขไมล์")
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
             }
-            .frame(height: 160)
         }
-        .padding(16)
-        .background(FuelCard())
+        .onChange(of: range) { _ in selectedTank = nil }
+    }
+
+    // MARK: Spend per month
+
+    private var spending: some View {
+        let peak = max(months.map(\.baht).max() ?? 1, 1)
+        let total = months.reduce(0) { $0 + $1.baht }
+        let active = months.filter { $0.baht > 0 }.count
+        let selected = months.first { $0.month == selectedMonth }
+        let highlighted = selected?.month ?? months.last?.month
+
+        return AppPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                Eyebrow("ค่าน้ำมันรายเดือน")
+
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let selected {
+                        Text(FuelText.baht(selected.baht))
+                            .font(.title2.weight(.semibold).monospacedDigit())
+                            .numericTransition()
+                        Spacer()
+                        Text("\(FuelText.month(selected.month)) · \(FuelText.one(selected.liters)) ลิตร")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(FuelText.baht(total))
+                            .font(.title2.weight(.semibold).monospacedDigit())
+                            .numericTransition()
+                        Text("6 เดือน").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("เฉลี่ย \(FuelText.baht(total / Double(max(active, 1))))/เดือน")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .animation(.easeOut(duration: 0.2), value: selectedMonth)
+
+                Chart(months) { month in
+                    BarMark(x: .value("เดือน", month.month, unit: .month),
+                            y: .value("บาท", month.baht * reveal),
+                            width: .ratio(0.5))
+                        .cornerRadius(3)
+                        .foregroundStyle(month.month == highlighted ? AppTheme.accent : Color.white.opacity(0.16))
+                }
+                .chartYScale(domain: 0 ... peak * 1.1)
+                .chartYAxis(.hidden)
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .month)) { value in
+                        AxisValueLabel(centered: true) {
+                            if let date = value.as(Date.self) { Text(FuelText.shortMonth(date)) }
+                        }
+                    }
+                }
+                .chartOverlay { proxy in
+                    GeometryReader { geometry in
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .gesture(SpatialTapGesture().onEnded { tap in
+                                let origin = geometry[proxy.plotAreaFrame].origin
+                                guard let date: Date = proxy.value(atX: tap.location.x - origin.x) else { return }
+                                let calendar = Calendar.current
+                                let month = months.first { calendar.isDate($0.month, equalTo: date, toGranularity: .month) }
+                                select(month: month?.month == selectedMonth ? nil : month?.month)
+                            })
+                    }
+                }
+                .frame(height: 140)
+            }
+        }
+    }
+
+    // MARK: Selection
+
+    private func select(tank: UUID?) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        selectedTank = tank
+    }
+
+    private func select(month: Date?) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        selectedMonth = month
     }
 }
 
-private enum FuelPalette {
-    static let mint = Color(red: 0.42, green: 0.86, blue: 0.74)
-    static let amber = Color(red: 1.0, green: 0.74, blue: 0.38)
-    static let coral = Color(red: 1.0, green: 0.52, blue: 0.47)
-    static let warm = LinearGradient(colors: [amber, coral], startPoint: .topLeading, endPoint: .bottomTrailing)
+private enum TankRange: String, CaseIterable, Identifiable {
+    case six, twelve, all
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .six: return "6 ถัง"
+        case .twelve: return "12 ถัง"
+        case .all: return "ทั้งหมด"
+        }
+    }
 }
 
-/// A soft dark card with a faint warm glow in the corner.
-private struct FuelCard: View {
+// MARK: - Parts
+
+/// Best and worst tank as the ends of a ruler, the average as a tick, the last tank as a marker.
+private struct EfficiencyScale: View {
+    let values: [Double]
+    let average: Double
+    let latest: Double
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
-            .fill(LinearGradient(colors: [Color(white: 0.12), Color(white: 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay(alignment: .topTrailing) {
-                Circle()
-                    .fill(FuelPalette.amber.opacity(0.10))
-                    .frame(width: 160, height: 160)
-                    .blur(radius: 40)
-                    .offset(x: 40, y: -50)
-                    .allowsHitTesting(false)
+        let low = values.min() ?? 0
+        let high = max(values.max() ?? 1, low + 0.1)
+        VStack(spacing: 6) {
+            GeometryReader { geometry in
+                let width = geometry.size.width
+                let x = { (value: Double) in CGFloat((value - low) / (high - low)) * width }
+                ZStack(alignment: .leading) {
+                    // Minor ticks, like a gauge face.
+                    ForEach(0..<21) { index in
+                        Rectangle()
+                            .fill(Color.white.opacity(index % 5 == 0 ? 0.3 : 0.12))
+                            .frame(width: 1, height: index % 5 == 0 ? 8 : 5)
+                            .offset(x: width * CGFloat(index) / 20 - 0.5, y: index % 5 == 0 ? 0 : 1.5)
+                    }
+                    Rectangle()
+                        .fill(Color.white.opacity(0.75))
+                        .frame(width: 1.5, height: 14)
+                        .offset(x: x(average) - 0.75, y: -3)
+                    Circle()
+                        .fill(AppTheme.accent)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(AppTheme.surface, lineWidth: 2))
+                        .offset(x: x(latest) - 4.5, y: -0.5)
+                }
+                .frame(height: 8, alignment: .leading)
+                .frame(maxHeight: .infinity)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(.white.opacity(0.06), lineWidth: 0.5)
+            .frame(height: 16)
+            HStack {
+                Text("ต่ำสุด \(FuelText.one(low))")
+                Spacer()
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        Rectangle().fill(Color.white.opacity(0.75)).frame(width: 1.5, height: 9)
+                        Text("เฉลี่ย")
+                    }
+                    HStack(spacing: 4) {
+                        Circle().fill(AppTheme.accent).frame(width: 6, height: 6)
+                        Text("ล่าสุด")
+                    }
+                }
+                Spacer()
+                Text("สูงสุด \(FuelText.one(high))")
             }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("ต่ำสุด \(FuelText.one(low)) สูงสุด \(FuelText.one(high)) เฉลี่ย \(FuelText.one(average)) ถังล่าสุด \(FuelText.one(latest)) กิโลเมตรต่อลิตร")
     }
 }
 
-private struct FuelChip: View {
-    let symbol: String
-    let tint: Color
-    let value: String
+private struct TankDot: View {
+    let fromTrips: Bool
+    let emphasised: Bool
+
+    var body: some View {
+        let size: CGFloat = emphasised ? 10 : 7
+        Circle()
+            .fill(fromTrips ? AppTheme.surface : AppTheme.accent)
+            .overlay(Circle().stroke(AppTheme.accent, lineWidth: fromTrips ? 1.5 : 0))
+            .overlay(Circle().stroke(AppTheme.surface, lineWidth: emphasised && !fromTrips ? 2 : 0))
+            .frame(width: size, height: size)
+    }
+}
+
+private struct Eyebrow: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct Figure: View {
     let label: String
+    let value: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        VStack(alignment: .leading, spacing: 3) {
             Text(value)
-                .font(.system(.title3, design: .rounded).weight(.bold).monospacedDigit())
+                .font(.headline.monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(label)
@@ -233,23 +416,58 @@ private struct FuelChip: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FuelCard())
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// A number that counts up as `value` animates.
-private struct CountingNumber: View, Animatable {
-    var value: Double
-    let format: String
+private struct FigureRule: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.08))
+            .frame(width: 0.5, height: 30)
+            .padding(.horizontal, 12)
+    }
+}
 
-    var animatableData: Double {
-        get { value }
-        set { value = newValue }
+private struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func numericTransition() -> some View {
+        if #available(iOS 17.0, *) {
+            contentTransition(.numericText())
+        } else {
+            self
+        }
+    }
+}
+
+private enum FuelText {
+    static func one(_ value: Double) -> String { String(format: "%.1f", value) }
+
+    static func baht(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.maximumFractionDigits = 0
+        return "฿" + (formatter.string(from: NSNumber(value: value.rounded())) ?? "\(Int(value.rounded()))")
     }
 
-    var body: some View {
-        Text(String(format: format, value)).monospacedDigit()
+    static func date(_ date: Date) -> String { format(date, "dMMM") }
+    static func shortMonth(_ date: Date) -> String { format(date, "MMM") }
+    static func month(_ date: Date) -> String { format(date, "MMMMy") }
+
+    private static func format(_ date: Date, _ template: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "th_TH")
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return formatter.string(from: date)
     }
 }

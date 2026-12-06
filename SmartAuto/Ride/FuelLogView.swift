@@ -51,8 +51,9 @@ private struct FuelRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            FuelBrandBadge(brand: fill.shownBrand)
             VStack(alignment: .leading, spacing: 3) {
-                Text(fill.station.isEmpty ? "แก๊สโซฮอล์ \(fill.fuel)" : fill.station)
+                Text(fill.station.isEmpty ? (fill.shownBrand.map { "\($0.name) · \(fill.fuel)" } ?? "แก๊สโซฮอล์ \(fill.fuel)") : fill.station)
                     .lineLimit(1)
                 Text(RideFormat.day(fill.date) + (fill.full ? "" : " · ไม่เต็มถัง"))
                     .font(.footnote)
@@ -84,6 +85,7 @@ struct FuelEntryView: View {
     @State private var full = true
     @State private var fuel = FuelFill.fuels[0]
     @State private var station = ""
+    @State private var brand: FuelBrand?
     @State private var date = Date()
     @FocusState private var focused: Field?
 
@@ -124,9 +126,16 @@ struct FuelEntryView: View {
                     }
                 }
                 Section {
-                    TextField("ปั๊ม", text: $station)
+                    FuelBrandPicker(selection: $brand)
+                        .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                    TextField("ชื่อปั๊ม (ไม่บังคับ)", text: $station)
                         .focused($focused, equals: .station)
+                        .onChange(of: station) { name in
+                            if brand == nil, let found = FuelBrand.detect(name) { brand = found }
+                        }
                     DatePicker("วันที่", selection: $date)
+                } header: {
+                    Text("ปั๊ม")
                 }
             }
             .appListStyle()
@@ -167,6 +176,7 @@ struct FuelEntryView: View {
             full = fill.full
             fuel = fill.fuel
             station = fill.station
+            brand = fill.shownBrand
             date = fill.date
             return
         }
@@ -189,6 +199,7 @@ struct FuelEntryView: View {
         saved.full = full
         saved.fuel = fuel
         saved.station = station.trimmingCharacters(in: .whitespaces)
+        saved.brand = brand
         saved.date = date
         log.save(saved)
         dismiss()
