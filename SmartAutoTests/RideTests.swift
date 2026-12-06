@@ -1,4 +1,5 @@
 import CoreLocation
+import UIKit
 import XCTest
 @testable import SmartAuto
 
@@ -142,6 +143,14 @@ final class RideTests: XCTestCase {
         XCTAssertEqual(FuelBrand.detect("Esso Rama 9"), .esso)
         XCTAssertNil(FuelBrand.detect("Optima Garage"))
         XCTAssertNil(FuelBrand.detect(""))
+    }
+
+    func testPumpBrandLogosAreBundled() throws {
+        XCTAssertNil(FuelBrand.other.logoAssetName)
+        for brand in FuelBrand.allCases where brand != .other {
+            let name = try XCTUnwrap(brand.logoAssetName, brand.name)
+            XCTAssertNotNil(UIImage(named: name, in: .main, compatibleWith: nil), name)
+        }
     }
 
     func testFillsSavedBeforeBrandsStillLoad() throws {

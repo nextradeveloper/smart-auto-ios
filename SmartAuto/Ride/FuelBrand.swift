@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The pump brands Thai riders fill at. Shown as a badge in the brand's colours with its name,
-/// not the brand's logo artwork: the logos are other companies' trademarks (App Store 5.2.1).
+/// The pump brands Thai riders fill at.
 enum FuelBrand: String, CaseIterable, Identifiable, Codable {
     case ptt, bangchak, shell, caltex, pt, esso, susco, pure, other
 
@@ -22,27 +21,7 @@ enum FuelBrand: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    var background: Color {
-        switch self {
-        case .ptt: return Color(red: 0.11, green: 0.30, blue: 0.62)
-        case .bangchak: return Color(red: 0.0, green: 0.58, blue: 0.30)
-        case .shell: return Color(red: 1.0, green: 0.82, blue: 0.0)
-        case .caltex: return Color(red: 0.86, green: 0.10, blue: 0.16)
-        case .pt: return Color(red: 0.0, green: 0.42, blue: 0.25)
-        case .esso: return Color.white
-        case .susco: return Color(red: 0.0, green: 0.25, blue: 0.55)
-        case .pure: return Color(red: 0.96, green: 0.55, blue: 0.10)
-        case .other: return Color(white: 0.16)
-        }
-    }
-
-    var foreground: Color {
-        switch self {
-        case .shell: return Color(red: 0.85, green: 0.11, blue: 0.13)
-        case .esso: return Color(red: 0.86, green: 0.0, blue: 0.14)
-        default: return .white
-        }
-    }
+    var logoAssetName: String? { self == .other ? nil : "fuel-brand-\(rawValue)" }
 
     /// The brand in a station name from Maps or typed by the rider, if there is one.
     static func detect(_ station: String) -> FuelBrand? {
@@ -61,33 +40,31 @@ enum FuelBrand: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-/// A brand's badge: its colours and name in a rounded square, the size of a list icon.
+/// Station logo shared by the picker and the fill-up history.
 struct FuelBrandBadge: View {
     let brand: FuelBrand?
     var size: CGFloat = 36
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-            .fill((brand ?? .other).background)
+        let logo = brand?.logoAssetName
+        let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+
+        shape.fill(logo == nil ? Color(white: 0.16) : .white)
+            .frame(width: size, height: size)
             .overlay {
-                if let brand, brand != .other {
-                    Text(brand.name)
-                        .font(.system(size: size * 0.32, weight: .heavy))
-                        .foregroundStyle(brand.foreground)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .padding(.horizontal, size * 0.1)
+                if let logo {
+                    Image(logo)
+                        .renderingMode(.original)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(size * 0.12)
                 } else {
                     Image(systemName: "fuelpump.fill")
                         .font(.system(size: size * 0.4, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                    .stroke(Color.white.opacity(brand == .esso ? 0 : 0.08), lineWidth: 0.5)
-            }
-            .frame(width: size, height: size)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(brand?.name ?? "ปั๊มน้ำมัน")
     }
 }
@@ -106,6 +83,7 @@ struct FuelBrandPicker: View {
                     } label: {
                         VStack(spacing: 6) {
                             FuelBrandBadge(brand: brand, size: 46)
+                                .accessibilityHidden(true)
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 46 * 0.26 + 3, style: .continuous)
                                         .stroke(AppTheme.accent, lineWidth: selection == brand ? 2 : 0)
