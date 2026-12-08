@@ -1,4 +1,4 @@
-﻿name: Expire TestFlight build 1.0.0 (93)
+name: Verify TestFlight build 0.1.0 (94)
 on:
   push:
     branches: [ops/expire-testflight-1-0-0-93]
@@ -6,13 +6,13 @@ permissions: {}
 jobs:
   expire:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
-      - name: Expire Smart Auto iOS 1.0.0 (93)
+      - name: Verify Smart Auto TestFlight status
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asc"
@@ -30,13 +30,12 @@ jobs:
               {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now+600, "aud": "appstoreconnect-v1"},
               os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]},
           )
-          def api(path, *, filters=None, payload=None):
+          def api(path, *, filters=None):
               if filters:
                   path += "?" + urlencode(filters)
               request = Request(
                   "https://api.appstoreconnect.apple.com/v1/" + path,
-                  method="PATCH" if payload is not None else "GET",
-                  data=json.dumps(payload).encode() if payload is not None else None,
+                  method="GET",
                   headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
               )
               try:
@@ -48,14 +47,32 @@ jobs:
                   raise
 
           app, = api("apps", filters={"filter[bundleId]":"com.nextradeveloper.smartauto"})
-          train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"1.0.0"})
-          build, = api("builds", filters={"filter[preReleaseVersion]":train["id"], "filter[version]":"93"})
-          build_path = "builds/" + build["id"]
-          if not build["attributes"]["expired"]:
-              payload = {"data":{"type":"builds", "id":build["id"], "attributes":{"expired":True}}}
-              api(build_path, payload=payload)
-          if not api(build_path)["attributes"]["expired"]:
-              raise SystemExit("App Store Connect did not report the build as expired.")
-          print("Verified expired: com.nextradeveloper.smartauto iOS 1.0.0 (93)")
-          PY
 
+          old_train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"1.0.0"})
+          old, = api("builds", filters={"filter[preReleaseVersion]":old_train["id"], "filter[version]":"93"})
+          print("1.0.0 (93) expired:", old["attributes"]["expired"], flush=True)
+          if not old["attributes"]["expired"]:
+              raise SystemExit("The previous build should be expired.")
+          train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"0.1.0"})
+          for attempt in range(23):
+              matches = api("builds", filters={"filter[preReleaseVersion]":train["id"], "filter[version]":"94"})
+              if matches:
+                  build, = matches
+                  state = build["attributes"]["processingState"]
+                  print(f"0.1.0 (94) processing state: {state}", flush=True)
+                  if state == "VALID":
+                      build_path = "builds/" + build["id"]
+                      detail = api(build_path + "/buildBetaDetail")["attributes"]
+                      groups = api(build_path + "/betaGroups")
+                      print("94 internal state:", detail["internalBuildState"], flush=True)
+                      print("94 external state:", detail["externalBuildState"], flush=True)
+                      print("94 assigned groups:", len(groups), flush=True)
+                      break
+                  if state in {"FAILED", "INVALID"}:
+                      raise SystemExit(f"Apple reports build processing {state}.")
+              else:
+                  print("0.1.0 (94) is not listed yet.", flush=True)
+              time.sleep(15)
+          else:
+              raise SystemExit("Timed out waiting for a valid build 94.")
+          PY
