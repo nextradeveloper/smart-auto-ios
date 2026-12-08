@@ -3,6 +3,11 @@ name: iOS build
 on:
   push:
   workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Override the iOS build number (defaults to the workflow run number)"
+        type: string
+        required: false
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -13,6 +18,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     env:
+      IOS_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
       # TestFlight upload runs only once these repository secrets exist.
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -20,6 +26,13 @@ jobs:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Validate iOS build number
+        run: |
+          if [[ ! "$IOS_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::The iOS build number must be a positive integer."
+            exit 1
+          fi
 
       - name: Show toolchain
         run: |
@@ -68,7 +81,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
             TELEMETRYDECK_APP_ID="${{ vars.TELEMETRYDECK_APP_ID }}" \
             build 2>&1 | tee build/xcodebuild.log | grep -E 'error:|warning: .*(SmartAuto|Shared)|BUILD (SUCCEEDED|FAILED)' || true
           grep -q 'BUILD SUCCEEDED' build/xcodebuild.log
@@ -171,7 +184,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/SmartAuto.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
             TELEMETRYDECK_APP_ID="${{ vars.TELEMETRYDECK_APP_ID }}" \
             "${AUTH[@]}" \
             archive 2>&1 | tee build/archive.log | grep -E 'error:|ARCHIVE (SUCCEEDED|FAILED)' || true
