@@ -188,6 +188,33 @@ type idleFrameSource struct{}
 
 func (idleFrameSource) NextFrame(time.Time) ([]byte, error) { return nil, nil }
 
+type fixedVideoFrameSource struct{}
+
+func (fixedVideoFrameSource) NextFrame(time.Time) ([]byte, error) { return testAccessUnit, nil }
+
+func TestVideoWriteTimesOutWhenDashStopsReading(t *testing.T) {
+	stream := NewMediaStream(":0", fixedVideoFrameSource{}, 0x1000, time.Millisecond)
+	stream.writeTimeout = 25 * time.Millisecond
+	conn, dash := net.Pipe()
+	defer conn.Close()
+	defer dash.Close()
+	serveVideoConn(t, stream, conn)
+
+	poll := make([]byte, mediaStepFrameSize)
+	binary.LittleEndian.PutUint16(poll, 0x0072)
+	if err := dash.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dash.Write(poll); err != nil {
+		t.Fatal(err)
+	}
+
+	failure := readVideoError(t, stream)
+	if !failure.IsFatal() || !strings.Contains(failure.Error(), "timeout") {
+		t.Fatalf("stalled video write should end the sole connection: %v", failure)
+	}
+}
+
 type pullReport struct {
 	phase VideoPullPhase
 	pulls uint64

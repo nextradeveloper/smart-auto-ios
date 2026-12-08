@@ -200,7 +200,7 @@ type MobileConfig struct {
 	CaptureHeight int
 }
 
-// EventNeedIDR is the transport event (source 4) a passthrough session raises when the host
+// EventNeedIDR is the transport event (source 4) a video session raises when the host
 // must make its stream send an IDR: at the start, after the dash restarts the stream, and
 // after a queue overflow.
 const EventNeedIDR = 4
@@ -264,20 +264,22 @@ func NewMobileSession(cfg *MobileConfig, cb MobileCallback) (*MobileSession, err
 		}
 	}
 	// 6 queued AUs ≈ 200ms at 30fps: absorbs producer/poll clock jitter without
-	// dropping frames of a predictive (GOP/intra-refresh) stream, while keeping
-	// worst-case buffered latency low. Overflow still drops the oldest AU.
+	// breaking the prediction chain, while keeping buffered latency low.
 	queue := 6
 	if cfg.PassthroughMode {
 		// About 1.5 s at CarPlay's 60 fps: a dash that stalls longer than that gets a fresh IDR.
 		queue = 90
 	}
 	live := stream.NewLiveStreamSource(cfg.TargetFPS, 3*time.Second, queue)
+	requestIDR := func() {
+		if ms.cb != nil {
+			ms.cb.OnEvent(time.Now().UnixMilli(), int(core.EventSourceTransport), EventNeedIDR, nil)
+		}
+	}
 	if cfg.PassthroughMode {
-		live.SetPassthrough(func() {
-			if ms.cb != nil {
-				ms.cb.OnEvent(time.Now().UnixMilli(), int(core.EventSourceTransport), EventNeedIDR, nil)
-			}
-		})
+		live.SetPassthrough(requestIDR)
+	} else if !cfg.JpegStillsEnabled {
+		live.SetIDRRequestHandler(requestIDR)
 	}
 	// Before anything is pushed: the constructor arms an IDR wait that no JPEG can ever
 	// satisfy, so leaving it armed would drop every still in silence.
