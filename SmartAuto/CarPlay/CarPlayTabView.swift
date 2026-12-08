@@ -22,6 +22,7 @@ struct CarPlayTabView: View {
                 VStack(spacing: 20) {
                     statusPanel
                     setupPanel
+                    AppSupportSection()
                     optionsPanel
                     displayPanel
                     toolsPanel

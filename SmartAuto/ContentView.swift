@@ -976,6 +976,21 @@ struct LegacyToolsView: View {
     }
 }
 
+struct AppSupportSection: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            AppSectionTitle(title: String(localized: "สนับสนุนแอป"))
+            AppPanel {
+                LabeledContent("ธนาคารไทยพาณิชย์ (SCB)") {
+                    Text("507-427320-3")
+                        .monospacedDigit()
+                        .textSelection(.enabled)
+                }
+            }
+        }
+    }
+}
+
 private struct AccountView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @ObservedObject var bluetooth: VehicleBluetoothMonitor
@@ -1078,14 +1093,7 @@ private struct AccountView: View {
                     }
                     }
 
-                    AppSectionTitle(title: String(localized: "สนับสนุนแอป"))
-                    AppPanel {
-                        LabeledContent("ธนาคารไทยพาณิชย์ (SCB)") {
-                            Text("507-427320-3")
-                                .monospacedDigit()
-                                .textSelection(.enabled)
-                        }
-                    }
+                    AppSupportSection()
 
                     Button(isBluetoothOnly ? String(localized: "เลิกเชื่อมรถคันนี้") : String(localized: "ออกจากระบบ"), role: .destructive) { model.logout() }
                         .frame(maxWidth: .infinity, minHeight: 44)
