@@ -1,4 +1,4 @@
-﻿name: Verify TestFlight build 0.1.0 (94)
+name: Distribute TestFlight build 0.1.0 (94)
 on:
   push:
     branches: [ops/expire-testflight-1-0-0-93]
@@ -12,7 +12,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
-      - name: Verify Smart Auto TestFlight status
+      - name: Assign build 94 to existing external groups and submit for review
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asc"
@@ -30,17 +30,18 @@ jobs:
               {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now+600, "aud": "appstoreconnect-v1"},
               os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]},
           )
-          def api(path, *, filters=None):
+          def api(path, *, filters=None, payload=None):
               if filters:
                   path += "?" + urlencode(filters)
               request = Request(
                   "https://api.appstoreconnect.apple.com/v1/" + path,
-                  method="GET",
+                  method="POST" if payload is not None else "GET",
+                  data=json.dumps(payload).encode() if payload is not None else None,
                   headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
               )
               try:
                   with urlopen(request, timeout=20) as response:
-                      return json.load(response)["data"]
+                      return json.load(response)["data"] if response.status != 204 else None
               except HTTPError as error:
                   for detail in json.load(error).get("errors", []):
                       print(error.code, detail.get("code"), detail.get("detail"), flush=True)
@@ -48,32 +49,40 @@ jobs:
 
           app, = api("apps", filters={"filter[bundleId]":"com.nextradeveloper.smartauto"})
 
-          old_train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"1.0.0"})
-          old, = api("builds", filters={"filter[preReleaseVersion]":old_train["id"], "filter[version]":"93"})
-          print("1.0.0 (93) expired:", old["attributes"]["expired"], flush=True)
-          if not old["attributes"]["expired"]:
-              raise SystemExit("The previous build should be expired.")
+
           train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"0.1.0"})
-          for attempt in range(23):
-              matches = api("builds", filters={"filter[preReleaseVersion]":train["id"], "filter[version]":"94"})
-              if matches:
-                  build, = matches
-                  state = build["attributes"]["processingState"]
-                  print(f"0.1.0 (94) processing state: {state}", flush=True)
-                  if state == "VALID":
-                      build_path = "builds/" + build["id"]
-                      detail = api(build_path + "/buildBetaDetail")["attributes"]
-                      groups = api("betaGroups", filters={"filter[app]":app["id"], "limit":"200"})
-                      print("94 internal state:", detail["internalBuildState"], flush=True)
-                      print("94 external state:", detail["externalBuildState"], flush=True)
-                      assigned = [group for group in groups if any(b["id"] == build["id"] for b in api("betaGroups/" + group["id"] + "/builds", filters={"limit":"200"}))]
-                      print("94 assigned groups:", len(assigned), flush=True)
-                      break
-                  if state in {"FAILED", "INVALID"}:
-                      raise SystemExit(f"Apple reports build processing {state}.")
-              else:
-                  print("0.1.0 (94) is not listed yet.", flush=True)
-              time.sleep(15)
-          else:
-              raise SystemExit("Timed out waiting for a valid build 94.")
+          prior, = api("builds", filters={"filter[preReleaseVersion]":train["id"], "filter[version]":"90"})
+          build, = api("builds", filters={"filter[preReleaseVersion]":train["id"], "filter[version]":"94"})
+          if build["attributes"]["processingState"] != "VALID" or build["attributes"]["expired"]:
+              raise SystemExit("Build 94 is not eligible for testing.")
+          def group_builds(group):
+              return api("betaGroups/" + group["id"] + "/builds", filters={"limit":"200"})
+
+          groups = api("betaGroups", filters={"filter[app]":app["id"], "limit":"200"})
+          matched = 0
+          for group in groups:
+              if group["attributes"]["isInternalGroup"]:
+                  continue
+              ids = {b["id"] for b in group_builds(group)}
+              if prior["id"] not in ids:
+                  continue
+              matched += 1
+              if build["id"] not in ids:
+                  api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
+              if not any(b["id"] == build["id"] for b in group_builds(group)):
+                  raise SystemExit("Could not verify group assignment.")
+          print("Verified existing external groups for build 94:", matched, flush=True)
+          if not matched:
+              raise SystemExit("Build 90 is not assigned to an external group.")
+          build_path = "builds/" + build["id"]
+          def external_state():
+              return api(build_path + "/buildBetaDetail")["attributes"]["externalBuildState"]
+          state = external_state()
+          print("94 external state before beta submission:", state, flush=True)
+          if state == "READY_FOR_BETA_SUBMISSION":
+              review = api("betaAppReviewSubmissions", payload={"data":{
+                  "type":"betaAppReviewSubmissions", "relationships":{"build":{"data":{"type":"builds","id":build["id"]}}}
+              }})
+              print("94 beta review status:", review["attributes"]["betaReviewState"], flush=True)
+          print("94 external state after beta submission:", external_state(), flush=True)
           PY
