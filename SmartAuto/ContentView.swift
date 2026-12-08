@@ -131,12 +131,10 @@ private struct VehicleDashboardView: View {
         ZStack {
             AppTheme.background.ignoresSafeArea()
 
-            if dynamicTypeSize.isAccessibilitySize {
-                ScrollView { dashboardContent(compact: false) }
-            } else {
-                GeometryReader { proxy in
-                    dashboardContent(compact: proxy.size.height < 700)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            GeometryReader { proxy in
+                ScrollView {
+                    dashboardContent(compact: !dynamicTypeSize.isAccessibilitySize && proxy.size.height < 700)
+                        .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -178,6 +176,7 @@ private struct VehicleDashboardView: View {
 
     @ViewBuilder
     private func dashboardContent(compact: Bool) -> some View {
+        let artworkHeight: CGFloat = compact ? 120 : 180
         VStack(spacing: compact ? 6 : 10) {
             header
             if bluetooth.requiresRelock {
@@ -196,7 +195,7 @@ private struct VehicleDashboardView: View {
                 .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius))
             }
             if model.vehicle == nil && model.isBusy {
-                dashboardSkeleton(compact: compact)
+                dashboardSkeleton(compact: compact, artworkHeight: artworkHeight)
             } else if model.hasNoVehicle {
                 VStack(spacing: 16) {
                     Image(systemName: "motorcycle").font(.largeTitle).foregroundStyle(.secondary)
@@ -210,7 +209,7 @@ private struct VehicleDashboardView: View {
                 .padding(.vertical, 32)
             } else {
                 connectionStrip
-                vehicleImage(height: compact ? 86 : 132)
+                vehicleImage(height: artworkHeight)
                 if dynamicTypeSize.isAccessibilitySize { accessibleStatus } else { statusBar(compact: compact) }
                 if dynamicTypeSize.isAccessibilitySize { controlGrid } else { controlWheel(diameter: compact ? 210 : 236) }
                 searchButton
@@ -227,13 +226,13 @@ private struct VehicleDashboardView: View {
         .padding(.bottom, compact ? 4 : 12)
     }
 
-    private func dashboardSkeleton(compact: Bool) -> some View {
+    private func dashboardSkeleton(compact: Bool, artworkHeight: CGFloat) -> some View {
         VStack(spacing: compact ? 6 : 10) {
             HStack(spacing: 8) {
                 SkeletonBlock().frame(height: 48)
                 SkeletonBlock().frame(height: 48)
             }
-            SkeletonBlock().frame(height: compact ? 86 : 132)
+            SkeletonBlock().frame(height: artworkHeight)
             SkeletonBlock().frame(height: compact ? 46 : 54)
             if dynamicTypeSize.isAccessibilitySize {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
@@ -1077,6 +1076,15 @@ private struct AccountView: View {
                                 }
                             }
                     }
+                    }
+
+                    AppSectionTitle(title: "สนับสนุนแอป")
+                    AppPanel {
+                        LabeledContent("ธนาคารไทยพาณิชย์ (SCB)") {
+                            Text("507-427320-3")
+                                .monospacedDigit()
+                                .textSelection(.enabled)
+                        }
                     }
 
                     Button(isBluetoothOnly ? "เลิกเชื่อมรถคันนี้" : "ออกจากระบบ", role: .destructive) { model.logout() }

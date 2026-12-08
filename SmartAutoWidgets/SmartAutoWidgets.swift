@@ -58,9 +58,14 @@ private enum WidgetPalette {
 
 struct VehicleWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
     let entry: VehicleEntry
 
     private var status: VehicleWidgetStatus? { entry.status }
+    private var homeForeground: Color {
+        showsBackground && renderingMode == .fullColor ? .white : .primary
+    }
 
     var body: some View {
         content
@@ -102,6 +107,7 @@ struct VehicleWidgetView: View {
                     }
                 }
             }
+            .foregroundStyle(homeForeground)
         default:
             VStack(alignment: .leading, spacing: 8) {
                 summary
@@ -114,6 +120,7 @@ struct VehicleWidgetView: View {
                     ActionButton(action: .seat, intent: OpenSeatIntent())
                 }
             }
+            .foregroundStyle(homeForeground)
         }
     }
 
