@@ -1,4 +1,4 @@
-name: Verify TestFlight build 0.1.0 (94)
+﻿name: Verify TestFlight build 0.1.0 (94)
 on:
   push:
     branches: [ops/expire-testflight-1-0-0-93]
@@ -63,10 +63,11 @@ jobs:
                   if state == "VALID":
                       build_path = "builds/" + build["id"]
                       detail = api(build_path + "/buildBetaDetail")["attributes"]
-                      groups = api(build_path + "/betaGroups")
+                      groups = api("betaGroups", filters={"filter[app]":app["id"], "limit":"200"})
                       print("94 internal state:", detail["internalBuildState"], flush=True)
                       print("94 external state:", detail["externalBuildState"], flush=True)
-                      print("94 assigned groups:", len(groups), flush=True)
+                      assigned = [group for group in groups if any(b["id"] == build["id"] for b in api("betaGroups/" + group["id"] + "/builds", filters={"limit":"200"}))]
+                      print("94 assigned groups:", len(assigned), flush=True)
                       break
                   if state in {"FAILED", "INVALID"}:
                       raise SystemExit(f"Apple reports build processing {state}.")
