@@ -8,6 +8,18 @@
             "state": "translated",
             "value": "Smart Auto ໃຊ້ Bluetooth ເພື່ອສັ່ງງານລົດ ZONTES ແລະຊ່ວຍຊອກຫາລົດເມື່ອຢູ່ໃກ້"
           }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan Bluetooth untuk mengawal motosikal ZONTES dan membantu mencarinya apabila ia berada berdekatan."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 使用蓝牙控制升仕车辆，并帮助查找附近的车辆。"
+          }
         }
       }
     },
@@ -17,6 +29,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Smart Auto ໃຊ້ກ້ອງເພື່ອສະແກນລະຫັດ QR ຂອງລົດ ແລະເຊື່ອມຕໍ່ລົດໂດຍບໍ່ຕ້ອງໃຊ້ບັນຊີ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan kamera untuk mengimbas kod QR motosikal dan menyambungkannya tanpa akaun."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 使用相机扫描车辆二维码，以便在无需账户的情况下连接车辆。"
           }
         }
       }
@@ -28,6 +52,18 @@
             "state": "translated",
             "value": "Smart Auto ໃຊ້ Wi-Fi ຂອງລົດເພື່ອເຊື່ອມຕໍ່ ແລະສົ່ງພາບຂຶ້ນໜ້າຈໍລົດ"
           }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan Wi-Fi motosikal untuk menyambung dan menghantar paparan ke skrin motosikal."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 通过车辆的 Wi-Fi 连接仪表屏并投送画面。"
+          }
         }
       }
     },
@@ -37,6 +73,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Smart Auto ໃຊ້ຕຳແໜ່ງເພື່ອບັນທຶກບ່ອນຈອດລົດເມື່ອທ່ານຍ່າງອອກຫ່າງຈາກລົດ ເຖິງແມ່ນບໍ່ໄດ້ເປີດແອັບ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan lokasi untuk menyimpan tempat letak motosikal apabila anda berjalan menjauh, walaupun aplikasi tidak dibuka."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 使用位置信息，在您走离车辆时记录停车位置，即使应用未打开也能记录。"
           }
         }
       }
@@ -48,6 +96,18 @@
             "state": "translated",
             "value": "Smart Auto ໃຊ້ຕຳແໜ່ງເພື່ອສະແດງແຜນທີ່ ແລະຄວາມໄວເທິງໜ້າຈໍລົດ, ບັນທຶກບ່ອນຈອດ ແລະນຳທາງກັບໄປຫາລົດ ຮວມທັງເຮັດວຽກຕໍ່ເມື່ອລັອກໂທລະສັບ"
           }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan lokasi untuk memaparkan peta dan kelajuan pada skrin motosikal, menyimpan tempat letak motosikal dan menunjukkan jalan kembali kepadanya. Fungsi ini boleh terus berjalan apabila telefon dikunci."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 使用位置信息在仪表屏上显示地图和速度、记录停车位置并导航返回车辆。手机锁屏时也可继续运行。"
+          }
         }
       }
     },
@@ -57,6 +117,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Smart Auto ໃຊ້ໄມໂຄຣໂຟນເພື່ອສົ່ງສຽງເວົ້າໄປຫາ Siri ແລະໃຊ້ໂທຜ່ານ CarPlay"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan mikrofon untuk menghantar suara kepada Siri dan membuat panggilan melalui CarPlay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 使用麦克风向 Siri 传送语音并通过 CarPlay 通话。"
           }
         }
       }
