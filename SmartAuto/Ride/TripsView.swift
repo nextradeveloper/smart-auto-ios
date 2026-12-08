@@ -408,12 +408,15 @@ enum RideFormat {
         return String(format: NSLocalizedString("%d ชม. %02d นาที", comment: ""), minutes / 60, minutes % 60)
     }
 
-    /// "8 พ.ย. 14:20".
     static func day(_ date: Date) -> String {
+        "\(localizedDate(date, template: "dMMM")) \(clock(date))"
+    }
+
+    static func localizedDate(_ date: Date, template: String) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "th_TH")
-        formatter.setLocalizedDateFormatFromTemplate("dMMM")
-        return "\(formatter.string(from: date)) \(clock(date))"
+        formatter.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "th")
+        formatter.setLocalizedDateFormatFromTemplate(template)
+        return formatter.string(from: date)
     }
 
     static func clock(_ date: Date) -> String {

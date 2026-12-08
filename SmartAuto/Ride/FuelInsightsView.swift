@@ -460,14 +460,7 @@ private enum FuelText {
         return String(localized: "฿") + (formatter.string(from: NSNumber(value: value.rounded())) ?? "\(Int(value.rounded()))")
     }
 
-    static func date(_ date: Date) -> String { format(date, "dMMM") }
-    static func shortMonth(_ date: Date) -> String { format(date, "MMM") }
-    static func month(_ date: Date) -> String { format(date, "MMMMy") }
-
-    private static func format(_ date: Date, _ template: String) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "th_TH")
-        formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter.string(from: date)
-    }
+    static func date(_ date: Date) -> String { RideFormat.localizedDate(date, template: "dMMM") }
+    static func shortMonth(_ date: Date) -> String { RideFormat.localizedDate(date, template: "MMM") }
+    static func month(_ date: Date) -> String { RideFormat.localizedDate(date, template: "MMMMy") }
 }
