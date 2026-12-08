@@ -37,6 +37,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// The dash's video area [width, height] as it last asked for it.
     static let dashAreaKey = "carplay.dashArea"
     static let pipKey = "carplay.pictureInPicture"
+    static let defaultPiP = false
     static let rhdKey = "carplay.rightHandDrive"
     /// Day/night: 0 = follow the phone, 1 = day, 2 = night.
     static let appearanceKey = "carplay.appearance"
@@ -149,7 +150,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 Task { @MainActor in
                     guard let self else { return }
                     self.appActive = false
-                    if self.isRunning, UserDefaults.standard.object(forKey: Self.pipKey) as? Bool ?? true {
+                    if self.isRunning, UserDefaults.standard.object(forKey: Self.pipKey) as? Bool ?? Self.defaultPiP {
                         self.pictureInPicture.awaitAutomaticStart()
                     }
                 }
@@ -459,7 +460,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             self.probe.start(configuration: live, identity: identity)
         }
         applyAppearance(systemDark: UITraitCollection.current.userInterfaceStyle == .dark)
-        pictureInPicture.setAutomatic(defaults.object(forKey: Self.pipKey) as? Bool ?? true)
+        pictureInPicture.setAutomatic(defaults.object(forKey: Self.pipKey) as? Bool ?? Self.defaultPiP)
         receiver.start(configuration: config, identity: identity)
         statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.framesSent = self?.dash?.framesPushed ?? 0 }

@@ -1,4 +1,3 @@
-import Foundation
 import XCTest
 @testable import SmartAuto
 
@@ -35,32 +34,6 @@ final class VehiclePairingTests: XCTestCase {
         let shared = try VehiclePairingCode.parse(shareCodeWithPassword)
         XCTAssertEqual(shared.pkeCode, "ZT00TESTPKE00001")
         XCTAssertEqual(shared.bluetoothPassword, "135790")
-    }
-
-    func testShareCodeKeepsArtworkIdentityEvenWithoutBluetoothPassword() throws {
-        let inner = try JSONSerialization.data(withJSONObject: [
-            "scanData": label,
-            "motoCode": "7645676-000101",
-            "motoName": "368G Pearl White"
-        ])
-        let encrypted = try LegacyRemoteProtocol.aesCBC(inner, key: VehiclePairingCode.shareKeyData, encrypt: true)
-        let outer = try JSONSerialization.data(withJSONObject: [
-            "type": "ZontesShare",
-            "motoData": encrypted.base64EncodedString()
-        ])
-        let code = try VehiclePairingCode.parse(String(decoding: outer, as: UTF8.self))
-        XCTAssertEqual(code.session.artworkItemCode, "7645676-000101")
-        XCTAssertEqual(code.session.artworkModelName, "368G Pearl White")
-        XCTAssertNil(code.bluetoothPassword)
-    }
-
-    func testModelMatchingRequiresAnExactUnambiguousModel() {
-        let categories = ["368G", "368D", "400G", "250G"].map { MotorCategory(name: $0, styles: []) }
-        XCTAssertEqual(MotorCategory.match(name: "ZONTES 368 G Pearl White", in: categories)?.name, "368G")
-        XCTAssertEqual(MotorCategory.match(name: "G368 Gray", in: categories)?.name, "368G")
-        XCTAssertNil(MotorCategory.match(name: "020", in: categories))
-        XCTAssertNil(MotorCategory.match(name: "368G / 400G", in: categories))
-        XCTAssertNil(MotorCategory.match(name: "368GT", in: categories))
     }
 
     func testOtherCodesAreRejected() {

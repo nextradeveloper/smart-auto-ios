@@ -11,7 +11,7 @@ struct CarPlayTabView: View {
     @State private var showsWiFiScanner = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
     @AppStorage(CarPlayDash.audioKey) private var audio = true
-    @AppStorage(CarPlayDash.pipKey) private var pictureInPicture = true
+    @AppStorage(CarPlayDash.pipKey) private var pictureInPicture = CarPlayDash.defaultPiP
     @AppStorage(CarPlayDash.rhdKey) private var rightHandDrive = false
     @AppStorage(CarPlayVehicleButton.enabledKey) private var vehicleButton = true
     @AppStorage(CarPlayDash.appearanceKey) private var appearance = 0

@@ -10,8 +10,6 @@ struct VehiclePairingCode: Equatable {
     let imsi: String
     /// The Bluetooth password the sharing phone keeps for this vehicle (`blePwd`); only share codes carry it.
     var bluetoothPassword: String? = nil
-    var artworkItemCode: String? = nil
-    var artworkModelName: String? = nil
 
     /// The official app's share code: `{"type":"ZontesShare","motoData":"<Base64>"}`, where the
     /// data is AES-256-CBC (zero IV, PKCS7) under this key padded with zeros to 32 bytes.
@@ -37,10 +35,8 @@ struct VehiclePairingCode: Equatable {
         guard !pke.isEmpty, pke.count <= 64,
               mcu.count == 32, mcu.allSatisfy(\.isHexDigit)
         else { throw invalidCode }
-        let model = fields[1]
         return VehiclePairingCode(pkeCode: pke, mcuID: mcu,
-                                  imsi: fields.count > 8 ? fields[8] : "",
-                                  artworkModelName: model.contains(where: \.isLetter) && model.count <= 64 ? model : nil)
+                                  imsi: fields.count > 8 ? fields[8] : "")
     }
 
     private static func parseShare(_ text: String) throws -> VehiclePairingCode {
@@ -51,18 +47,11 @@ struct VehiclePairingCode: Equatable {
               let inner = try? JSONSerialization.jsonObject(with: plain) as? [String: Any],
               let label = inner["scanData"] as? String
         else { throw invalidCode }
-        var code = try parseLabel(label)
-        code.artworkItemCode = artworkField(inner["motoCode"], maxLength: 64)
-        code.artworkModelName = artworkField(inner["motoName"], maxLength: 128) ?? code.artworkModelName
+        let code = try parseLabel(label)
         let password = (inner["blePwd"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if LegacyBluetoothProtocol.isValidPassword(password) { code.bluetoothPassword = password }
-        return code
-    }
-
-    private static func artworkField(_ value: Any?, maxLength: Int) -> String? {
-        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty, text.count <= maxLength else { return nil }
-        return text
+        guard LegacyBluetoothProtocol.isValidPassword(password) else { return code }
+        return VehiclePairingCode(pkeCode: code.pkeCode, mcuID: code.mcuID, imsi: code.imsi,
+                                  bluetoothPassword: password)
     }
 
     static var shareKeyData: Data {
@@ -74,8 +63,7 @@ struct VehiclePairingCode: Equatable {
     /// A session with no account behind it: Bluetooth control only.
     var session: ZontesSession {
         ZontesSession(account: "", userCode: "", signCode: "", accessToken: "", tokenTime: "",
-                      carCode: pkeCode, mcuID: mcuID, imsi: imsi, isOwner: true,
-                      artworkItemCode: artworkItemCode, artworkModelName: artworkModelName)
+                      carCode: pkeCode, mcuID: mcuID, imsi: imsi, isOwner: true)
     }
 }
 

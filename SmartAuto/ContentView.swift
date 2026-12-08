@@ -142,14 +142,6 @@ private struct VehicleDashboardView: View {
             VehicleStylePicker()
                 .environmentObject(model)
         }
-        .task(id: model.session?.carCode) {
-            guard let session = model.session,
-                  !session.isBluetoothOnly || session.artworkItemCode != nil || session.artworkModelName != nil else { return }
-            try? await model.loadMotorCatalog()
-        }
-        .onChange(of: model.vehicleTitle) { title in
-            if let pke = model.vehicle?.carCode, !pke.isEmpty { VehicleWidgetSync.record(name: title) }
-        }
         .onAppear { configureBluetooth() }
         .onChange(of: model.vehicle?.carCode) { _ in configureBluetooth() }
         .onChange(of: model.vehicle?.mcuID) { _ in configureBluetooth() }
@@ -506,7 +498,7 @@ private struct VehicleDashboardView: View {
                     .background(.black.opacity(0.35), in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("เลือกสีรถ")
+            .accessibilityLabel("เลือกรุ่นและสีรถ")
         }
     }
 
@@ -622,13 +614,12 @@ private struct RoundIconButton: View {
     }
 }
 
-/// Offers artwork only for the model identified by the connected vehicle.
+/// The official app shows the model and colour chosen while binding, which only that phone
+/// knows; this lets the owner pick the same artwork from the same catalog.
 private struct VehicleStylePicker: View {
     @EnvironmentObject private var model: ZontesAppModel
     @Environment(\.dismiss) private var dismiss
     @State private var loadError: String?
-    @State private var scanError: String?
-    @State private var scansVehicle = false
 
     var body: some View {
         NavigationStack {
@@ -649,12 +640,12 @@ private struct VehicleStylePicker: View {
                                 }
                             }
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("กำลังโหลดสีรถ")
+                            .accessibilityLabel("กำลังโหลดรุ่นรถ")
                         }
                     }
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let category = model.availableVehicleCategory {
+                } else {
                     List {
                         if model.session?.isBluetoothOnly != true {
                             Section {
@@ -666,44 +657,33 @@ private struct VehicleStylePicker: View {
                                         Text("ใช้ภาพจากบัญชี ZONTES")
                                             .foregroundStyle(.primary)
                                         Spacer()
-                                        if model.activeSelectedStyle == nil {
+                                        if model.selectedStyle == nil {
                                             Image(systemName: "checkmark").foregroundStyle(.cyan)
                                         }
                                     }
                                 }
+                            } footer: {
+                                Text("เลือกรุ่นและสีรถของคุณ")
                             }
                         }
 
-                        Section(category.name) {
-                            ForEach(category.styles) { style in
-                                Button {
-                                    model.selectStyle(style)
-                                    dismiss()
-                                } label: {
-                                    styleRow(style)
+                        ForEach(orderedCategories) { category in
+                            Section(category.name) {
+                                ForEach(category.styles) { style in
+                                    Button {
+                                        model.selectStyle(style)
+                                        dismiss()
+                                    } label: {
+                                        styleRow(style)
+                                    }
                                 }
                             }
                         }
                     }
-                } else {
-                    VStack(spacing: 14) {
-                        Text("ยังระบุรุ่นรถที่เชื่อมต่อไม่ได้")
-                            .font(.headline)
-                        if model.session?.isBluetoothOnly == true {
-                            Text(scanError ?? String(localized: "สแกน QR แชร์รถจาก ZONTES Smart เพื่อดูสีของรุ่นนี้"))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            Button("สแกน QR แชร์รถ") { scansVehicle = true }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    .multilineTextAlignment(.center)
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .appListStyle()
-            .navigationTitle("เลือกสีรถ")
+            .navigationTitle("รุ่นและสีรถ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -711,19 +691,21 @@ private struct VehicleStylePicker: View {
                 }
             }
             .task { await load() }
-            .sheet(isPresented: $scansVehicle) {
-                PairingScannerView { code in
-                    scansVehicle = false
-                    do {
-                        try model.updateArtworkModel(from: code)
-                        scanError = nil
-                    } catch {
-                        scanError = error.localizedDescription
-                    }
-                }
-            }
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// The family whose artwork the account already uses comes first.
+    private var orderedCategories: [MotorCategory] {
+        var categories = model.motorCatalog
+        let current = model.vehicle?.imageURL?.lastPathComponent
+        if let current, let index = categories.firstIndex(where: { category in
+            category.styles.contains { $0.imageURL.lastPathComponent == current }
+        }) {
+            let match = categories.remove(at: index)
+            categories.insert(match, at: 0)
+        }
+        return categories
     }
 
     private func styleRow(_ style: MotorStyle) -> some View {
@@ -738,7 +720,7 @@ private struct VehicleStylePicker: View {
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            if (model.activeSelectedStyle ?? model.pairedArtwork)?.id == style.id {
+            if model.selectedStyle?.id == style.id {
                 Image(systemName: "checkmark").foregroundStyle(.cyan)
             }
         }

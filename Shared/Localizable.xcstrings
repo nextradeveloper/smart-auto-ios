@@ -321,16 +321,6 @@
         }
       }
     },
-    "QR นี้ไม่มีข้อมูลรุ่นรถ ใช้ QR แชร์รถจาก ZONTES Smart": {
-      "localizations": {
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ລະຫັດ QR ນີ້ບໍ່ມີຂໍ້ມູນລຸ້ນລົດ. ໃຫ້ໃຊ້ QR ແຊລົດຈາກ ZONTES Smart"
-          }
-        }
-      }
-    },
     "QR นี้ไม่มีรหัส Bluetooth ใช้ QR จากเมนูแชร์รถในแอป ZONTES Smart บนเครื่องที่ผูกรถไว้": {
       "localizations": {
         "lo": {
@@ -1141,22 +1131,22 @@
         }
       }
     },
+    "กำลังโหลดรุ่นรถ": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກຳລັງໂຫຼດລາຍການລຸ້ນລົດ"
+          }
+        }
+      }
+    },
     "กำลังโหลดวิดีโอจากกล้อง…": {
       "localizations": {
         "lo": {
           "stringUnit": {
             "state": "translated",
             "value": "ຖ່າຍວິດີໂອຈາກກ້ອງຖ່າຍຮູບ..."
-          }
-        }
-      }
-    },
-    "กำลังโหลดสีรถ": {
-      "localizations": {
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ກຳລັງໂຫຼດສີລົດ"
           }
         }
       }
@@ -2951,16 +2941,6 @@
         }
       }
     },
-    "ยังระบุรุ่นรถที่เชื่อมต่อไม่ได้": {
-      "localizations": {
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ຍັງລະບຸລຸ້ນຂອງລົດທີ່ເຊື່ອມຕໍ່ບໍ່ໄດ້"
-          }
-        }
-      }
-    },
     "ยังหาตำแหน่งที่แม่นยำไม่ได้ ลองในที่โล่งแล้วบันทึกอีกครั้ง": {
       "localizations": {
         "lo": {
@@ -3527,6 +3507,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Refresh ລາຍການ"
+          }
+        }
+      }
+    },
+    "รุ่นและสีรถ": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ລຸ້ນ ແລະສີລົດ"
           }
         }
       }
@@ -4127,26 +4117,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ເຄື່ອງກວດ QR ຂອງລົດ"
-          }
-        }
-      }
-    },
-    "สแกน QR แชร์รถ": {
-      "localizations": {
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ສະແກນ QR ແຊລົດ"
-          }
-        }
-      }
-    },
-    "สแกน QR แชร์รถจาก ZONTES Smart เพื่อดูสีของรุ่นนี้": {
-      "localizations": {
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ສະແກນ QR ແຊລົດຈາກ ZONTES Smart ເພື່ອເບິ່ງສີຂອງລົດລຸ້ນນີ້"
           }
         }
       }
@@ -5231,6 +5201,26 @@
         }
       }
     },
+    "เลือกรุ่นและสีรถ": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເລືອກລຸ້ນ ແລະສີລົດ"
+          }
+        }
+      }
+    },
+    "เลือกรุ่นและสีรถของคุณ": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເລືອກລຸ້ນ ແລະສີລົດຂອງທ່ານ"
+          }
+        }
+      }
+    },
     "เลือกรูป QR Code จากคลังภาพ": {
       "localizations": {
         "lo": {
@@ -5247,16 +5237,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "ເລືອກວັນ %@"
-          }
-        }
-      }
-    },
-    "เลือกสีรถ": {
-      "localizations": {
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ເລືອກສີລົດ"
           }
         }
       }

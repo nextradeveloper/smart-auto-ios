@@ -11,8 +11,6 @@ struct ZontesSession: Codable, Equatable {
     let mcuID: String
     let imsi: String
     let isOwner: Bool
-    var artworkItemCode: String? = nil
-    var artworkModelName: String? = nil
 }
 
 struct VehicleLocation: Equatable {
@@ -55,26 +53,6 @@ struct MotorCategory: Identifiable, Equatable {
     let styles: [MotorStyle]
 
     var id: String { name }
-
-    static func match(name: String, in categories: [MotorCategory]) -> MotorCategory? {
-        func tokens(_ value: String) -> [String] {
-            value.uppercased().split { !$0.isASCII || (!$0.isLetter && !$0.isNumber) }.map(String.init)
-        }
-
-        let words = tokens(name)
-        let matches = categories.filter { category in
-            let model = tokens(category.name).joined()
-            guard !model.isEmpty else { return false }
-            if words.joined() == model { return true }
-            guard model.contains(where: \.isLetter), model.contains(where: \.isNumber) else { return false }
-            let digits = model.prefix(while: \.isNumber)
-            let suffix = model.dropFirst(digits.count)
-            return words.contains(model) || words.contains("ZT" + model)
-                || zip(words, words.dropFirst()).contains { $0.0 + $0.1 == model }
-                || (!digits.isEmpty && suffix.allSatisfy(\.isLetter) && words.contains(String(suffix) + String(digits)))
-        }
-        return matches.count == 1 ? matches.first : nil
-    }
 }
 
 enum VehicleCommand: String, Identifiable, CaseIterable {
