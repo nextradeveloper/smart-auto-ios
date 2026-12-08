@@ -58,7 +58,6 @@ final class CarPlayTranscoder {
     private var fresh = false // guarded by `lock`
     private var keyFrameRequested = true // guarded by `lock`
     private var queued = 0 // guarded by `lock`
-    private var backlogRecoveryQueued = false // guarded by `lock`
 
     // Decode queue only.
     private var parameters = VideoParameterSets(codec: .h264)
@@ -129,20 +128,9 @@ final class CarPlayTranscoder {
     func append(_ accessUnit: Data, keyframe: Bool) {
         lock.lock()
         if queued >= 6, !keyframe {
-            guard !backlogRecoveryQueued else {
-                lock.unlock()
-                return
-            }
-            backlogRecoveryQueued = true
             lock.unlock()
             decodeQueue.async { [weak self] in
-                guard let self else { return }
-                defer {
-                    self.lock.lock()
-                    self.backlogRecoveryQueued = false
-                    self.lock.unlock()
-                }
-                guard !self.waitingForKeyFrame else { return }
+                guard let self, !self.waitingForKeyFrame else { return }
                 self.waitingForKeyFrame = true
                 self.onNeedKeyFrame?("transcoder backlog")
             }
@@ -261,16 +249,13 @@ final class CarPlayTranscoder {
 
     private func tick() {
         lock.lock()
-        // The timer starts before CarPlay delivers video. Keep the initial IDR request until then.
-        guard latest != nil else {
-            lock.unlock()
-            return
-        }
         let image = fresh ? latest : nil
         fresh = false
         var keyFrame = keyFrameRequested
         keyFrameRequested = false
+        let hasPicture = latest != nil
         lock.unlock()
+        guard hasPicture else { return }
         if let image { draw(image) }
         if frameIndex - lastKeyFrame >= Self.frameRate * Self.keyFrameEverySeconds { keyFrame = true }
         guard let accessUnit = encoder.encode(context, keyFrame: keyFrame) else {
