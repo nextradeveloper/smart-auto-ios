@@ -2938,13 +2938,13 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kelajuan terhad, peta dan amaran mungkin salah atau lambat untuk menangkap tanda lalu lintas, keadaan jalan raya dan pengukur motosikal"
+            "value": "Bacaan kelajuan, had laju, peta dan amaran mungkin tidak tepat atau lewat. Rujuk papan tanda lalu lintas, keadaan jalan dan meter pada motosikal."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "交通标志,道路状况和车辆的测量仪可能错误或缓慢"
+            "value": "车速、限速、地图和提醒可能有误或延迟。请以交通标志、实际道路状况和车辆仪表为准。"
           }
         }
       }
@@ -4038,13 +4038,13 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "CFMOTO adalah sebuah aplikasi RideScreen AA yang digunakan dengan 368 dan memberitahu skrin bahawa aplikasi tersebut telah dibuka"
+            "value": "Menggunakan identiti aplikasi CFMOTO dengan mod RideScreen AA yang serasi dengan 368 dan memaklumkan paparan bahawa aplikasi sedang dibuka (0x20020)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它可以使用368的RideScreen AA CFMOTO应用程序,并告诉屏幕是否开放"
+            "value": "使用兼容 368 的 CFMOTO RideScreen AA 应用标识，并通知仪表屏应用已打开（0x20020）。"
           }
         }
       }
@@ -8966,13 +8966,13 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pengimbas QR Code Wi-Fi di skrin motosikal akan membaca nama dan kod dan kemudian meneruskan Wi-Fi sendiri"
+            "value": "Imbas kod QR Wi-Fi yang dipaparkan pada skrin motosikal (halaman sambungan telefon atau kamera motosikal). Aplikasi akan membaca nama dan kata laluan rangkaian lalu menyambung secara automatik."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用程序将读取名字和代码,然后自动连接Wi-Fi"
+            "value": "扫描车辆仪表屏上显示的 Wi-Fi 二维码（手机连接或车辆摄像头页面）。应用会读取网络名称和密码并自动连接。"
           }
         }
       }
@@ -10418,13 +10418,13 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Session disimpan sehingga keluar daripada sistem bahagian trip, penempatan, pengisian minyak dan tetap di belakang daripada sistem gambar motosikal dan peta menggunakan ruang simpanan yang boleh digantikan atau dibersihkan oleh sistem aplikasi dengan bahagian share skrin menggunakan ruang bersama untuk penyesuaian skrin, kedudukan dan log"
+            "value": "Sesi disimpan sehingga anda log keluar. Perjalanan, lokasi letak motosikal, rekod isian bahan api dan tetapan kekal selepas log keluar. Imej motosikal dan peta disimpan dalam cache yang mungkin diganti atau dipadamkan oleh sistem. Aplikasi dan sambungan perkongsian skrin berkongsi storan untuk tetapan paparan, status dan log."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "节目保存直到离开系统的部分旅行站点,填油和设置仍然后退系统的车辆图像和地图使用可能被系统取代或清洗的缓存空间"
+            "value": "登录会话会保留到退出登录。退出后，骑行记录、停车位置、加油记录和设置仍会保留。车辆图片和地图使用缓存，系统可能会替换或清除缓存。应用与屏幕共享扩展共用存储空间，以保存仪表屏设置、状态和日志。"
           }
         }
       }
@@ -12002,13 +12002,13 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikasi mengesahkan log masuk ke ZONTES melalui HTTPS dan menyimpan sesi dalam iOS Keychain dan bukannya menyimpan kata laluan yang dihalalkan"
+            "value": "Aplikasi menghantar maklumat pengesahan log masuk kepada ZONTES melalui HTTPS dan menyimpan sesi dalam iOS Keychain. Kata laluan yang anda masukkan tidak disimpan. Sesi ialah data sensitif. Gunakan kod laluan peranti dan log keluar sebelum membenarkan orang lain menggunakan peranti ini."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用程序通过HTTPS向ZONTES确认访问,并在iOS键盘中存储此次访问的密码"
+            "value": "应用通过 HTTPS 将登录验证信息发送给 ZONTES，并将会话保存在 iOS 钥匙串中。应用不会保存你输入的密码。会话仍属于敏感信息，请设置设备锁屏密码，并在将设备交给他人使用前退出登录。"
           }
         }
       }
@@ -12068,13 +12068,13 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikasi ini menggunakan akaun dan maklumat pengesahan untuk menyambungkan ZONTES dan menunjukkan maklumat motosikal seperti motosikal, stesen penguncian, minyak, dan bateri. Aplikasi ini tidak merekodkan kata laluan yang anda masukkan"
+            "value": "Aplikasi menggunakan akaun dan maklumat pengesahan untuk menyambung ke ZONTES dan memaparkan maklumat motosikal seperti ID, status kunci, bahan api dan bateri. Aplikasi tidak menyimpan kata laluan yang anda masukkan. Sesi untuk penggunaan seterusnya disimpan dalam iOS Keychain."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用程序使用帐户和身份验证数据来连接ZONTES,然后显示汽车车车辆,锁定站,油气和电池等车辆数据"
+            "value": "应用使用账户与身份验证信息连接 ZONTES，以显示车辆识别码、锁定状态、燃油和电池等信息。应用不会保存你输入的密码，后续登录所用的会话保存在 iOS 钥匙串中。"
           }
         }
       }
@@ -12618,13 +12618,13 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pergi ke akaun › Mengendalikan data untuk menghantar trip dan pengisian minyak, mencuci cache atau pencucian, lokasi penghantaran, penghantaran baru, penghantaran minyak dan log data ini mungkin berasal dari pelbagai akaun dalam enjin file yang dihantar berkoordinat dan masa perjalanan penghapusan dalam aplikasi tidak menghapuskan fail yang dihantar, keluar dari sistem penghapusan sesyen dalam Keychain tetapi tidak memadam sejarah, keluar dari sistem sebelum menghapuskan aplikasi atau meneruskan enjin untuk mengesan akaun atau data yang disimpan oleh ZONTES perlu dijalankan dengan ZONTES berasingan"
+            "value": "Buka Akaun › Urus data untuk mengeksport perjalanan dan rekod isian bahan api, mengosongkan cache atau memadam perjalanan, lokasi letak motosikal, lokasi terakhir, rekod isian bahan api dan log. Data ini mungkin berasal daripada beberapa akaun pada peranti. Fail eksport mengandungi koordinat dan waktu perjalanan. Pemadaman dalam aplikasi tidak turut memadam fail yang telah dieksport. Log keluar memadam sesi daripada Keychain, manakala sejarah kekal. Log keluar sebelum memadam aplikasi atau menyerahkan peranti kepada orang lain. Hubungi ZONTES secara berasingan untuk memadam akaun atau data yang disimpan oleh ZONTES."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "去账户 › 管理数据 输出旅行和补充,清洗缓存或补充,停机点,最新位置,补充油和日志 这些数据可能来自机器中的多个帐户,输出文件有坐标和时间,应用程序中删除未删除发送的文件,关键链中退出,但没有清除历史,退出系统,删除应用程序或转换机,"
+            "value": "前往“账户 › 管理数据”，可导出骑行和加油记录、清除缓存，或删除骑行记录、停车位置、最近位置、加油记录和日志。这些数据可能来自设备上的多个账户。导出文件包含坐标和骑行时间。在应用内删除数据后，已导出的文件仍会保留。退出登录会删除钥匙串中的会话，历史记录仍会保留。删除应用或将设备交给他人前，请退出登录。如需删除账户或 ZONTES 保存的数据，请另行联系 ZONTES。"
           }
         }
       }
