@@ -22,6 +22,31 @@ final class SoftwareVideoEncoderTests: XCTestCase {
         XCTAssertLessThan(next.count, key.count)
     }
 
+    func testTranscoderKeepsInitialKeyFrameRequestWhileWaitingForVideo() async throws {
+        let encoder = try XCTUnwrap(SoftwareVideoEncoder(width: 800, height: 368, bitRate: 1_500_000, frameRate: 20))
+        let context = try XCTUnwrap(encoder.makeContext())
+        context.setFillColor(CGColor(red: 0.1, green: 0.6, blue: 0.9, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 800, height: 368))
+        let input = try XCTUnwrap(encoder.encode(context, keyFrame: true))
+
+        let transcoder = try XCTUnwrap(CarPlayTranscoder(width: 800, height: 368) { message in
+            if message.hasPrefix("Encoding failed") { XCTFail(message) }
+        })
+        let firstFrame = expectation(description: "First picture starts with an IDR")
+        var sawPicture = false
+        transcoder.onAccessUnit = { output in
+            guard !sawPicture else { return }
+            sawPicture = true
+            XCTAssertEqual(H264NAL.headers(inAnnexB: output), [0x67, 0x68, 0x65])
+            firstFrame.fulfill()
+        }
+        transcoder.start()
+        defer { transcoder.stop() }
+        try await Task.sleep(nanoseconds: 250_000_000)
+        transcoder.append(input, keyframe: true)
+        await fulfillment(of: [firstFrame], timeout: 3)
+    }
+
     /// A 150X's 800x368 area made CarPlay 1280x588, which minih264e refused: the dash is encoded
     /// at its own area instead.
     func testCarPlaySizesEncodeTheDashAreaInMultiplesOf16() throws {
