@@ -1,18 +1,18 @@
-name: Distribute TestFlight build 0.1.0 (94)
+name: Distribute TestFlight build 0.1.0 (103)
 on:
   push:
-    branches: [ops/expire-testflight-1-0-0-93]
+    branches: [ops/testflight-0-1-0-103]
 permissions: {}
 jobs:
-  expire:
+  distribute:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 18
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
-      - name: Assign build 94 to existing external groups and submit for review
+      - name: Assign build 103 to existing external groups and submit for review
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asc"
@@ -27,7 +27,7 @@ jobs:
 
           now = int(time.time())
           token = jwt.encode(
-              {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now+600, "aud": "appstoreconnect-v1"},
+              {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now+1080, "aud": "appstoreconnect-v1"},
               os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]},
           )
           def api(path, *, filters=None, payload=None):
@@ -51,10 +51,21 @@ jobs:
 
 
           train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"0.1.0"})
-          prior, = api("builds", filters={"filter[preReleaseVersion]":train["id"], "filter[version]":"90"})
-          build, = api("builds", filters={"filter[preReleaseVersion]":train["id"], "filter[version]":"94"})
-          if build["attributes"]["processingState"] != "VALID" or build["attributes"]["expired"]:
-              raise SystemExit("Build 94 is not eligible for testing.")
+          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "94"})
+          for attempt in range(32):
+              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "103"})
+              if matches:
+                  build, = matches
+                  attributes = build["attributes"]
+                  if attributes["processingState"] == "VALID" and not attributes["expired"]:
+                      break
+                  if attributes["processingState"] in {"FAILED", "INVALID"} or attributes["expired"]:
+                      raise SystemExit("Build 103 is not eligible for testing.")
+              print(f"Waiting for App Store Connect to process build 103 ({attempt + 1}/32).", flush=True)
+              time.sleep(30)
+          else:
+              raise SystemExit("Build 103 has not finished processing.")
+          print("App Store Connect processing state: VALID", flush=True)
           def group_builds(group):
               return api("betaGroups/" + group["id"] + "/builds", filters={"limit":"200"})
 
@@ -71,18 +82,18 @@ jobs:
                   api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
               if not any(b["id"] == build["id"] for b in group_builds(group)):
                   raise SystemExit("Could not verify group assignment.")
-          print("Verified existing external groups for build 94:", matched, flush=True)
+          print("Verified existing external groups for build 103:", matched, flush=True)
           if not matched:
-              raise SystemExit("Build 90 is not assigned to an external group.")
+              raise SystemExit("Build 94 is not assigned to an external group.")
           build_path = "builds/" + build["id"]
           def external_state():
               return api(build_path + "/buildBetaDetail")["attributes"]["externalBuildState"]
           state = external_state()
-          print("94 external state before beta submission:", state, flush=True)
+          print("103 external state before beta submission:", state, flush=True)
           if state == "READY_FOR_BETA_SUBMISSION":
               review = api("betaAppReviewSubmissions", payload={"data":{
                   "type":"betaAppReviewSubmissions", "relationships":{"build":{"data":{"type":"builds","id":build["id"]}}}
               }})
-              print("94 beta review status:", review["attributes"]["betaReviewState"], flush=True)
-          print("94 external state after beta submission:", external_state(), flush=True)
+              print("103 beta review status:", review["attributes"]["betaReviewState"], flush=True)
+          print("103 external state after beta submission:", external_state(), flush=True)
           PY
