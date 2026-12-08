@@ -19,13 +19,17 @@ enum ZontesSessionStore {
 
     static func save(_ session: ZontesSession) throws {
         let data = try JSONEncoder().encode(session)
-        SecItemDelete(baseQuery as CFDictionary)
-        var query = baseQuery
-        query[kSecValueData as String] = data
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(query as CFDictionary, nil)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        var status = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            let query = baseQuery.merging(attributes) { _, value in value }
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
         guard status == errSecSuccess else {
-            throw ZontesError.message("บันทึก session ใน Keychain ไม่สำเร็จ (\(status))")
+            throw ZontesError.message(String(localized: "บันทึก session ใน Keychain ไม่สำเร็จ (\(String(describing: status)))"))
         }
     }
 
@@ -85,7 +89,7 @@ enum BluetoothPasswordStore {
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
-            throw ZontesError.message("บันทึกรหัส Bluetooth ใน Keychain ไม่สำเร็จ (\(status))")
+            throw ZontesError.message(String(localized: "บันทึกรหัส Bluetooth ใน Keychain ไม่สำเร็จ (\(String(describing: status)))"))
         }
     }
 

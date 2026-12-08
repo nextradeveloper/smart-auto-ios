@@ -72,7 +72,7 @@ struct CarPlayTabView: View {
                     Button {
                         carPlay.isRunning ? carPlay.stop() : carPlay.start()
                     } label: {
-                        Label(carPlay.isRunning ? "หยุด CarPlay" : "เริ่ม CarPlay",
+                        Label(carPlay.isRunning ? String(localized: "หยุด CarPlay") : String(localized: "เริ่ม CarPlay"),
                               systemImage: carPlay.isRunning ? "stop.fill" : "play.fill")
                             .frame(maxWidth: .infinity)
                     }
@@ -95,7 +95,7 @@ struct CarPlayTabView: View {
     private var setupPanel: some View {
         AppPanel {
             VStack(alignment: .leading, spacing: 14) {
-                AppSectionTitle(title: "ตั้งค่า")
+                AppSectionTitle(title: String(localized: "ตั้งค่า"))
                 if carPlay.isInitializingIdentity {
                     HStack(alignment: .top, spacing: 12) {
                         ProgressView()
@@ -108,7 +108,7 @@ struct CarPlayTabView: View {
                     AppRowIcon(symbol: "wifi")
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Wi-Fi ของรถ").font(.subheadline.weight(.medium))
-                        Text(carPlay.ssid.isEmpty ? "แอปต่อให้เองเมื่อกดเริ่ม CarPlay" : carPlay.ssid)
+                        Text(carPlay.ssid.isEmpty ? String(localized: "แอปต่อให้เองเมื่อกดเริ่ม CarPlay") : carPlay.ssid)
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -119,7 +119,7 @@ struct CarPlayTabView: View {
                         .font(.footnote.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("ไม่ต้องตั้งค่าอะไร: กด \"เริ่ม CarPlay\" แอปจะต่อ Wi-Fi ของรถ (ZT_…) ให้เอง ถ้า Wi-Fi รถชื่ออื่น ให้ต่อใน ตั้งค่า iPhone ครั้งเดียว (รหัส \(DashWiFi.defaultPassword)) แอปจะจำได้เอง ครั้งแรก iOS จะถาม ให้กด \"เข้าร่วม\" ครั้งต่อไป iPhone ต่อเองและ CarPlay เริ่มอัตโนมัติ")
+                Text(String(localized: "ไม่ต้องตั้งค่าอะไร: กด \"เริ่ม CarPlay\" แอปจะต่อ Wi-Fi ของรถ (ZT_…) ให้เอง ถ้า Wi-Fi รถชื่ออื่น ให้ต่อใน ตั้งค่า iPhone ครั้งเดียว (รหัส \(String(describing: DashWiFi.defaultPassword))) แอปจะจำได้เอง ครั้งแรก iOS จะถาม ให้กด \"เข้าร่วม\" ครั้งต่อไป iPhone ต่อเองและ CarPlay เริ่มอัตโนมัติ"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -143,7 +143,7 @@ struct CarPlayTabView: View {
                             }
                             .buttonStyle(.bordered)
                         }
-                        Text("รหัสเริ่มต้นของจอรถคือ \(DashWiFi.defaultPassword) ถ้าเปลี่ยนไว้ ให้ใส่รหัสใหม่แล้วกด \"ต่อ Wi-Fi\" ครั้งเดียว แอปจะจำไว้")
+                        Text(String(localized: "รหัสเริ่มต้นของจอรถคือ \(String(describing: DashWiFi.defaultPassword)) ถ้าเปลี่ยนไว้ ให้ใส่รหัสใหม่แล้วกด \"ต่อ Wi-Fi\" ครั้งเดียว แอปจะจำไว้"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -159,13 +159,13 @@ struct CarPlayTabView: View {
     private var optionsPanel: some View {
         AppPanel {
             VStack(alignment: .leading, spacing: 14) {
-                AppSectionTitle(title: "การส่งภาพ")
+                AppSectionTitle(title: String(localized: "การส่งภาพ"))
                 Toggle("เสียงผ่าน CarPlay", isOn: $audio)
                 Divider()
                 Toggle("ส่งภาพ CarPlay ตรง ไม่แปลง", isOn: $passthrough)
                 Text(passthrough
-                     ? "เบาเครื่องกว่า แต่จอรถบางรุ่นอาจไม่แสดงภาพ ถ้าจอดำให้ปิดตัวเลือกนี้"
-                     : "ปรับภาพให้เหมาะกับจอรถ แสดงผลได้เสถียรกว่า")
+                     ? String(localized: "เบาเครื่องกว่า แต่จอรถบางรุ่นอาจไม่แสดงภาพ ถ้าจอดำให้ปิดตัวเลือกนี้")
+                     : String(localized: "ปรับภาพให้เหมาะกับจอรถ แสดงผลได้เสถียรกว่า"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -176,7 +176,7 @@ struct CarPlayTabView: View {
     private var displayPanel: some View {
         AppPanel {
             VStack(alignment: .leading, spacing: 14) {
-                AppSectionTitle(title: "การแสดงผลและปุ่มรถ")
+                AppSectionTitle(title: String(localized: "การแสดงผลและปุ่มรถ"))
                 Picker("โหมดกลางวัน/กลางคืน", selection: $appearance) {
                     Text("ตามเครื่อง").tag(0)
                     Text("กลางวัน").tag(1)
@@ -201,15 +201,15 @@ struct CarPlayTabView: View {
     private var toolsPanel: some View {
         AppPanel {
             VStack(alignment: .leading, spacing: 0) {
-                AppSectionTitle(title: "เครื่องมือ").padding(.bottom, 8)
-                Button { launcher.launch() } label: { toolRow("แชร์หน้าจอ", symbol: "rectangle.on.rectangle") }
+                AppSectionTitle(title: String(localized: "เครื่องมือ")).padding(.bottom, 8)
+                Button { launcher.launch() } label: { toolRow(String(localized: "แชร์หน้าจอ"), symbol: "rectangle.on.rectangle") }
                     .buttonStyle(.plain)
                     .disabled(carPlay.isRunning)
                     .background(BroadcastPickerHost(launcher: launcher).frame(width: 1, height: 1))
                 Divider().padding(.leading, 40)
-                NavigationLink { DashcamView() } label: { toolRow("กล้องรถ", symbol: "video") }
+                NavigationLink { DashcamView() } label: { toolRow(String(localized: "กล้องรถ"), symbol: "video") }
                 Divider().padding(.leading, 40)
-                NavigationLink { LegacyToolsView() } label: { toolRow("ตั้งค่าจอและ log", symbol: "slider.horizontal.3") }
+                NavigationLink { LegacyToolsView() } label: { toolRow(String(localized: "ตั้งค่าจอและ log"), symbol: "slider.horizontal.3") }
             }
         }
     }
@@ -232,19 +232,19 @@ struct CarPlayTabView: View {
     private var phaseText: String {
         switch carPlay.phase {
         case .idle:
-            if carPlay.isInitializingIdentity { return "กำลังเตรียมการ…" }
-            return carPlay.hasIdentity ? "พร้อมเริ่ม" : "ยังไม่พร้อมใช้งาน"
+            if carPlay.isInitializingIdentity { return String(localized: "กำลังเตรียมการ…") }
+            return carPlay.hasIdentity ? String(localized: "พร้อมเริ่ม") : String(localized: "ยังไม่พร้อมใช้งาน")
         case let .starting(text): return text
-        case .running: return "CarPlay ทำงานอยู่"
+        case .running: return String(localized: "CarPlay ทำงานอยู่")
         case let .failed(text): return text
         }
     }
 
     private var dashText: String {
         switch carPlay.dashState {
-        case .streaming: return "แสดงบนจอรถ"
-        case .reconnecting, .failed: return carPlay.dashMessage.isEmpty ? "ต่อจอรถไม่ได้" : carPlay.dashMessage
-        default: return carPlay.dashMessage.isEmpty ? "กำลังหาจอรถ" : carPlay.dashMessage
+        case .streaming: return String(localized: "แสดงบนจอรถ")
+        case .reconnecting, .failed: return carPlay.dashMessage.isEmpty ? String(localized: "ต่อจอรถไม่ได้") : carPlay.dashMessage
+        default: return carPlay.dashMessage.isEmpty ? String(localized: "กำลังหาจอรถ") : carPlay.dashMessage
         }
     }
 

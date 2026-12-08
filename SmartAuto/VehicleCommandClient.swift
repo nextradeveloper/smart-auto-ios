@@ -46,7 +46,7 @@ final class VehicleCommandClient {
             prefix = "*UF"
             responseCode = "3"
         case .seat, .fuelLid:
-            throw ZontesError.message("คำสั่งนี้ต้องเชื่อมต่อ Bluetooth กับรถ")
+            throw ZontesError.message(String(localized: "คำสั่งนี้ต้องเชื่อมต่อ Bluetooth กับรถ"))
         }
 
         let deviceID = UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString

@@ -119,7 +119,7 @@ final class DashSession {
         var attempt = 0
         while !isStopping {
             attempt += 1
-            emit(.state(attempt == 1 ? .searching : .reconnecting, "หาจอรถ (ครั้งที่ \(attempt))"))
+            emit(.state(attempt == 1 ? .searching : .reconnecting, String(localized: "หาจอรถ (ครั้งที่ \(String(describing: attempt)))")))
             let located = DashLocator.locate(log: log, isCancelled: { [weak self] in self?.isStopping ?? true })
             switch located {
             case let .failure(failure):
@@ -130,7 +130,7 @@ final class DashSession {
             case let .success(endpoint):
                 runSession(to: endpoint)
                 if !isStopping {
-                    emit(.state(.reconnecting, "การเชื่อมต่อกับจอหลุด กำลังต่อใหม่"))
+                    emit(.state(.reconnecting, String(localized: "การเชื่อมต่อกับจอหลุด กำลังต่อใหม่")))
                     pause(seconds: 2)
                 }
             }
@@ -207,14 +207,14 @@ final class DashSession {
             "EC init to \(endpoint.host):\(endpoint.port) as probe package \(endpoint.probePackage); " +
                 "client \(profile.clientPackage) v\(profile.clientVersionCode) (\(profile.id))"
         )
-        emit(.state(.connecting, "เชื่อมต่อจอที่ \(endpoint.host)"))
+        emit(.state(.connecting, String(localized: "เชื่อมต่อจอที่ \(String(describing: endpoint.host))")))
         do {
             try session.setECHost(ApiNewStreamHost(endpoint.host, String(endpoint.port), endpoint.probePackage))
             // Blocks until the dash's first PXC heartbeat, or 25 s.
             try session.start()
         } catch {
             log("StartSession failed: \(error.localizedDescription)")
-            emit(.state(.reconnecting, "จอไม่ตอบรับการเชื่อมต่อ: \(error.localizedDescription)"))
+            emit(.state(.reconnecting, String(localized: "จอไม่ตอบรับการเชื่อมต่อ: \(String(describing: error.localizedDescription))")))
             // Releases the 10920-10922 listeners; this session object is discarded anyway.
             try? session.stop()
             clear(generation: myGeneration)
@@ -231,7 +231,7 @@ final class DashSession {
             return
         }
         log("EasyConn session is up; waiting for the dash to request video.")
-        emit(.state(.waitingForDash, "เชื่อมต่อจอแล้ว รอจอขอภาพ"))
+        emit(.state(.waitingForDash, String(localized: "เชื่อมต่อจอแล้ว รอจอขอภาพ")))
         emit(.linkUp)
 
         ended.wait()
@@ -294,7 +294,7 @@ final class DashSession {
             lock.unlock()
             log("Dash STREAM_START: sending an IDR.")
             emit(.streamStart)
-            emit(.state(.streaming, "กำลังส่งภาพขึ้นจอ"))
+            emit(.state(.streaming, String(localized: "กำลังส่งภาพขึ้นจอ")))
         case (4, 1):
             // The frame format the dash negotiated: [supportExtendProtocol, plain framing applied].
             let bytes = [UInt8](payload)
@@ -313,7 +313,7 @@ final class DashSession {
             let landed = bytes.dropFirst().first == 1
             log("Dash has not asked for video; asked it to show the phone's page (SWITCH_FRONT, try \(attempt)\(landed ? "" : ", not sent")).")
             if attempt >= 4 {
-                emit(.state(.waitingForDash, "จอยังไม่ขอภาพ ลองเลือกเมนูเชื่อมต่อมือถือ (ฉายภาพ) บนจอรถ"))
+                emit(.state(.waitingForDash, String(localized: "จอยังไม่ขอภาพ ลองเลือกเมนูเชื่อมต่อมือถือ (ฉายภาพ) บนจอรถ")))
             }
         case (2, 0x201D1):
             log("Dash acknowledged SWITCH_FRONT (0x201D1).")

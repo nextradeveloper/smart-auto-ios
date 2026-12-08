@@ -59,7 +59,7 @@ struct TripsView: View {
             get: { !pendingDeletes.isEmpty }, set: { if !$0 { pendingDeletes = [] } }
         ), titleVisibility: .visible) {
             let ids = pendingDeletes
-            Button("ลบ \(ids.count) ทริป", role: .destructive) {
+            Button(String(localized: "ลบ \(String(describing: ids.count)) ทริป"), role: .destructive) {
                 pendingDeletes = []
                 for id in ids { recorder.delete(id) }
             }
@@ -73,9 +73,9 @@ struct TripsView: View {
         let calendar = Calendar.current
         let month = recorder.trips.filter { calendar.isDate($0.start, equalTo: Date(), toGranularity: .month) }
         return HStack(spacing: 0) {
-            RideStat(value: RideFormat.kilometers(month.reduce(0) { $0 + $1.distance }), label: "เดือนนี้")
-            RideStat(value: "\(month.count)", label: "ทริป")
-            RideStat(value: RideFormat.duration(month.reduce(0) { $0 + $1.movingTime }), label: "เวลาขี่")
+            RideStat(value: RideFormat.kilometers(month.reduce(0) { $0 + $1.distance }), label: String(localized: "เดือนนี้"))
+            RideStat(value: "\(month.count)", label: String(localized: "ทริป"))
+            RideStat(value: RideFormat.duration(month.reduce(0) { $0 + $1.movingTime }), label: String(localized: "เวลาขี่"))
         }
         .padding(.vertical, 4)
     }
@@ -146,19 +146,19 @@ struct TripDetailView: View {
             }
             Section {
                 HStack(spacing: 0) {
-                    RideStat(value: RideFormat.kilometers(trip.distance), label: "ระยะทาง")
-                    RideStat(value: RideFormat.duration(trip.movingTime), label: "เวลาขี่")
-                    RideStat(value: RideFormat.speed(trip.averageSpeed), label: "เฉลี่ย กม./ชม.")
+                    RideStat(value: RideFormat.kilometers(trip.distance), label: String(localized: "ระยะทาง"))
+                    RideStat(value: RideFormat.duration(trip.movingTime), label: String(localized: "เวลาขี่"))
+                    RideStat(value: RideFormat.speed(trip.averageSpeed), label: String(localized: "เฉลี่ย กม./ชม."))
                 }
                 .padding(.vertical, 6)
                 HStack(spacing: 0) {
-                    RideStat(value: RideFormat.speed(trip.maxSpeed), label: "สูงสุด กม./ชม.")
-                    RideStat(value: RideFormat.lean(trip.maxLeanLeft), label: "เอียงซ้ายสุด")
-                    RideStat(value: RideFormat.lean(trip.maxLeanRight), label: "เอียงขวาสุด")
+                    RideStat(value: RideFormat.speed(trip.maxSpeed), label: String(localized: "สูงสุด กม./ชม."))
+                    RideStat(value: RideFormat.lean(trip.maxLeanLeft), label: String(localized: "เอียงซ้ายสุด"))
+                    RideStat(value: RideFormat.lean(trip.maxLeanRight), label: String(localized: "เอียงขวาสุด"))
                 }
                 .padding(.vertical, 6)
             } footer: {
-                Text("\(RideFormat.day(trip.start)) – \(RideFormat.clock(trip.end)) · มุมเอียงเป็นค่าประมาณจากความเร็วและการเลี้ยว")
+                Text(String(localized: "\(String(describing: RideFormat.day(trip.start))) – \(String(describing: RideFormat.clock(trip.end))) · มุมเอียงเป็นค่าประมาณจากความเร็วและการเลี้ยว"))
             }
 
             Section("เร็วเกินกำหนด") {
@@ -192,8 +192,8 @@ struct TripDetailView: View {
                 } header: {
                     Text("ถนนที่ผ่าน")
                 } footer: {
-                    Text("ความเร็วจำกัดจาก OpenStreetMap ถนนที่ไม่มีข้อมูลใช้ \(Int(assumedLimit)) กม./ชม. (วงเทา) " +
-                         "ตั้งได้ในหน้าทริป · ความเร็วจาก GPS ต่ำกว่าหน้าปัดรถเล็กน้อย และนับเกินเมื่อเกิน \(Int(TripRoads.tolerance)) กม./ชม. ขึ้นไป")
+                    Text(String(localized: "ความเร็วจำกัดจาก OpenStreetMap ถนนที่ไม่มีข้อมูลใช้ \(String(describing: Int(assumedLimit))) กม./ชม. (วงเทา) ") +
+                         String(localized: "ตั้งได้ในหน้าทริป · ความเร็วจาก GPS ต่ำกว่าหน้าปัดรถเล็กน้อย และนับเกินเมื่อเกิน \(String(describing: Int(TripRoads.tolerance))) กม./ชม. ขึ้นไป"))
                 }
             }
 
@@ -243,7 +243,7 @@ struct TripDetailView: View {
             roads = found
             analyze()
         } catch {
-            roadsError = "ดูถนนที่ผ่านไม่ได้: \(error.localizedDescription)"
+            roadsError = String(localized: "ดูถนนที่ผ่านไม่ได้: \(String(describing: error.localizedDescription))")
         }
     }
 
@@ -291,7 +291,7 @@ private struct RoadRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(road.name)
                     .lineLimit(1)
-                Text("\(RideFormat.distance(road.distance)) · เฉลี่ย \(RideFormat.speed(road.averageSpeed)) · สูงสุด \(RideFormat.speed(road.maxSpeed)) กม./ชม.")
+                Text(String(localized: "\(String(describing: RideFormat.distance(road.distance))) · เฉลี่ย \(String(describing: RideFormat.speed(road.averageSpeed))) · สูงสุด \(String(describing: RideFormat.speed(road.maxSpeed))) กม./ชม."))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -349,7 +349,7 @@ private struct TripMapView: UIViewRepresentable {
                 over.title = "over"
                 view.addOverlay(over)
             }
-            for (coordinate, title) in [(coordinates[0], "เริ่ม"), (coordinates[coordinates.count - 1], "จบ")] {
+            for (coordinate, title) in [(coordinates[0], String(localized: "เริ่ม")), (coordinates[coordinates.count - 1], String(localized: "จบ"))] {
                 let pin = MKPointAnnotation()
                 pin.coordinate = coordinate
                 pin.title = title
@@ -390,7 +390,7 @@ private struct TripMapView: UIViewRepresentable {
 /// Numbers for the ride and fuel pages, in Thai.
 enum RideFormat {
     static func kilometers(_ meters: Double) -> String {
-        String(format: meters < 100_000 ? "%.1f กม." : "%.0f กม.", meters / 1000)
+        String(format: meters < 100_000 ? NSLocalizedString("%.1f กม.", comment: "") : NSLocalizedString("%.0f กม.", comment: ""), meters / 1000)
     }
 
     static func speed(_ metersPerSecond: Double) -> String {
@@ -404,8 +404,8 @@ enum RideFormat {
     /// "45 นาที" or "2 ชม. 05 นาที".
     static func duration(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())
-        if minutes < 60 { return "\(minutes) นาที" }
-        return String(format: "%d ชม. %02d นาที", minutes / 60, minutes % 60)
+        if minutes < 60 { return String(localized: "\(String(describing: minutes)) นาที") }
+        return String(format: NSLocalizedString("%d ชม. %02d นาที", comment: ""), minutes / 60, minutes % 60)
     }
 
     /// "8 พ.ย. 14:20".
@@ -424,6 +424,6 @@ enum RideFormat {
     }
 
     static func baht(_ value: Double) -> String {
-        value >= 100 ? "฿\(Int(value.rounded()))" : String(format: "฿%.2f", value)
+        value >= 100 ? String(localized: "฿\(String(describing: Int(value.rounded())))") : String(format: NSLocalizedString("฿%.2f", comment: ""), value)
     }
 }

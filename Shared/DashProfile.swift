@@ -46,7 +46,7 @@ struct DashProfile: Identifiable, Equatable {
     static let zontesG = DashProfile(
         id: "zontes_368g_g",
         title: "Zontes 368G (G)",
-        detail: "เหมือนแอป ZONTES ทางการที่สุด: เวอร์ชัน 1.12 (3034) และส่ง supportFunction คืนจอ",
+        detail: String(localized: "เหมือนแอป ZONTES ทางการที่สุด: เวอร์ชัน 1.12 (3034) และส่ง supportFunction คืนจอ"),
         clientPackage: "tayo.com.ZontesIntelligence",
         clientVersionCode: 3034,
         clientVersionFingerprint: "V:1.12(3034)--ONLINE",
@@ -56,8 +56,8 @@ struct DashProfile: Identifiable, Equatable {
 
     static let zontesH = DashProfile(
         id: "zontes_368g_h",
-        title: "Zontes 368G (H) - แนะนำ",
-        detail: "ตัวตนแอป ZONTES และบอกจอทุก 1 วินาทีว่าแอปเปิดอยู่ (0x20020) ทางช่อง CAR_DATA แบบแอปทางการ",
+        title: String(localized: "Zontes 368G (H) - แนะนำ"),
+        detail: String(localized: "ตัวตนแอป ZONTES และบอกจอทุก 1 วินาทีว่าแอปเปิดอยู่ (0x20020) ทางช่อง CAR_DATA แบบแอปทางการ"),
         clientPackage: "tayo.com.ZontesIntelligence",
         clientVersionCode: 3034,
         clientVersionFingerprint: "V:1.12(3034)--ONLINE",
@@ -70,8 +70,8 @@ struct DashProfile: Identifiable, Equatable {
     /// working: the CFMOTO app's package at versionCode 126, plus the same Zontes app state.
     static let zontesI = DashProfile(
         id: "zontes_368g_i",
-        title: "Zontes 368G (I) - แบบ RideScreen",
-        detail: "ตัวตนแอป CFMOTO แบบแอป RideScreen AA ที่ใช้กับ 368 ได้ และบอกจอว่าแอปเปิดอยู่ (0x20020)",
+        title: String(localized: "Zontes 368G (I) - แบบ RideScreen"),
+        detail: String(localized: "ตัวตนแอป CFMOTO แบบแอป RideScreen AA ที่ใช้กับ 368 ได้ และบอกจอว่าแอปเปิดอยู่ (0x20020)"),
         clientPackage: "com.cfmoto.cfmotointernational",
         clientVersionCode: 126,
         clientVersionFingerprint: "opencfmoto-poc",
@@ -83,7 +83,7 @@ struct DashProfile: Identifiable, Equatable {
     static let zontesF = DashProfile(
         id: "zontes_368g_f",
         title: "Zontes 368G (F)",
-        detail: "ตัวตนแอป ZONTES เวอร์ชัน 1.12 (3034)",
+        detail: String(localized: "ตัวตนแอป ZONTES เวอร์ชัน 1.12 (3034)"),
         clientPackage: "tayo.com.ZontesIntelligence",
         clientVersionCode: 3034,
         clientVersionFingerprint: "V:1.12(3034)--ONLINE",
@@ -94,7 +94,7 @@ struct DashProfile: Identifiable, Equatable {
     static let zontesE = DashProfile(
         id: "zontes_368g_e",
         title: "Zontes 368G (E)",
-        detail: "ตัวตนแอป ZONTES กับเวอร์ชันเริ่มต้นของไลบรารี",
+        detail: String(localized: "ตัวตนแอป ZONTES กับเวอร์ชันเริ่มต้นของไลบรารี"),
         clientPackage: "tayo.com.ZontesIntelligence",
         clientVersionCode: 0,
         clientVersionFingerprint: "",

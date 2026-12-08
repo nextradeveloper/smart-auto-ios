@@ -2,6 +2,7 @@
 name: SmartAuto
 options:
   bundleIdPrefix: com.nextradeveloper
+  developmentLanguage: th
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -176,6 +177,7 @@ targets:
       - path: SmartAutoWidgets
       - path: SmartAutoIntents
       - path: Shared/AppConstants.swift
+      - path: Shared/Localizable.xcstrings
     info:
       path: SmartAutoWidgets/Info.plist
       properties:

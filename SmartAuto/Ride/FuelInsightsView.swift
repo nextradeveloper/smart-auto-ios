@@ -38,10 +38,10 @@ struct FuelInsightsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
-                        Eyebrow("ความประหยัดเฉลี่ย")
+                        Eyebrow(String(localized: "ความประหยัดเฉลี่ย"))
                         Spacer()
                         if !stats.series.isEmpty {
-                            Text("\(stats.series.count) ถัง")
+                            Text(String(localized: "\(String(describing: stats.series.count)) ถัง"))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
@@ -67,11 +67,11 @@ struct FuelInsightsView: View {
                 Divider().overlay(Color.white.opacity(0.06))
 
                 HStack(spacing: 0) {
-                    Figure(label: "ต่อกิโลเมตร", value: stats.bahtPerKm.map { String(format: "฿%.2f", $0) } ?? "–")
+                    Figure(label: String(localized: "ต่อกิโลเมตร"), value: stats.bahtPerKm.map { String(format: NSLocalizedString("฿%.2f", comment: ""), $0) } ?? "–")
                     FigureRule()
-                    Figure(label: "เดือนนี้", value: months.last.map { FuelText.baht($0.baht) } ?? "–")
+                    Figure(label: String(localized: "เดือนนี้"), value: months.last.map { FuelText.baht($0.baht) } ?? "–")
                     FigureRule()
-                    Figure(label: "ลิตรเดือนนี้", value: months.last.map { FuelText.one($0.liters) } ?? "–")
+                    Figure(label: String(localized: "ลิตรเดือนนี้"), value: months.last.map { FuelText.one($0.liters) } ?? "–")
                 }
             }
         }
@@ -82,13 +82,13 @@ struct FuelInsightsView: View {
         if let last = stats.series.last, let overall = stats.overallKmPerLiter, stats.series.count >= 2 {
             let difference = last.kmPerLiter - overall
             HStack(spacing: 6) {
-                Text("ถังล่าสุด \(FuelText.one(last.kmPerLiter))")
+                Text(String(localized: "ถังล่าสุด \(String(describing: FuelText.one(last.kmPerLiter)))"))
                     .foregroundStyle(.secondary)
                 if abs(difference) >= 0.1 {
                     Label(FuelText.one(abs(difference)), systemImage: difference > 0 ? "arrow.up.right" : "arrow.down.right")
                         .labelStyle(TightLabel())
                         .foregroundStyle(difference > 0 ? AppTheme.accent : Color.secondary)
-                    Text(difference > 0 ? "ประหยัดกว่าเฉลี่ย" : "กินกว่าเฉลี่ย")
+                    Text(difference > 0 ? String(localized: "ประหยัดกว่าเฉลี่ย") : String(localized: "กินกว่าเฉลี่ย"))
                         .foregroundStyle(.secondary)
                 } else {
                     Text("· เท่าค่าเฉลี่ย").foregroundStyle(.secondary)
@@ -124,7 +124,7 @@ struct FuelInsightsView: View {
         return AppPanel {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Eyebrow("กม./ลิตร แต่ละถัง")
+                    Eyebrow(String(localized: "กม./ลิตร แต่ละถัง"))
                     Spacer()
                     Picker("ช่วง", selection: $range) {
                         ForEach(TankRange.allCases) { Text($0.title).tag($0) }
@@ -140,7 +140,7 @@ struct FuelInsightsView: View {
                             .numericTransition()
                         Text("กม./ลิตร").font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        Text("\(FuelText.date(shown.date)) · \(Int(shown.distance.rounded())) กม. · \(FuelText.one(shown.liters)) ลิตร")
+                        Text(String(localized: "\(String(describing: FuelText.date(shown.date))) · \(String(describing: Int(shown.distance.rounded()))) กม. · \(String(describing: FuelText.one(shown.liters))) ลิตร"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -151,27 +151,27 @@ struct FuelInsightsView: View {
 
                 Chart {
                     ForEach(points) { point in
-                        LineMark(x: .value("วันที่", point.date), y: .value("กม./ลิตร", point.kmPerLiter))
+                        LineMark(x: .value(String(localized: "วันที่"), point.date), y: .value(String(localized: "กม./ลิตร"), point.kmPerLiter))
                             .interpolationMethod(.monotone)
                             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                             .foregroundStyle(AppTheme.accent)
-                        PointMark(x: .value("วันที่", point.date), y: .value("กม./ลิตร", point.kmPerLiter))
+                        PointMark(x: .value(String(localized: "วันที่"), point.date), y: .value(String(localized: "กม./ลิตร"), point.kmPerLiter))
                             .symbol {
                                 TankDot(fromTrips: point.fromTrips, emphasised: point.id == shown?.id)
                             }
                     }
                     if let overall = stats.overallKmPerLiter {
-                        RuleMark(y: .value("เฉลี่ย", overall))
+                        RuleMark(y: .value(String(localized: "เฉลี่ย"), overall))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                             .foregroundStyle(Color.white.opacity(0.28))
                             .annotation(position: .top, alignment: .leading, spacing: 2) {
-                                Text("เฉลี่ย \(FuelText.one(overall))")
+                                Text(String(localized: "เฉลี่ย \(String(describing: FuelText.one(overall)))"))
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                     }
                     if let selected {
-                        RuleMark(x: .value("วันที่", selected.date))
+                        RuleMark(x: .value(String(localized: "วันที่"), selected.date))
                             .lineStyle(StrokeStyle(lineWidth: 1))
                             .foregroundStyle(Color.white.opacity(0.2))
                     }
@@ -232,7 +232,7 @@ struct FuelInsightsView: View {
 
         return AppPanel {
             VStack(alignment: .leading, spacing: 12) {
-                Eyebrow("ค่าน้ำมันรายเดือน")
+                Eyebrow(String(localized: "ค่าน้ำมันรายเดือน"))
 
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let selected {
@@ -240,7 +240,7 @@ struct FuelInsightsView: View {
                             .font(.title2.weight(.semibold).monospacedDigit())
                             .numericTransition()
                         Spacer()
-                        Text("\(FuelText.month(selected.month)) · \(FuelText.one(selected.liters)) ลิตร")
+                        Text(String(localized: "\(String(describing: FuelText.month(selected.month))) · \(String(describing: FuelText.one(selected.liters))) ลิตร"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     } else {
@@ -249,7 +249,7 @@ struct FuelInsightsView: View {
                             .numericTransition()
                         Text("6 เดือน").font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        Text("เฉลี่ย \(FuelText.baht(total / Double(max(active, 1))))/เดือน")
+                        Text(String(localized: "เฉลี่ย \(String(describing: FuelText.baht(total / Double(max(active, 1)))))/เดือน"))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -257,8 +257,8 @@ struct FuelInsightsView: View {
                 .animation(.easeOut(duration: 0.2), value: selectedMonth)
 
                 Chart(months) { month in
-                    BarMark(x: .value("เดือน", month.month, unit: .month),
-                            y: .value("บาท", month.baht * reveal),
+                    BarMark(x: .value(String(localized: "เดือน"), month.month, unit: .month),
+                            y: .value(String(localized: "บาท"), month.baht * reveal),
                             width: .ratio(0.5))
                         .cornerRadius(3)
                         .foregroundStyle(month.month == highlighted ? AppTheme.accent : Color.white.opacity(0.16))
@@ -307,9 +307,9 @@ private enum TankRange: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .six: return "6 ถัง"
-        case .twelve: return "12 ถัง"
-        case .all: return "ทั้งหมด"
+        case .six: return String(localized: "6 ถัง")
+        case .twelve: return String(localized: "12 ถัง")
+        case .all: return String(localized: "ทั้งหมด")
         }
     }
 }
@@ -352,7 +352,7 @@ private struct EfficiencyScale: View {
             }
             .frame(height: 16)
             HStack {
-                Text("ต่ำสุด \(FuelText.one(low))")
+                Text(String(localized: "ต่ำสุด \(String(describing: FuelText.one(low)))"))
                 Spacer()
                 HStack(spacing: 10) {
                     HStack(spacing: 4) {
@@ -365,13 +365,13 @@ private struct EfficiencyScale: View {
                     }
                 }
                 Spacer()
-                Text("สูงสุด \(FuelText.one(high))")
+                Text(String(localized: "สูงสุด \(String(describing: FuelText.one(high)))"))
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("ต่ำสุด \(FuelText.one(low)) สูงสุด \(FuelText.one(high)) เฉลี่ย \(FuelText.one(average)) ถังล่าสุด \(FuelText.one(latest)) กิโลเมตรต่อลิตร")
+        .accessibilityLabel(String(localized: "ต่ำสุด \(String(describing: FuelText.one(low))) สูงสุด \(String(describing: FuelText.one(high))) เฉลี่ย \(String(describing: FuelText.one(average))) ถังล่าสุด \(String(describing: FuelText.one(latest))) กิโลเมตรต่อลิตร"))
     }
 }
 
@@ -457,7 +457,7 @@ private enum FuelText {
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = 0
-        return "฿" + (formatter.string(from: NSNumber(value: value.rounded())) ?? "\(Int(value.rounded()))")
+        return String(localized: "฿") + (formatter.string(from: NSNumber(value: value.rounded())) ?? "\(Int(value.rounded()))")
     }
 
     static func date(_ date: Date) -> String { format(date, "dMMM") }

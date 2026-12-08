@@ -39,7 +39,7 @@ struct TripSummary: Codable, Identifiable, Equatable {
         case let (start?, end?) where start != end: return "\(start) → \(end)"
         case let (start?, _): return start
         case let (nil, end?): return end
-        default: return "ทริป"
+        default: return String(localized: "ทริป")
         }
     }
 }
@@ -410,7 +410,7 @@ final class TripRecorder: ObservableObject {
     }
 
     func deleteAll() throws {
-        guard !active else { throw ZontesError.message("ปิดจอรถและหยุดบันทึกทริปก่อนลบประวัติ") }
+        guard !active else { throw ZontesError.message(String(localized: "ปิดจอรถและหยุดบันทึกทริปก่อนลบประวัติ")) }
         try TripStore.deleteAll()
         builder = TripBuilder()
         trips = []

@@ -68,18 +68,18 @@ struct ReceiverConfiguration {
     func validate() throws {
         var parsed = in_addr()
         guard inet_pton(AF_INET, address, &parsed) == 1, Self.localIPv4Addresses().contains(address) else {
-            throw ConfigurationError("ยังไม่ได้ต่อ Wi-Fi ของรถ")
+            throw ConfigurationError(String(localized: "ยังไม่ได้ต่อ Wi-Fi ของรถ"))
         }
         // Even, within 320…3840 per side; the requested CarPlay frame rate is 30–60 in steps of 5.
         guard (320...3840).contains(width), (320...3840).contains(height), width % 2 == 0, height % 2 == 0,
               (30...60).contains(maxFPS), maxFPS % 5 == 0, (100...400).contains(widthPhysicalMM) else {
-            throw ConfigurationError("ขนาดจอ CarPlay ไม่ถูกต้อง")
+            throw ConfigurationError(String(localized: "ขนาดจอ CarPlay ไม่ถูกต้อง"))
         }
         guard !ssid.isEmpty, ssid.utf8.count <= 32 else {
-            throw ConfigurationError("ใส่ชื่อ Wi-Fi ของรถก่อน")
+            throw ConfigurationError(String(localized: "ใส่ชื่อ Wi-Fi ของรถก่อน"))
         }
         guard password.isEmpty || (8...63).contains(password.utf8.count) else {
-            throw ConfigurationError("รหัส Wi-Fi ต้องยาว 8–63 ตัว (เว้นว่างถ้าไม่มีรหัส)")
+            throw ConfigurationError(String(localized: "รหัส Wi-Fi ต้องยาว 8–63 ตัว (เว้นว่างถ้าไม่มีรหัส)"))
         }
     }
 }

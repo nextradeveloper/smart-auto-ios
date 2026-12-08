@@ -24,19 +24,19 @@ enum ProximityLevel: Int, Equatable {
 
     var title: String {
         switch self {
-        case .far: return "ไกล"
-        case .medium: return "ปานกลาง"
-        case .near: return "ใกล้"
-        case .veryClose: return "ใกล้มาก"
+        case .far: return String(localized: "ไกล")
+        case .medium: return String(localized: "ปานกลาง")
+        case .near: return String(localized: "ใกล้")
+        case .veryClose: return String(localized: "ใกล้มาก")
         }
     }
 
     var distanceText: String {
         switch self {
-        case .far: return "มากกว่า 30 ม."
-        case .medium: return "ประมาณ 20 ม."
-        case .near: return "ประมาณ 10 ม."
-        case .veryClose: return "น้อยกว่า 3 ม."
+        case .far: return String(localized: "มากกว่า 30 ม.")
+        case .medium: return String(localized: "ประมาณ 20 ม.")
+        case .near: return String(localized: "ประมาณ 10 ม.")
+        case .veryClose: return String(localized: "น้อยกว่า 3 ม.")
         }
     }
 
@@ -117,8 +117,8 @@ struct FindVehicleView: View {
             Button("ยกเลิก", role: .cancel) {}
         } message: {
             Text(bluetooth.isLocked == false
-                 ? "รถจะล็อกเพื่อส่งเสียงและไฟ ตรวจสอบว่าพร้อมล็อกรถก่อนดำเนินการ"
-                 : "แอปจะปลดล็อกแล้วล็อกกลับเพื่อส่งเสียงและไฟ อยู่ใกล้รถจนยืนยันการล็อกกลับได้")
+                 ? String(localized: "รถจะล็อกเพื่อส่งเสียงและไฟ ตรวจสอบว่าพร้อมล็อกรถก่อนดำเนินการ")
+                 : String(localized: "แอปจะปลดล็อกแล้วล็อกกลับเพื่อส่งเสียงและไฟ อยู่ใกล้รถจนยืนยันการล็อกกลับได้"))
         }
         .onAppear { start() }
         .onDisappear { stop() }
@@ -158,10 +158,10 @@ struct FindVehicleView: View {
             Text(vehicleName.uppercased())
                 .font(.headline)
             if let spot = parking.spot {
-                Text("จอดไว้เมื่อ \(Self.timeText(spot.date)) · \(spot.source.title)")
+                Text(String(localized: "จอดไว้เมื่อ \(String(describing: Self.timeText(spot.date))) · \(String(describing: spot.source.title))"))
                     .font(.subheadline)
                 if let here = parking.currentLocation {
-                    Text("ห่างจากคุณ \(Self.distanceText(here.distance(from: spot.location)))")
+                    Text(String(localized: "ห่างจากคุณ \(String(describing: Self.distanceText(here.distance(from: spot.location))))"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.cyan)
                 }
@@ -186,9 +186,9 @@ struct FindVehicleView: View {
     private var permissionNote: some View {
         switch parking.authorization {
         case .denied, .restricted:
-            settingsNote("แอปยังไม่ได้รับสิทธิ์ตำแหน่ง จึงจำจุดจอดไม่ได้")
+            settingsNote(String(localized: "แอปยังไม่ได้รับสิทธิ์ตำแหน่ง จึงจำจุดจอดไม่ได้"))
         case .authorizedWhenInUse:
-            settingsNote("เลือกตำแหน่งเป็น \"ตลอดเวลา\" เพื่อให้จำจุดจอดได้แม้ไม่ได้เปิดแอป")
+            settingsNote(String(localized: "เลือกตำแหน่งเป็น \"ตลอดเวลา\" เพื่อให้จำจุดจอดได้แม้ไม่ได้เปิดแอป"))
         default:
             EmptyView()
         }
@@ -257,23 +257,23 @@ struct FindVehicleView: View {
     private var actions: some View {
         VStack(spacing: 10) {
             actionButton(
-                title: "ให้รถส่งเสียงและกระพริบไฟ",
+                title: String(localized: "ให้รถส่งเสียงและกระพริบไฟ"),
                 systemImage: "speaker.wave.2.fill",
                 isWorking: isSignalling || bluetooth.signalInProgress,
                 isProminent: true
             ) { confirmsSignal = true }
             .disabled(!bluetooth.status.isPositive || isSignalling || bluetooth.signalInProgress || isRelocking || bluetooth.requiresRelock || bluetooth.commandInProgress != nil)
 
-            Text(signalError ?? "ใช้ได้เมื่ออยู่ในระยะ Bluetooth · รถจะปลดล็อกแล้วล็อกกลับทันทีเพื่อส่งเสียงและไฟ")
+            Text(signalError ?? String(localized: "ใช้ได้เมื่ออยู่ในระยะ Bluetooth · รถจะปลดล็อกแล้วล็อกกลับทันทีเพื่อส่งเสียงและไฟ"))
                 .font(.caption)
                 .foregroundStyle(signalError == nil ? Color.secondary : Color.orange)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if let spot = parking.spot {
-                actionButton(title: "นำทางไปที่รถ", systemImage: "figure.walk") { navigate(to: spot) }
+                actionButton(title: String(localized: "นำทางไปที่รถ"), systemImage: "figure.walk") { navigate(to: spot) }
             }
 
-            actionButton(title: "บันทึกตำแหน่งนี้เป็นจุดจอด", systemImage: "mappin.and.ellipse") {
+            actionButton(title: String(localized: "บันทึกตำแหน่งนี้เป็นจุดจอด"), systemImage: "mappin.and.ellipse") {
                 parking.saveCurrentLocation()
             }
             .disabled(parking.manualSaveState == .saving)
@@ -283,19 +283,19 @@ struct FindVehicleView: View {
 
     private var bluetoothHelp: String {
         switch bluetooth.status {
-        case .poweredOff: return "Bluetooth ปิดอยู่ เปิด Bluetooth ในตั้งค่า iOS ก่อนค้นหารถ"
-        case .unauthorized: return "ยังไม่ได้รับสิทธิ์ Bluetooth อนุญาตในตั้งค่าแอปก่อนค้นหารถ"
-        case .unavailable: return "Bluetooth ยังไม่พร้อมใช้งาน ลองตรวจ Bluetooth ในตั้งค่า iOS"
-        case .scanning: return "กำลังค้นหารถผ่าน Bluetooth อยู่ใกล้รถเพื่อเชื่อมต่อ"
-        case .connecting: return "พบรถแล้ว กำลังเชื่อมต่อ Bluetooth"
-        case .ready: return "ยังไม่พบรถ อยู่ใกล้รถแล้วค้นหาอีกครั้ง"
-        case .connected: return "กำลังวัดสัญญาณ…"
+        case .poweredOff: return String(localized: "Bluetooth ปิดอยู่ เปิด Bluetooth ในตั้งค่า iOS ก่อนค้นหารถ")
+        case .unauthorized: return String(localized: "ยังไม่ได้รับสิทธิ์ Bluetooth อนุญาตในตั้งค่าแอปก่อนค้นหารถ")
+        case .unavailable: return String(localized: "Bluetooth ยังไม่พร้อมใช้งาน ลองตรวจ Bluetooth ในตั้งค่า iOS")
+        case .scanning: return String(localized: "กำลังค้นหารถผ่าน Bluetooth อยู่ใกล้รถเพื่อเชื่อมต่อ")
+        case .connecting: return String(localized: "พบรถแล้ว กำลังเชื่อมต่อ Bluetooth")
+        case .ready: return String(localized: "ยังไม่พบรถ อยู่ใกล้รถแล้วค้นหาอีกครั้ง")
+        case .connected: return String(localized: "กำลังวัดสัญญาณ…")
         }
     }
 
     private var lockRecovery: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(bluetooth.requiresRelock ? "ยังยืนยันการล็อกกลับไม่ได้" : "รถยังปลดล็อกอยู่", systemImage: "exclamationmark.triangle.fill")
+            Label(bluetooth.requiresRelock ? String(localized: "ยังยืนยันการล็อกกลับไม่ได้") : String(localized: "รถยังปลดล็อกอยู่"), systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
                 .foregroundStyle(.orange)
             if let signalError {
@@ -305,7 +305,7 @@ struct FindVehicleView: View {
                 Text("อยู่ใกล้รถและเชื่อมต่อ Bluetooth เพื่อล็อกอีกครั้ง")
                     .font(.footnote)
             }
-            actionButton(title: "ล็อกรถอีกครั้ง", systemImage: "lock.fill", isWorking: isRelocking, isProminent: true) {
+            actionButton(title: String(localized: "ล็อกรถอีกครั้ง"), systemImage: "lock.fill", isWorking: isRelocking, isProminent: true) {
                 relock()
             }
             .disabled(!bluetooth.status.isPositive || isRelocking || bluetooth.signalInProgress || bluetooth.commandInProgress != nil)
@@ -442,13 +442,13 @@ struct FindVehicleView: View {
 
     private static func timeText(_ date: Date) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
-        if Calendar.current.isDateInToday(date) { return "วันนี้ \(time)" }
-        if Calendar.current.isDateInYesterday(date) { return "เมื่อวาน \(time)" }
+        if Calendar.current.isDateInToday(date) { return String(localized: "วันนี้ \(String(describing: time))") }
+        if Calendar.current.isDateInYesterday(date) { return String(localized: "เมื่อวาน \(String(describing: time))") }
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     private static func distanceText(_ meters: CLLocationDistance) -> String {
-        if meters < 1000 { return "\(Int(meters.rounded())) ม." }
-        return String(format: "%.1f กม.", meters / 1000)
+        if meters < 1000 { return String(localized: "\(String(describing: Int(meters.rounded()))) ม.") }
+        return String(format: NSLocalizedString("%.1f กม.", comment: ""), meters / 1000)
     }
 }

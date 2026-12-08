@@ -6,9 +6,9 @@ enum VideoQuality: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .low: return "ต่ำ (ลื่นกว่า)"
-        case .normal: return "ปกติ"
-        case .high: return "สูง (คมกว่า)"
+        case .low: return String(localized: "ต่ำ (ลื่นกว่า)")
+        case .normal: return String(localized: "ปกติ")
+        case .high: return String(localized: "สูง (คมกว่า)")
         }
     }
     var multiplier: Double {
@@ -33,14 +33,14 @@ enum BroadcastState: String, Codable {
 
     var title: String {
         switch self {
-        case .idle: return "ยังไม่เริ่ม"
-        case .searching: return "กำลังหาจอรถ"
-        case .connecting: return "กำลังเชื่อมต่อจอ"
-        case .waitingForDash: return "รอจอขอภาพ"
-        case .streaming: return "กำลังส่งภาพขึ้นจอ"
-        case .reconnecting: return "กำลังเชื่อมต่อใหม่"
-        case .failed: return "เชื่อมต่อไม่สำเร็จ"
-        case .stopped: return "หยุดส่งภาพแล้ว"
+        case .idle: return String(localized: "ยังไม่เริ่ม")
+        case .searching: return String(localized: "กำลังหาจอรถ")
+        case .connecting: return String(localized: "กำลังเชื่อมต่อจอ")
+        case .waitingForDash: return String(localized: "รอจอขอภาพ")
+        case .streaming: return String(localized: "กำลังส่งภาพขึ้นจอ")
+        case .reconnecting: return String(localized: "กำลังเชื่อมต่อใหม่")
+        case .failed: return String(localized: "เชื่อมต่อไม่สำเร็จ")
+        case .stopped: return String(localized: "หยุดส่งภาพแล้ว")
         }
     }
 }

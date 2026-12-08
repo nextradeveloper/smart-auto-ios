@@ -30,8 +30,8 @@ enum VehicleAlerts {
     static func vehicleLeftUnlocked(pke: String) {
         guard leftUnlockedEnabled else { return }
         EventLog.record("ALERT", "Bluetooth dropped with the vehicle unlocked; warning the rider.")
-        post(id: leftUnlockedID(pke), title: "รถยังไม่ได้ล็อก 🔓",
-             body: "สัญญาณ Bluetooth หลุดขณะที่รถยังปลดล็อกอยู่ กลับไปล็อกรถก่อนเดินจากไปนะ")
+        post(id: leftUnlockedID(pke), title: String(localized: "รถยังไม่ได้ล็อก 🔓"),
+             body: String(localized: "สัญญาณ Bluetooth หลุดขณะที่รถยังปลดล็อกอยู่ กลับไปล็อกรถก่อนเดินจากไปนะ"))
     }
 
     /// Back in range: the unlocked warning no longer applies.
@@ -46,8 +46,8 @@ enum VehicleAlerts {
         guard lowBatteryEnabled, shouldWarnBattery(volts: volts, lastWarned: last, now: now) else { return }
         defaults.set(now, forKey: key)
         EventLog.record("ALERT", String(format: "Battery %.1f V; warning the rider.", volts))
-        post(id: "lowBattery.\(pke)", title: "แบตเตอรี่รถอ่อน 🪫",
-             body: String(format: "แบตเตอรี่เหลือ %.1f V อาจสตาร์ทรถไม่ติด ลองขี่ให้ไกลขึ้นเพื่อชาร์จ หรือชาร์จแบตก่อนจอดนาน", volts))
+        post(id: "lowBattery.\(pke)", title: String(localized: "แบตเตอรี่รถอ่อน 🪫"),
+             body: String(format: NSLocalizedString("แบตเตอรี่เหลือ %.1f V อาจสตาร์ทรถไม่ติด ลองขี่ให้ไกลขึ้นเพื่อชาร์จ หรือชาร์จแบตก่อนจอดนาน", comment: ""), volts))
     }
 
     /// Below 12.0 V at rest; a running engine charges at 13 V and more, so it never warns then.
@@ -106,9 +106,9 @@ enum VehicleRemote {
         let monitor = VehicleBluetoothMonitor.shared
         monitor.configureFromSavedSession()
         EventLog.record("SHORTCUT", "\(action.rawValue) requested.")
-        guard monitor.hasVehicle else { throw VehicleIntentError(text: "ยังไม่ได้เชื่อมรถ เปิดแอป Smart Auto เพื่อเชื่อมรถก่อน") }
+        guard monitor.hasVehicle else { throw VehicleIntentError(text: String(localized: "ยังไม่ได้เชื่อมรถ เปิดแอป Smart Auto เพื่อเชื่อมรถก่อน")) }
         guard await monitor.waitUntilConnected(seconds: 15) else {
-            throw VehicleIntentError(text: "เชื่อมต่อ Bluetooth กับรถไม่ได้ อยู่ใกล้รถแล้วลองอีกครั้ง")
+            throw VehicleIntentError(text: String(localized: "เชื่อมต่อ Bluetooth กับรถไม่ได้ อยู่ใกล้รถแล้วลองอีกครั้ง"))
         }
         let command: VehicleCommand
         switch action {
@@ -120,7 +120,7 @@ enum VehicleRemote {
         do {
             try await monitor.send(command)
         } catch ZontesError.bluetoothPasswordRejected {
-            throw VehicleIntentError(text: "รถไม่รับรหัส Bluetooth เปิดแอป Smart Auto เพื่อใส่รหัสของรถ")
+            throw VehicleIntentError(text: String(localized: "รถไม่รับรหัส Bluetooth เปิดแอป Smart Auto เพื่อใส่รหัสของรถ"))
         } catch {
             throw VehicleIntentError(text: error.localizedDescription)
         }

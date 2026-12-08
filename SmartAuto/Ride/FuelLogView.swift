@@ -53,9 +53,9 @@ private struct FuelRow: View {
         HStack(spacing: 12) {
             FuelBrandBadge(brand: fill.shownBrand)
             VStack(alignment: .leading, spacing: 3) {
-                Text(fill.station.isEmpty ? (fill.shownBrand.map { "\($0.name) · \(fill.fuel)" } ?? "แก๊สโซฮอล์ \(fill.fuel)") : fill.station)
+                Text(fill.station.isEmpty ? (fill.shownBrand.map { "\($0.name) · \(fill.fuelName)" } ?? String(localized: "แก๊สโซฮอล์ \(fill.fuelName)")) : fill.station)
                     .lineLimit(1)
-                Text(RideFormat.day(fill.date) + (fill.full ? "" : " · ไม่เต็มถัง"))
+                Text(RideFormat.day(fill.date) + (fill.full ? "" : String(localized: " · ไม่เต็มถัง")))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -63,7 +63,7 @@ private struct FuelRow: View {
             VStack(alignment: .trailing, spacing: 3) {
                 Text(RideFormat.baht(fill.total))
                     .font(.body.weight(.semibold).monospacedDigit())
-                Text(String(format: "%.2f ลิตร", fill.liters) + (kmPerLiter.map { String(format: " · %.1f กม./ลิตร", $0) } ?? ""))
+                Text(String(format: NSLocalizedString("%.2f ลิตร", comment: ""), fill.liters) + (kmPerLiter.map { String(format: NSLocalizedString(" · %.1f กม./ลิตร", comment: ""), $0) } ?? ""))
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -102,25 +102,27 @@ struct FuelEntryView: View {
         NavigationStack {
             Form {
                 Section {
-                    numberField("ลิตร", text: $liters, field: .liters)
-                    numberField("บาท", text: $total, field: .total)
+                    numberField(String(localized: "ลิตร"), text: $liters, field: .liters)
+                    numberField(String(localized: "บาท"), text: $total, field: .total)
                 } footer: {
                     if let litersValue, let totalValue, litersValue > 0 {
-                        Text(String(format: "ลิตรละ %.2f บาท", totalValue / litersValue))
+                        Text(String(format: NSLocalizedString("ลิตรละ %.2f บาท", comment: ""), totalValue / litersValue))
                     }
                 }
                 Section {
                     Picker("น้ำมัน", selection: $fuel) {
-                        ForEach(FuelFill.fuels, id: \.self) { Text($0).tag($0) }
+                        ForEach(FuelFill.fuels, id: \.self) { fuel in
+                            Text(FuelFill.displayName(for: fuel)).tag(fuel)
+                        }
                     }
                     .pickerStyle(.segmented)
                     Toggle("เติมเต็มถัง", isOn: $full)
                 }
                 Section {
-                    numberField("เลขไมล์ (กม.)", text: $odometer, field: .odometer, decimals: false)
+                    numberField(String(localized: "เลขไมล์ (กม.)"), text: $odometer, field: .odometer, decimals: false)
                 } footer: {
                     if let last = log.lastOdometer, fill == nil {
-                        Text("ครั้งก่อน \(Int(last)) กม. · ใส่ตอนเติมเต็มถังเพื่อคำนวณ กม./ลิตร")
+                        Text(String(localized: "ครั้งก่อน \(String(describing: Int(last))) กม. · ใส่ตอนเติมเต็มถังเพื่อคำนวณ กม./ลิตร"))
                     } else {
                         Text("ใส่ตอนเติมเต็มถังเพื่อคำนวณ กม./ลิตร")
                     }
@@ -139,7 +141,7 @@ struct FuelEntryView: View {
                 }
             }
             .appListStyle()
-            .navigationTitle(fill == nil ? "บันทึกการเติม" : "แก้ไข")
+            .navigationTitle(fill == nil ? String(localized: "บันทึกการเติม") : String(localized: "แก้ไข"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

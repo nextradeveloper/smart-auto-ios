@@ -38,7 +38,7 @@ final class ZontesAPI {
         )
 
         guard string(json, "result").lowercased() == "success" else {
-            throw ZontesError.message(string(json, "failMsg", fallback: "เข้าสู่ระบบไม่สำเร็จ"))
+            throw ZontesError.message(string(json, "failMsg", fallback: String(localized: "เข้าสู่ระบบไม่สำเร็จ")))
         }
         let accessToken = string(json, "accessToken")
         guard !accessToken.isEmpty else { throw ZontesError.invalidResponse }
@@ -115,7 +115,7 @@ final class ZontesAPI {
         async let scooters = try? motorCategories(code: "010")
         let groups = [await gSeries, await large, await scooters].compactMap { $0 }
         guard !groups.isEmpty else {
-            throw ZontesError.message("โหลดรายการรุ่นรถไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่")
+            throw ZontesError.message(String(localized: "โหลดรายการรุ่นรถไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"))
         }
         var seen = Set<String>()
         return groups.flatMap { $0 }.filter { seen.insert($0.name).inserted }
@@ -174,9 +174,9 @@ final class ZontesAPI {
         } catch let error as URLError {
             switch error.code {
             case .timedOut:
-                throw ZontesError.message("เซิร์ฟเวอร์ ZONTES ไม่ตอบสนอง หากเชื่อมต่อ Wi-Fi ของรถอยู่ ให้ลองปิด Wi-Fi แล้วเข้าสู่ระบบผ่าน 4G/5G")
+                throw ZontesError.message(String(localized: "เซิร์ฟเวอร์ ZONTES ไม่ตอบสนอง หากเชื่อมต่อ Wi-Fi ของรถอยู่ ให้ลองปิด Wi-Fi แล้วเข้าสู่ระบบผ่าน 4G/5G"))
             case .cannotFindHost, .cannotConnectToHost, .notConnectedToInternet, .networkConnectionLost:
-                throw ZontesError.message("เชื่อมต่อเซิร์ฟเวอร์ ZONTES ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่")
+                throw ZontesError.message(String(localized: "เชื่อมต่อเซิร์ฟเวอร์ ZONTES ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"))
             default:
                 throw error
             }
@@ -186,7 +186,7 @@ final class ZontesAPI {
             throw error
         }
         guard (200 ... 299).contains(http.statusCode) else {
-            throw ZontesError.message("ระบบ ZONTES ไม่พร้อมใช้งาน")
+            throw ZontesError.message(String(localized: "ระบบ ZONTES ไม่พร้อมใช้งาน"))
         }
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw ZontesError.invalidResponse

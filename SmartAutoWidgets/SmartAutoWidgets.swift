@@ -158,16 +158,16 @@ struct VehicleWidgetView: View {
 
     private var lockText: String {
         switch status?.locked {
-        case true?: return "ล็อกอยู่"
-        case false?: return "ปลดล็อก"
-        case nil: return status == nil ? "ยังไม่เชื่อมรถ" : "ไม่ทราบสถานะ"
+        case true?: return String(localized: "ล็อกอยู่")
+        case false?: return String(localized: "ปลดล็อก")
+        case nil: return status == nil ? String(localized: "ยังไม่เชื่อมรถ") : String(localized: "ไม่ทราบสถานะ")
         }
     }
 
     private var lockSymbol: String { status?.locked == false ? "lock.open.fill" : "lock.fill" }
 
     private var batteryText: String {
-        status?.voltage.map { String(format: "%.1f V", $0) } ?? "แบต --"
+        status?.voltage.map { String(format: "%.1f V", $0) } ?? String(localized: "แบต --")
     }
 }
 

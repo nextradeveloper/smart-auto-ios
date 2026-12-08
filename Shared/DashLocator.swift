@@ -16,11 +16,11 @@ enum LocateFailure: Error, CustomStringConvertible {
     var description: String {
         switch self {
         case .noWifiAddress:
-            return "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)"
+            return String(localized: "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)")
         case let .noAcknowledgement(host, lastError):
-            return "จอที่ \(host) ไม่ตอบ (\(lastError)) ตรวจว่า iPhone ต่อ Wi-Fi ของรถอยู่ และเปิดสิทธิ์ Local Network ให้ Smart Auto แล้ว"
+            return String(localized: "จอที่ \(String(describing: host)) ไม่ตอบ (\(String(describing: lastError))) ตรวจว่า iPhone ต่อ Wi-Fi ของรถอยู่ และเปิดสิทธิ์ Local Network ให้ Smart Auto แล้ว")
         case .cancelled:
-            return "ยกเลิกแล้ว"
+            return String(localized: "ยกเลิกแล้ว")
         }
     }
 }
@@ -121,7 +121,7 @@ enum DashLocator {
     }
 
     static func wifiAddressDescription() -> String {
-        guard let (address, mask) = wifiIPv4() else { return "ไม่มี" }
+        guard let (address, mask) = wifiIPv4() else { return String(localized: "ไม่มี") }
         return "\(format(address)) / \(format(mask))"
     }
 

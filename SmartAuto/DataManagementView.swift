@@ -59,23 +59,23 @@ private enum DataRemoval: String, Identifiable {
 
     var title: String {
         switch self {
-        case .cache: return "ล้างแคชรูป"
-        case .parking: return "ลบจุดจอดที่บันทึกไว้"
-        case .trips: return "ลบทริปทั้งหมด"
-        case .fuel: return "ลบการเติมน้ำมันทั้งหมด"
-        case .log: return "ล้างบันทึกการทำงาน"
-        case .history: return "ลบประวัติทั้งหมด"
+        case .cache: return String(localized: "ล้างแคชรูป")
+        case .parking: return String(localized: "ลบจุดจอดที่บันทึกไว้")
+        case .trips: return String(localized: "ลบทริปทั้งหมด")
+        case .fuel: return String(localized: "ลบการเติมน้ำมันทั้งหมด")
+        case .log: return String(localized: "ล้างบันทึกการทำงาน")
+        case .history: return String(localized: "ลบประวัติทั้งหมด")
         }
     }
 
     var detail: String {
         switch self {
-        case .cache: return "ล้างภาพรถและรูปที่แอปเก็บไว้ชั่วคราว ประวัติและบัญชียังคงอยู่"
-        case .parking: return "ลบจุดจอดของรถทุกคันที่แอปเคยบันทึกในเครื่อง จุดจอดใหม่ยังบันทึกได้เมื่อมีการล็อกหรือออกห่างจากรถ"
-        case .trips: return "ลบประวัติทริป พิกัด และข้อมูลถนนของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้"
-        case .fuel: return "ลบรายการเติมน้ำมันและข้อมูลคำนวณอัตราสิ้นเปลืองของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้"
-        case .log: return "ล้าง log ที่แอปเก็บในเครื่อง บันทึกใหม่จะเกิดขึ้นตามการใช้งาน และไม่ลบสำเนาที่คุณเคยแชร์"
-        case .history: return "ลบทริป การเติมน้ำมัน จุดจอด และ log ของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้ บัญชี การตั้งค่า และแคชยังคงอยู่"
+        case .cache: return String(localized: "ล้างภาพรถและรูปที่แอปเก็บไว้ชั่วคราว ประวัติและบัญชียังคงอยู่")
+        case .parking: return String(localized: "ลบจุดจอดของรถทุกคันที่แอปเคยบันทึกในเครื่อง จุดจอดใหม่ยังบันทึกได้เมื่อมีการล็อกหรือออกห่างจากรถ")
+        case .trips: return String(localized: "ลบประวัติทริป พิกัด และข้อมูลถนนของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้")
+        case .fuel: return String(localized: "ลบรายการเติมน้ำมันและข้อมูลคำนวณอัตราสิ้นเปลืองของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้")
+        case .log: return String(localized: "ล้าง log ที่แอปเก็บในเครื่อง บันทึกใหม่จะเกิดขึ้นตามการใช้งาน และไม่ลบสำเนาที่คุณเคยแชร์")
+        case .history: return String(localized: "ลบทริป การเติมน้ำมัน จุดจอด และ log ของทุกบัญชีในเครื่อง กู้คืนจากแอปไม่ได้ บัญชี การตั้งค่า และแคชยังคงอยู่")
         }
     }
 }
@@ -143,7 +143,7 @@ struct DataManagementView: View {
         .appListStyle()
         .navigationTitle("จัดการข้อมูล")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(pendingRemoval?.title ?? "ลบข้อมูล", isPresented: Binding(
+        .confirmationDialog(pendingRemoval?.title ?? String(localized: "ลบข้อมูล"), isPresented: Binding(
             get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
         ), titleVisibility: .visible) {
             if let removal = pendingRemoval {
@@ -161,7 +161,7 @@ struct DataManagementView: View {
         .fileExporter(isPresented: $showsExporter, document: exportDocument,
                       contentType: .json, defaultFilename: "SmartAuto-history") { result in
             switch result {
-            case .success: status = "ส่งออกประวัติแล้ว"
+            case .success: status = String(localized: "ส่งออกประวัติแล้ว")
             case let .failure(failure):
                 if (failure as NSError).code != NSUserCancelledError { error = failure.localizedDescription }
             }
@@ -199,7 +199,7 @@ struct DataManagementView: View {
         guard !isWorking else { return }
         // Recheck at confirmation: auto-connect may have started since the dialog opened.
         if (removal == .trips || removal == .history) && historyInUse {
-            error = "ปิดจอรถและหยุดบันทึกทริปก่อนลบประวัติ"
+            error = String(localized: "ปิดจอรถและหยุดบันทึกทริปก่อนลบประวัติ")
             return
         }
         isWorking = true
@@ -223,9 +223,9 @@ struct DataManagementView: View {
                     AppDataFiles.clearOldRecentPlaces()
                     try await EventLog.clearAndWait()
                 }
-                status = "\(removal.title)แล้ว"
+                status = String(localized: "\(String(describing: removal.title))แล้ว")
             } catch {
-                self.error = "ดำเนินการไม่ครบ บางข้อมูลอาจถูกลบแล้ว: \(error.localizedDescription)"
+                self.error = String(localized: "ดำเนินการไม่ครบ บางข้อมูลอาจถูกลบแล้ว: \(String(describing: error.localizedDescription))")
             }
         }
     }

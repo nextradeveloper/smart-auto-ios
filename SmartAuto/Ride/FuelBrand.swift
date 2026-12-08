@@ -17,7 +17,7 @@ enum FuelBrand: String, CaseIterable, Identifiable, Codable {
         case .esso: return "Esso"
         case .susco: return "Susco"
         case .pure: return "PURE"
-        case .other: return "อื่น ๆ"
+        case .other: return String(localized: "อื่น ๆ")
         }
     }
 
@@ -65,7 +65,7 @@ struct FuelBrandBadge: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(brand?.name ?? "ปั๊มน้ำมัน")
+            .accessibilityLabel(brand?.name ?? String(localized: "ปั๊มน้ำมัน"))
     }
 }
 

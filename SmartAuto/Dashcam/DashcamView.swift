@@ -18,7 +18,7 @@ struct DashcamView: View {
             .padding(16)
             if page == .videos {
                 Picker("เลือกกล้อง", selection: $camera) {
-                    ForEach(DashcamClient.Camera.allCases) { camera in Text("กล้อง\(camera.title)").tag(camera) }
+                    ForEach(DashcamClient.Camera.allCases) { camera in Text(String(localized: "กล้อง\(String(describing: camera.title))")).tag(camera) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
@@ -77,11 +77,15 @@ private struct DashcamVideoBrowser: View {
                         Task { await library.open(camera, refresh: true) }
                     }
                 } else if library.videos.isEmpty {
-                    DashcamMessage(symbol: "video.slash", text: library.dates.isEmpty ? "ยังไม่มีคลิปจากกล้องนี้" : "ไม่มีคลิปในช่วงเวลานี้") {
+                    DashcamMessage(symbol: "video.slash", text: library.dates.isEmpty ? String(localized: "ยังไม่มีคลิปจากกล้องนี้") : String(localized: "ไม่มีคลิปในช่วงเวลานี้")) {
                         Task { await library.open(camera, refresh: true) }
                     }
                 } else {
-                    Text("\(filtered.count) คลิป\(query.isEmpty ? "" : "ที่ตรงกับคำค้น") · กล้อง\(camera.title)")
+                    let count = String(filtered.count)
+                    let cameraName = camera.title
+                    Text(query.isEmpty
+                         ? String(localized: "\(count) คลิป · กล้อง\(cameraName)")
+                         : String(localized: "\(count) คลิปที่ตรงกับคำค้น · กล้อง\(cameraName)"))
                         .font(.footnote).foregroundStyle(.secondary)
                     if let failure = library.failure {
                         Text(failure).font(.footnote).foregroundStyle(.orange)
@@ -123,7 +127,7 @@ private struct DashcamVideoBrowser: View {
                         } label: {
                             HStack(spacing: 10) {
                                 if library.loadingMore { ProgressView() }
-                                Text(library.loadingMore ? "กำลังโหลดคลิป…" : "โหลดคลิปเพิ่มในช่วงนี้")
+                                Text(library.loadingMore ? String(localized: "กำลังโหลดคลิป…") : String(localized: "โหลดคลิปเพิ่มในช่วงนี้"))
                             }
                             .frame(maxWidth: .infinity, minHeight: 44)
                         }
@@ -149,17 +153,17 @@ private struct DashcamVideoBrowser: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 44)
             }
-            .accessibilityLabel("เลือกวันที่ \(DashcamLabels.date(library.date))")
+            .accessibilityLabel(String(localized: "เลือกวันที่ \(String(describing: DashcamLabels.date(library.date)))"))
             Menu {
                 ForEach(library.times, id: \.self) { time in
                     Button(time) { Task { await library.selectTime(time) } }
                 }
             } label: {
-                Label(library.time.isEmpty ? "ไม่มีช่วงเวลา" : library.time, systemImage: "clock")
+                Label(library.time.isEmpty ? String(localized: "ไม่มีช่วงเวลา") : library.time, systemImage: "clock")
                     .frame(minHeight: 44)
             }
             .disabled(library.times.isEmpty)
-            .accessibilityLabel("เลือกช่วงเวลา \(library.time)")
+            .accessibilityLabel(String(localized: "เลือกช่วงเวลา \(String(describing: library.time))"))
         }
         .buttonStyle(.bordered)
     }
@@ -198,11 +202,11 @@ private struct DashcamPhotoBrowser: View {
                         ForEach(days, id: \.self) { date in Button(date) { day = date } }
                         Button("ไม่ระบุวันที่") { day = "unknown" }
                     } label: {
-                        Label(day == "all" ? "ทุกวันที่โหลด" : (day == "unknown" ? "ไม่ระบุวันที่" : day), systemImage: "calendar")
+                        Label(day == "all" ? String(localized: "ทุกวันที่โหลด") : (day == "unknown" ? String(localized: "ไม่ระบุวันที่") : day), systemImage: "calendar")
                             .frame(minHeight: 44)
                     }
                     .buttonStyle(.bordered)
-                    Text("\(filtered.count) ภาพ · ค้นหาในภาพที่โหลดแล้ว")
+                    Text(String(localized: "\(String(describing: filtered.count)) ภาพ · ค้นหาในภาพที่โหลดแล้ว"))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if let failure = library.failure {
@@ -212,10 +216,10 @@ private struct DashcamPhotoBrowser: View {
                 } else if library.loading && library.pictures.isEmpty {
                     DashcamLoadingRows()
                 } else if filtered.isEmpty {
-                    DashcamMessage(symbol: "photo", text: library.pictures.isEmpty ? "ยังไม่มีรูปภาพ" : "ไม่พบภาพ ลองเปลี่ยนวันที่หรือคำค้น", retry: nil)
+                    DashcamMessage(symbol: "photo", text: library.pictures.isEmpty ? String(localized: "ยังไม่มีรูปภาพ") : String(localized: "ไม่พบภาพ ลองเปลี่ยนวันที่หรือคำค้น"), retry: nil)
                 }
                 ForEach(groups, id: \.self) { group in
-                    Text(group == "unknown" ? "ไม่ระบุวันที่" : group).font(.headline)
+                    Text(group == "unknown" ? String(localized: "ไม่ระบุวันที่") : group).font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
                         ForEach(filtered.filter { ($0.dateKey ?? "unknown") == group }) { picture in
                             Button { selected = picture } label: {
@@ -224,7 +228,7 @@ private struct DashcamPhotoBrowser: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("ดูภาพ \(picture.name)")
+                            .accessibilityLabel(String(localized: "ดูภาพ \(String(describing: picture.name))"))
                         }
                     }
                 }
@@ -245,7 +249,7 @@ private struct DashcamPhotoBrowser: View {
                     } label: {
                         HStack(spacing: 10) {
                             if library.loading { ProgressView() }
-                            Text(library.loading ? "กำลังโหลดภาพ…" : "โหลดภาพก่อนหน้าเพิ่ม")
+                            Text(library.loading ? String(localized: "กำลังโหลดภาพ…") : String(localized: "โหลดภาพก่อนหน้าเพิ่ม"))
                         }
                         .frame(maxWidth: .infinity, minHeight: 44)
                     }

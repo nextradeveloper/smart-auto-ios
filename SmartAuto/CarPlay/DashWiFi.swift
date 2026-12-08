@@ -10,7 +10,7 @@ struct DashWiFiCode: Equatable {
     let password: String
 
     static let invalidCode = ZontesError.message(
-        "QR Code นี้ไม่มีชื่อและรหัส Wi-Fi ของรถ ลองสแกน QR Wi-Fi ที่จอรถแสดง หรือใส่ชื่อและรหัสเอง"
+        String(localized: "QR Code นี้ไม่มีชื่อและรหัส Wi-Fi ของรถ ลองสแกน QR Wi-Fi ที่จอรถแสดง หรือใส่ชื่อและรหัสเอง")
     )
 
     /// Reads either the official ZONTES app's form, fields split by `&` such as
@@ -86,7 +86,7 @@ enum DashWiFi {
             configuration = NEHotspotConfiguration(ssidPrefix: ssidPrefix, passphrase: password, isWEP: false)
         }
         configuration.joinOnce = false
-        let label = ssid ?? "Wi-Fi ของรถ (\(ssidPrefix)…)"
+        let label = ssid ?? String(localized: "Wi-Fi ของรถ (\(String(describing: ssidPrefix))…)")
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 NEHotspotConfigurationManager.shared.apply(configuration) { error in
@@ -96,10 +96,10 @@ enum DashWiFi {
         } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain {
             switch NEHotspotConfigurationError(rawValue: error.code) ?? .unknown {
             case .alreadyAssociated: break
-            case .userDenied: throw ZontesError.message("ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\"")
+            case .userDenied: throw ZontesError.message(String(localized: "ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\""))
             case .invalidWPAPassphrase, .invalid:
-                throw ZontesError.message("รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง")
-            default: throw ZontesError.message("ต่อ \(label) ไม่ได้ (\(error.code)) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่")
+                throw ZontesError.message(String(localized: "รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง"))
+            default: throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
             }
         }
         // apply reports success even when the password is wrong or the dash is off: check that the
@@ -114,11 +114,11 @@ enum DashWiFi {
         // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
         if let ssid {
             NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
-            throw ZontesError.message("ต่อ \(label) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\"")
+            throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\""))
         }
         // No ZT_… network in range: this bike's Wi-Fi has another name. Joined once in Settings,
         // the app recognises it from then on (gatewayIsDash) and remembers it.
-        throw ZontesError.message("ไม่เจอ Wi-Fi ของรถที่ขึ้นต้นด้วย \(ssidPrefix) ถ้า Wi-Fi รถคันนี้ชื่ออื่น ให้ต่อ Wi-Fi ของรถใน ตั้งค่า > Wi-Fi ของ iPhone ครั้งเดียว (รหัส \(defaultPassword)) แล้วกลับมากด \"เริ่ม CarPlay\" แอปจะจำไว้ใช้ครั้งต่อไป")
+        throw ZontesError.message(String(localized: "ไม่เจอ Wi-Fi ของรถที่ขึ้นต้นด้วย \(String(describing: ssidPrefix)) ถ้า Wi-Fi รถคันนี้ชื่ออื่น ให้ต่อ Wi-Fi ของรถใน ตั้งค่า > Wi-Fi ของ iPhone ครั้งเดียว (รหัส \(String(describing: defaultPassword))) แล้วกลับมากด \"เริ่ม CarPlay\" แอปจะจำไว้ใช้ครั้งต่อไป"))
     }
 
     /// Whether the Wi-Fi the phone is on is a dash's, whatever its name: the dash is the network's

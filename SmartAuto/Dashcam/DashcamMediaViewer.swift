@@ -34,7 +34,7 @@ final class DashcamPlaybackModel: ObservableObject {
                 guard let self, self.player.currentItem === item else { return }
                 self.ready = item.status == .readyToPlay
                 if item.status == .failed {
-                    self.failure = "เล่นคลิปไม่ได้ ตรวจ Wi-Fi ของรถ หรือลองดาวน์โหลดคลิป"
+                    self.failure = String(localized: "เล่นคลิปไม่ได้ ตรวจ Wi-Fi ของรถ หรือลองดาวน์โหลดคลิป")
                     self.buffering = false
                 } else {
                     self.buffering = !self.ready || self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
@@ -52,7 +52,7 @@ final class DashcamPlaybackModel: ObservableObject {
                                                                      object: item, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === item else { return }
-                self.failure = "การเล่นสะดุด ตรวจ Wi-Fi ของรถแล้วลองอีกครั้ง"
+                self.failure = String(localized: "การเล่นสะดุด ตรวจ Wi-Fi ของรถแล้วลองอีกครั้ง")
                 self.buffering = false
             }
         }
@@ -137,7 +137,7 @@ struct DashcamPlayer: View {
                                 Button("\(speed.formatted())×") { playback.setSpeed(speed) }
                             }
                         } label: { Text("\(playback.speed.formatted())×").monospacedDigit() }
-                        .accessibilityLabel("ความเร็วการเล่น \(playback.speed.formatted()) เท่า")
+                        .accessibilityLabel(String(localized: "ความเร็วการเล่น \(String(describing: playback.speed.formatted())) เท่า"))
                         Button { playback.skip(10) } label: { Label("ข้าม 10 วินาที", systemImage: "goforward.10").labelStyle(.iconOnly) }
                             .disabled(!playback.ready)
                         Button { fullscreen = true } label: { Label("เต็มจอ", systemImage: "arrow.up.left.and.arrow.down.right") }
@@ -205,7 +205,7 @@ struct DashcamPhotoViewer: View {
                 if pictures.indices.contains(index) {
                     VStack(spacing: 8) {
                         Text(pictures[index].name).font(.footnote).lineLimit(2).textSelection(.enabled)
-                        Text("\(index + 1) / \(pictures.count) · บีบหรือแตะสองครั้งเพื่อซูม")
+                        Text(String(localized: "\(String(describing: index + 1)) / \(String(describing: pictures.count)) · บีบหรือแตะสองครั้งเพื่อซูม"))
                             .font(.caption).foregroundStyle(.secondary)
                         DashcamDownloadButton(url: pictures[index].url).id(pictures[index].id)
                     }
@@ -234,7 +234,7 @@ private struct DashcamPhotoPage: View {
         Group {
             if let image { DashcamZoomImage(image: image).accessibilityLabel(picture.name) }
             else if failure {
-                DashcamMessage(symbol: "photo", text: "โหลดภาพไม่ได้ ตรวจ Wi-Fi ของรถ") { attempt += 1 }
+                DashcamMessage(symbol: "photo", text: String(localized: "โหลดภาพไม่ได้ ตรวจ Wi-Fi ของรถ")) { attempt += 1 }
             } else { ProgressView("กำลังโหลดภาพ…") }
         }
         .task(id: "\(active)-\(attempt)") {
@@ -280,10 +280,10 @@ struct DashcamDownloadButton: View {
                             guard request == id else { return }
                             saved = file
                         } catch {
-                            if !Task.isCancelled && request == id { failure = "ดาวน์โหลดไม่สำเร็จ ตรวจ Wi-Fi ของรถแล้วลองอีกครั้ง" }
+                            if !Task.isCancelled && request == id { failure = String(localized: "ดาวน์โหลดไม่สำเร็จ ตรวจ Wi-Fi ของรถแล้วลองอีกครั้ง") }
                         }
                     }
-                } label: { Label(failure == nil ? "ดาวน์โหลดไฟล์" : "ลองดาวน์โหลดอีกครั้ง", systemImage: "arrow.down.circle") }
+                } label: { Label(failure == nil ? String(localized: "ดาวน์โหลดไฟล์") : String(localized: "ลองดาวน์โหลดอีกครั้ง"), systemImage: "arrow.down.circle") }
             }
             if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
         }

@@ -142,7 +142,7 @@ enum VehicleSignalSequence {
             if let unlockFailure { throw unlockFailure }
             return
         }
-        throw ZontesError.message("ยังยืนยันการล็อกกลับไม่ได้ อยู่ใกล้รถแล้วกดล็อกรถอีกครั้ง")
+        throw ZontesError.message(String(localized: "ยังยืนยันการล็อกกลับไม่ได้ อยู่ใกล้รถแล้วกดล็อกรถอีกครั้ง"))
     }
 }
 
@@ -152,13 +152,13 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
         case unavailable, unauthorized, poweredOff, ready, scanning, connecting, connected(String)
         var title: String {
             switch self {
-            case .unavailable: return "ไม่พร้อมใช้งาน"
-            case .unauthorized: return "ไม่ได้รับอนุญาต"
-            case .poweredOff: return "ปิดอยู่"
-            case .ready: return "ยังไม่เชื่อมต่อ"
-            case .scanning: return "กำลังค้นหารถ"
-            case .connecting: return "กำลังเชื่อมต่อ"
-            case .connected: return "เชื่อมต่อแล้ว"
+            case .unavailable: return String(localized: "ไม่พร้อมใช้งาน")
+            case .unauthorized: return String(localized: "ไม่ได้รับอนุญาต")
+            case .poweredOff: return String(localized: "ปิดอยู่")
+            case .ready: return String(localized: "ยังไม่เชื่อมต่อ")
+            case .scanning: return String(localized: "กำลังค้นหารถ")
+            case .connecting: return String(localized: "กำลังเชื่อมต่อ")
+            case .connected: return String(localized: "เชื่อมต่อแล้ว")
             }
         }
         var symbol: String { isPositive ? "bolt.horizontal.circle.fill" : "antenna.radiowaves.left.and.right" }
@@ -304,20 +304,20 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
     }
 
     func send(_ command: VehicleCommand, reportsEvent: Bool = true) async throws {
-        guard !signalInProgress else { throw ZontesError.message("กำลังส่งสัญญาณและล็อกกลับ กรุณารอให้เสร็จก่อน") }
+        guard !signalInProgress else { throw ZontesError.message(String(localized: "กำลังส่งสัญญาณและล็อกกลับ กรุณารอให้เสร็จก่อน")) }
         try await sendCommand(command, reportsEvent: reportsEvent)
     }
 
     private func sendCommand(_ command: VehicleCommand, reportsEvent: Bool) async throws {
-        guard status.isPositive, writer != nil else { throw ZontesError.message("กรุณาเชื่อมต่อ Bluetooth กับรถก่อน") }
-        guard continuation == nil, commandInProgress == nil, !isCheckingPassword else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        guard status.isPositive, writer != nil else { throw ZontesError.message(String(localized: "กรุณาเชื่อมต่อ Bluetooth กับรถก่อน")) }
+        guard continuation == nil, commandInProgress == nil, !isCheckingPassword else { throw ZontesError.message(String(localized: "กำลังส่งคำสั่งอื่นอยู่")) }
         let code: String
         switch command {
         case .lock: code = "1"
         case .unlock: code = "2"
         case .fuelLid: code = "5"
         case .seat: code = "6"
-        case .find: throw ZontesError.message("ค้นหารถใช้การเชื่อมต่อระบบรถ")
+        case .find: throw ZontesError.message(String(localized: "ค้นหารถใช้การเชื่อมต่อระบบรถ"))
         }
         guard pke.count >= 6 else { throw ZontesError.invalidVehicleKey }
         commandInProgress = command
@@ -379,10 +379,10 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
     func verifyPassword(_ typed: String) async throws {
         let candidate = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard LegacyBluetoothProtocol.isValidPassword(candidate) else {
-            throw ZontesError.message("รหัส Bluetooth ต้องมี 6 ตัว")
+            throw ZontesError.message(String(localized: "รหัส Bluetooth ต้องมี 6 ตัว"))
         }
-        guard status.isPositive, writer != nil else { throw ZontesError.message("กรุณาเชื่อมต่อ Bluetooth กับรถก่อน") }
-        guard continuation == nil, commandInProgress == nil, !isCheckingPassword else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        guard status.isPositive, writer != nil else { throw ZontesError.message(String(localized: "กรุณาเชื่อมต่อ Bluetooth กับรถก่อน")) }
+        guard continuation == nil, commandInProgress == nil, !isCheckingPassword else { throw ZontesError.message(String(localized: "กำลังส่งคำสั่งอื่นอยู่")) }
         isCheckingPassword = true
         defer { isCheckingPassword = false }
         let target = pke
@@ -401,7 +401,7 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
     /// One signed action: ask for a challenge, sign with `password`, wait for the vehicle's answer.
     private func exchange(_ code: String, password: String) async throws {
         guard status.isPositive, writer != nil else { throw ZontesError.commandConnectionClosed }
-        guard continuation == nil else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        guard continuation == nil else { throw ZontesError.message(String(localized: "กำลังส่งคำสั่งอื่นอยู่")) }
         action = code
         self.password = password
         // A battery reading already asked for a challenge; its reply serves this action.
@@ -423,11 +423,11 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
                 guard let self, self.generation == current, self.operationID == operation, self.continuation != nil else { return }
                 let text: String
                 if self.phase == 2 {
-                    text = "ส่งคำสั่งแล้ว แต่ยังไม่ได้รับการยืนยัน กรุณาตรวจสอบรถก่อนลองอีกครั้ง"
+                    text = String(localized: "ส่งคำสั่งแล้ว แต่ยังไม่ได้รับการยืนยัน กรุณาตรวจสอบรถก่อนลองอีกครั้ง")
                 } else if self.notificationCount == 0 {
-                    text = "เชื่อมต่อ Bluetooth แล้ว แต่ไม่มีข้อมูลตอบกลับจากรถ กรุณาปิดแอป Zontes Smart แล้วเชื่อมต่อใหม่"
+                    text = String(localized: "เชื่อมต่อ Bluetooth แล้ว แต่ไม่มีข้อมูลตอบกลับจากรถ กรุณาปิดแอป Zontes Smart แล้วเชื่อมต่อใหม่")
                 } else {
-                    text = "ได้รับข้อมูล Bluetooth แต่ยังยืนยันตัวรถไม่ได้ (ข้อมูลที่ไม่ตรง \(self.ignoredFrameCount) รายการ) กรุณาติดต่อผู้พัฒนา"
+                    text = String(localized: "ได้รับข้อมูล Bluetooth แต่ยังยืนยันตัวรถไม่ได้ (ข้อมูลที่ไม่ตรง \(String(describing: self.ignoredFrameCount)) รายการ) กรุณาติดต่อผู้พัฒนา")
                 }
                 self.finish(ZontesError.message(text))
             }
@@ -441,8 +441,8 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
     /// locked (or unknown) vehicle is unlocked and locked again. Failed locking needs recovery. Not a
     /// parking event: the phone may be tens of metres away.
     func signal() async throws {
-        guard !signalInProgress else { throw ZontesError.message("กำลังส่งสัญญาณอยู่") }
-        guard commandInProgress == nil else { throw ZontesError.message("กำลังส่งคำสั่งอื่นอยู่") }
+        guard !signalInProgress else { throw ZontesError.message(String(localized: "กำลังส่งสัญญาณอยู่")) }
+        guard commandInProgress == nil else { throw ZontesError.message(String(localized: "กำลังส่งคำสั่งอื่นอยู่")) }
         signalInProgress = true
         defer { signalInProgress = false }
         // Set before sending: an unlock may reach the bike even if its acknowledgement is lost.
@@ -451,7 +451,7 @@ final class VehicleBluetoothMonitor: NSObject, ObservableObject {
         do {
             try await VehicleSignalSequence.run(locked: isLocked, send: { command in
                 guard self.pke == originalVehicle else {
-                    throw ZontesError.message("รถที่เชื่อมต่อเปลี่ยนไป กรุณาตรวจการล็อกของรถคันเดิม")
+                    throw ZontesError.message(String(localized: "รถที่เชื่อมต่อเปลี่ยนไป กรุณาตรวจการล็อกของรถคันเดิม"))
                 }
                 try await self.sendCommand(command, reportsEvent: false)
             })

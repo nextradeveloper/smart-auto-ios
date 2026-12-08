@@ -42,11 +42,11 @@ final class ZontesAppModel: ObservableObject {
 
     func login(account: String, password: String) async {
         guard !account.isEmpty, !password.isEmpty else {
-            message = "กรุณากรอกอีเมลและรหัสผ่าน"
+            message = String(localized: "กรุณากรอกอีเมลและรหัสผ่าน")
             return
         }
         isBusy = true
-        busyText = "กำลังเข้าสู่ระบบ…"
+        busyText = String(localized: "กำลังเข้าสู่ระบบ…")
         defer {
             isBusy = false
             busyText = ""
@@ -55,7 +55,7 @@ final class ZontesAppModel: ObservableObject {
             let newSession = try await ZontesAPI.shared.login(account: account, password: password)
             try ZontesSessionStore.save(newSession)
             session = newSession
-            busyText = "กำลังโหลดข้อมูลรถ…"
+            busyText = String(localized: "กำลังโหลดข้อมูลรถ…")
             await refresh()
         } catch {
             message = error.localizedDescription
@@ -84,6 +84,21 @@ final class ZontesAppModel: ObservableObject {
         vehicle = .bluetoothOnly(newSession)
     }
 
+    func updateArtworkModel(from code: VehiclePairingCode) throws {
+        guard var session, session.isBluetoothOnly,
+              code.pkeCode.caseInsensitiveCompare(session.carCode) == .orderedSame,
+              code.mcuID.caseInsensitiveCompare(session.mcuID) == .orderedSame else {
+            throw ZontesError.message(String(localized: "QR นี้เป็นของรถคันอื่น ใช้ QR ของรถคันที่เชื่อมอยู่"))
+        }
+        guard code.artworkItemCode != nil || code.artworkModelName != nil else {
+            throw ZontesError.message(String(localized: "QR นี้ไม่มีข้อมูลรุ่นรถ ใช้ QR แชร์รถจาก ZONTES Smart"))
+        }
+        session.artworkItemCode = code.artworkItemCode
+        session.artworkModelName = code.artworkModelName
+        try ZontesSessionStore.save(session)
+        self.session = session
+    }
+
     func refresh() async {
         await refreshVehicle(reportErrors: true)
     }
@@ -99,7 +114,7 @@ final class ZontesAppModel: ObservableObject {
         refreshTask = task
         if reportErrors {
             isBusy = true
-            busyText = "กำลังโหลดข้อมูลรถ…"
+            busyText = String(localized: "กำลังโหลดข้อมูลรถ…")
         }
         defer {
             if refreshID == id {
@@ -146,7 +161,7 @@ final class ZontesAppModel: ObservableObject {
         do {
             try await VehicleCommandClient.shared.send(command, session: session, vehicle: vehicle)
             Analytics.signal("vehicle.command", ["command": command.rawValue, "result": "ok"])
-            message = "รถตอบรับคำสั่ง “\(command.title)” แล้ว"
+            message = String(localized: "รถตอบรับคำสั่ง “\(String(describing: command.title))” แล้ว")
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             await refresh()
         } catch {
@@ -155,17 +170,45 @@ final class ZontesAppModel: ObservableObject {
         }
     }
 
-    var vehicleImageURL: URL? { selectedStyle?.imageURL ?? vehicle?.imageURL }
+    var vehicleImageURL: URL? {
+        activeSelectedStyle?.imageURL ?? vehicle?.imageURL ?? referenceArtwork?.imageURL
+    }
 
-    /// The picked style, or the catalog entry whose artwork the account uses.
-    var vehicleStyle: MotorStyle? {
-        if let selectedStyle { return selectedStyle }
-        guard let file = vehicle?.imageURL?.lastPathComponent else { return nil }
-        return motorCatalog.flatMap { $0.styles }.first { $0.imageURL.lastPathComponent == file }
+    var availableVehicleCategory: MotorCategory? {
+        if let category = referenceArtwork?.category {
+            return motorCatalog.first { $0.name == category }
+        }
+        let name = session?.isBluetoothOnly == true ? session?.artworkModelName : vehicle?.name
+        return name.flatMap { MotorCategory.match(name: $0, in: motorCatalog) }
+    }
+
+    var activeSelectedStyle: MotorStyle? {
+        guard let selectedStyle else { return nil }
+        if let category = availableVehicleCategory {
+            return category.styles.first { $0.id == selectedStyle.id }
+        }
+        guard motorCatalog.isEmpty, let session, session.isBluetoothOnly else { return nil }
+        if session.artworkItemCode == selectedStyle.itemCode { return selectedStyle }
+        let savedCategory = MotorCategory(name: selectedStyle.category, styles: [selectedStyle])
+        if let name = session.artworkModelName, MotorCategory.match(name: name, in: [savedCategory]) != nil {
+            return selectedStyle
+        }
+        return nil
+    }
+
+    var pairedArtwork: MotorStyle? { session?.isBluetoothOnly == true ? referenceArtwork : nil }
+
+    private var referenceArtwork: MotorStyle? {
+        if let itemCode = session?.artworkItemCode {
+            return motorCatalog.lazy.flatMap(\.styles).first { $0.itemCode.caseInsensitiveCompare(itemCode) == .orderedSame }
+        }
+        guard let filename = vehicle?.imageURL?.lastPathComponent, !filename.isEmpty else { return nil }
+        let matches = motorCatalog.lazy.flatMap(\.styles).filter { $0.imageURL.lastPathComponent == filename }
+        return Set(matches.map(\.category)).count == 1 ? matches.first : nil
     }
 
     var modelName: String {
-        if let category = vehicleStyle?.category, !category.isEmpty { return "ZONTES \(category)" }
+        if let category = availableVehicleCategory?.name ?? activeSelectedStyle?.category { return "ZONTES \(category)" }
         if let name = vehicle?.name, !name.isEmpty { return name }
         return "ZONTES"
     }
@@ -178,7 +221,7 @@ final class ZontesAppModel: ObservableObject {
 
     /// Model and colour under the title, without repeating it.
     var vehicleSubtitle: String? {
-        let candidate = vehicleStyle?.name ?? (vehicle?.remarkName.isEmpty == false ? modelName : nil)
+        let candidate = (activeSelectedStyle ?? referenceArtwork)?.name ?? (vehicle?.remarkName.isEmpty == false ? modelName : nil)
         guard let detail = candidate, !detail.isEmpty, detail.uppercased() != vehicleTitle.uppercased() else { return nil }
         return detail
     }
@@ -198,6 +241,7 @@ final class ZontesAppModel: ObservableObject {
     /// nil goes back to the account's artwork.
     func selectStyle(_ style: MotorStyle?) {
         guard let pke = vehicle?.carCode, !pke.isEmpty else { return }
+        if let style, availableVehicleCategory?.styles.contains(style) != true { return }
         VehicleStyleStore.save(style, pke: pke)
         selectedStyle = style
     }

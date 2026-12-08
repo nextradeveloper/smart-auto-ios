@@ -101,7 +101,7 @@ enum TripRoads {
         request.httpBody = Data(("data=" + (text.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")).utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw ZontesError.message("เซิร์ฟเวอร์แผนที่ไม่ว่าง (\(http.statusCode)) ลองใหม่อีกครั้ง")
+            throw ZontesError.message(String(localized: "เซิร์ฟเวอร์แผนที่ไม่ว่าง (\(String(describing: http.statusCode))) ลองใหม่อีกครั้ง"))
         }
         return parse(data)
     }
@@ -122,15 +122,15 @@ enum TripRoads {
         let name = tags["name:th"] ?? tags["name"]
         let ref = tags["ref"].map { $0.split(separator: ";").first.map(String.init) ?? $0 }
         switch (name, ref) {
-        case let (name?, ref?) where !name.contains(ref): return "\(name) (ทล.\(ref))"
+        case let (name?, ref?) where !name.contains(ref): return String(localized: "\(String(describing: name)) (ทล.\(String(describing: ref)))")
         case let (name?, _): return name
-        case let (nil, ref?): return "ทางหลวง \(ref)"
+        case let (nil, ref?): return String(localized: "ทางหลวง \(String(describing: ref))")
         default:
             switch tags["highway"] ?? "" {
-            case "motorway", "trunk", "primary": return "ทางหลวงไม่มีชื่อ"
-            case "residential", "living_street": return "ถนนในหมู่บ้าน"
-            case "service": return "ทางเข้าออก"
-            default: return "ถนนไม่มีชื่อ"
+            case "motorway", "trunk", "primary": return String(localized: "ทางหลวงไม่มีชื่อ")
+            case "residential", "living_street": return String(localized: "ถนนในหมู่บ้าน")
+            case "service": return String(localized: "ทางเข้าออก")
+            default: return String(localized: "ถนนไม่มีชื่อ")
             }
         }
     }
@@ -159,7 +159,7 @@ enum TripRoads {
         for index in points.indices {
             let point = points[index]
             let road = onRoad[index].map { roads[$0] }
-            let name = road?.name ?? "นอกถนนในแผนที่"
+            let name = road?.name ?? String(localized: "นอกถนนในแผนที่")
             let signed = road?.limit != nil
             let limit = road?.limit ?? assumedLimit
             let slot: Int

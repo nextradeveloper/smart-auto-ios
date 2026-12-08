@@ -120,11 +120,11 @@ struct DashWiFiScannerView: View {
         guard let data = try? await item.loadTransferable(type: Data.self),
               let texts = qrCodeTexts(inImage: data)
         else {
-            error = "เปิดรูปนี้ไม่ได้ กรุณาเลือกรูปอื่น"
+            error = String(localized: "เปิดรูปนี้ไม่ได้ กรุณาเลือกรูปอื่น")
             return
         }
         guard !texts.isEmpty else {
-            error = "ไม่พบ QR Code ในรูปนี้ ลองครอปให้เห็น QR ชัด ๆ แล้วเลือกใหม่"
+            error = String(localized: "ไม่พบ QR Code ในรูปนี้ ลองครอปให้เห็น QR ชัด ๆ แล้วเลือกใหม่")
             return
         }
         if let code = texts.lazy.compactMap({ try? DashWiFiCode.parse($0) }).first {

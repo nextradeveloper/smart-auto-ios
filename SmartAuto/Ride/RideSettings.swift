@@ -16,10 +16,10 @@ extension RideFormat {
     /// Rounded for reading at a glance: 10 m steps, then 50 m, then tenths of a kilometre.
     static func distance(_ meters: Double) -> String {
         switch meters {
-        case ..<100: return "\(max(10, Int((meters / 10).rounded()) * 10)) ม."
-        case ..<1000: return "\(Int((meters / 50).rounded()) * 50) ม."
-        case ..<10000: return String(format: "%.1f กม.", meters / 1000)
-        default: return "\(Int((meters / 1000).rounded())) กม."
+        case ..<100: return String(localized: "\(String(describing: max(10, Int((meters / 10).rounded()) * 10))) ม.")
+        case ..<1000: return String(localized: "\(String(describing: Int((meters / 50).rounded()) * 50)) ม.")
+        case ..<10000: return String(format: NSLocalizedString("%.1f กม.", comment: ""), meters / 1000)
+        default: return String(localized: "\(String(describing: Int((meters / 1000).rounded()))) กม.")
         }
     }
 }

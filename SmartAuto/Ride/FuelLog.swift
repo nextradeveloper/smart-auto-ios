@@ -24,6 +24,11 @@ struct FuelFill: Codable, Identifiable, Equatable {
     var pricePerLiter: Double { liters > 0 ? total / liters : 0 }
 
     static let fuels = ["95", "91", "E20", "เบนซิน"]
+    var fuelName: String { Self.displayName(for: fuel) }
+
+    static func displayName(for fuel: String) -> String {
+        Bundle.main.localizedString(forKey: fuel, value: fuel, table: nil)
+    }
 }
 
 /// Km per litre, the way riders measure it: from one full tank to the next, odometer difference

@@ -117,7 +117,7 @@ struct LoginView: View {
                 .padding(.vertical, 12)
                 .frame(minHeight: 44)
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("อ่าน\(item.title)")
+                .accessibilityLabel(String(localized: "อ่าน\(String(describing: item.title))"))
         }
     }
 

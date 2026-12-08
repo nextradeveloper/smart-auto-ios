@@ -12,19 +12,19 @@ enum VehicleAction: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .lock: return "ล็อกรถ"
-        case .unlock: return "ปลดล็อกรถ"
-        case .seat: return "เปิดเบาะ"
-        case .fuelLid: return "เปิดฝาถังน้ำมัน"
+        case .lock: return String(localized: "ล็อกรถ")
+        case .unlock: return String(localized: "ปลดล็อกรถ")
+        case .seat: return String(localized: "เปิดเบาะ")
+        case .fuelLid: return String(localized: "เปิดฝาถังน้ำมัน")
         }
     }
 
     var doneText: String {
         switch self {
-        case .lock: return "ล็อกรถแล้ว"
-        case .unlock: return "ปลดล็อกรถแล้ว"
-        case .seat: return "เปิดเบาะแล้ว"
-        case .fuelLid: return "เปิดฝาถังน้ำมันแล้ว"
+        case .lock: return String(localized: "ล็อกรถแล้ว")
+        case .unlock: return String(localized: "ปลดล็อกรถแล้ว")
+        case .seat: return String(localized: "เปิดเบาะแล้ว")
+        case .fuelLid: return String(localized: "เปิดฝาถังน้ำมันแล้ว")
         }
     }
 
@@ -50,7 +50,7 @@ enum VehicleActionRunner {
 
     @MainActor
     static func perform(_ action: VehicleAction) async throws -> String {
-        guard let handler else { throw VehicleIntentError(text: "เปิดแอป Smart Auto แล้วลองอีกครั้ง") }
+        guard let handler else { throw VehicleIntentError(text: String(localized: "เปิดแอป Smart Auto แล้วลองอีกครั้ง")) }
         return try await handler(action)
     }
 }

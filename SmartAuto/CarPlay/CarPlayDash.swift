@@ -71,7 +71,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         return "\(model) iOS \(UIDevice.current.systemVersion)"
     }
-    static let passwordRequiredMessage = "ใส่รหัส Wi-Fi ของรถใน \"ตั้งค่า Wi-Fi เอง\" (ค่าเริ่มต้นของจอรถคือ \(DashWiFi.defaultPassword))"
+    static let passwordRequiredMessage = String(localized: "ใส่รหัส Wi-Fi ของรถใน \"ตั้งค่า Wi-Fi เอง\" (ค่าเริ่มต้นของจอรถคือ \(String(describing: DashWiFi.defaultPassword)))")
 
     var isRunning: Bool {
         switch phase {
@@ -169,11 +169,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if let stored = try? AccessoryIdentityStore.load() {
             identity = stored
             hasIdentity = true
-            identityMessage = "พร้อมใช้งาน"
+            identityMessage = String(localized: "พร้อมใช้งาน")
         } else {
             identity = nil
             hasIdentity = false
-            identityMessage = "กำลังเตรียมการ…"
+            identityMessage = String(localized: "กำลังเตรียมการ…")
         }
     }
 
@@ -187,13 +187,13 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             identity = loaded
             hasIdentity = true
             let fingerprint = AccessoryIdentity.leafFingerprintSHA256(loaded.leafCertificate)
-            identityMessage = "พร้อมใช้งาน"
+            identityMessage = String(localized: "พร้อมใช้งาน")
             EventLog.record("CARPLAY", "MFi authentication initialized (leaf SHA-256: \(fingerprint.prefix(12))…).")
             attemptAutoStart()
         } catch {
             identity = nil
             hasIdentity = false
-            identityMessage = "ยังไม่พร้อมใช้งาน"
+            identityMessage = String(localized: "ยังไม่พร้อมใช้งาน")
             EventLog.record("CARPLAY", "MFi initialization failed: \(error.localizedDescription)")
         }
     }
@@ -204,11 +204,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             identity = imported
             hasIdentity = true
             let fingerprint = AccessoryIdentity.leafFingerprintSHA256(imported.leafCertificate)
-            identityMessage = "พร้อมใช้งาน"
+            identityMessage = String(localized: "พร้อมใช้งาน")
             EventLog.record("CARPLAY", "MFi identity imported and verified in Keychain (leaf SHA-256: \(fingerprint.prefix(12))…).")
             attemptAutoStart()
         } catch {
-            identityMessage = "นำเข้าไฟล์ไม่สำเร็จ"
+            identityMessage = String(localized: "นำเข้าไฟล์ไม่สำเร็จ")
             EventLog.record("CARPLAY", "MFi identity import failed: \(error.localizedDescription)")
         }
     }
@@ -269,19 +269,19 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     func connectWiFi(startAfterwards: Bool = false) {
         guard !isJoiningWiFi, !isRunning else { return }
         let name = ssid.trimmingCharacters(in: .whitespaces)
-        guard name.utf8.count <= 32 else { wifiMessage = "ชื่อ Wi-Fi ยาวเกินไป"; return }
+        guard name.utf8.count <= 32 else { wifiMessage = String(localized: "ชื่อ Wi-Fi ยาวเกินไป"); return }
         if password.isEmpty { password = DashWiFi.defaultPassword }
-        guard (8...63).contains(password.utf8.count) else { wifiMessage = "รหัส Wi-Fi ต้องยาว 8–63 ตัว"; return }
+        guard (8...63).contains(password.utf8.count) else { wifiMessage = String(localized: "รหัส Wi-Fi ต้องยาว 8–63 ตัว"); return }
         let secret = password
         // With the factory password any ZT_… network will do (whichever bike is in range); a
         // changed password belongs to the one network it was set on.
         let target: String? = name.isEmpty || (DashWiFi.isDash(name) && secret == DashWiFi.defaultPassword) ? nil : name
-        let label = target ?? "Wi-Fi ของรถ"
+        let label = target ?? String(localized: "Wi-Fi ของรถ")
         isJoiningWiFi = true
-        wifiMessage = "กำลังต่อ \(label)…"
+        wifiMessage = String(localized: "กำลังต่อ \(String(describing: label))…")
         if startAfterwards {
             isWaitingForWiFi = true
-            phase = .starting("กำลังต่อ \(label)")
+            phase = .starting(String(localized: "กำลังต่อ \(String(describing: label))"))
         }
         EventLog.record("CARPLAY", "Joining dash Wi-Fi \(target ?? "\(DashWiFi.ssidPrefix)*") from the app (password \(secret == DashWiFi.defaultPassword ? "factory" : "\(secret.utf8.count) chars")).")
         Task { @MainActor [weak self] in
@@ -294,7 +294,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 self.password = secret
                 UserDefaults.standard.set(joined, forKey: Self.ssidKey)
                 try? WiFiCredentials.save(secret, for: joined)
-                self.wifiMessage = "ต่อ \(joined) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ"
+                self.wifiMessage = String(localized: "ต่อ \(String(describing: joined)) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ")
                 EventLog.record("CARPLAY", "Joined dash Wi-Fi \(joined); iOS keeps it for next time.")
                 Analytics.signal("carplay.wifiJoined")
                 if !startAfterwards { self.attemptAutoStart() }
@@ -393,7 +393,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             try verifyIdentityBeforeStart(identity)
         } catch {
             EventLog.record("CARPLAY", "Receiver start blocked: MFi key does not match leaf certificate (\(error.localizedDescription)).")
-            phase = .failed("ไม่สามารถเริ่มการเชื่อมต่อได้")
+            phase = .failed(String(localized: "ไม่สามารถเริ่มการเชื่อมต่อได้"))
             return
         }
         Analytics.signal("carplay.start")
@@ -402,7 +402,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             if !ssid.trimmingCharacters(in: .whitespaces).isEmpty, !password.isEmpty {
                 connectWiFi(startAfterwards: true)
             } else {
-                phase = .failed("ต่อ Wi-Fi ของรถก่อน")
+                phase = .failed(String(localized: "ต่อ Wi-Fi ของรถก่อน"))
             }
             return
         }
@@ -436,7 +436,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         EventLog.record("CARPLAY", "Starting: \(config.width)x\(config.height) @ \(config.maxFPS), \(passthrough ? "passthrough" : "re-encoded") to the dash, profile \(profile.id), Wi-Fi \(DashLocator.wifiAddressDescription()), password \(config.password.isEmpty ? "empty" : "\(config.password.utf8.count) chars"), secured \(wifiIsSecure.map(String.init) ?? "unknown"), on Wi-Fi \(currentSSID ?? "unknown") (dash \(config.ssid)), \(Self.deviceDescription).")
         guard startDash(profile: profile, width: config.width, height: config.height,
                         encodeWidth: sizes.dash.width, encodeHeight: sizes.dash.height, passthrough: passthrough) else {
-            phase = .failed("เริ่มตัวเข้ารหัสภาพไม่ได้")
+            phase = .failed(String(localized: "เริ่มตัวเข้ารหัสภาพไม่ได้"))
             return
         }
 
@@ -448,7 +448,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         trips.begin()
         UIApplication.shared.isIdleTimerDisabled = true
         surface.reset()
-        phase = .starting("กำลังเริ่ม CarPlay")
+        phase = .starting(String(localized: "กำลังเริ่ม CarPlay"))
 
         let run = UUID()
         startupID = run
@@ -492,7 +492,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         tearDown()
         // iOS never connecting back almost always means the Wi-Fi password does not match.
         phase = .failed(text.hasPrefix("No CarPlay control connection")
-            ? "iPhone ไม่เปิด CarPlay: ตรวจรหัส Wi-Fi ของรถให้ตรงกับที่ใช้ต่อ \(ssid) แล้วลองใหม่"
+            ? String(localized: "iPhone ไม่เปิด CarPlay: ตรวจรหัส Wi-Fi ของรถให้ตรงกับที่ใช้ต่อ \(String(describing: ssid)) แล้วลองใหม่")
             : text)
     }
 

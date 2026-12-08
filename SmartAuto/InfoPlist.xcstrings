@@ -1,0 +1,66 @@
+{
+  "sourceLanguage": "th",
+  "strings": {
+    "NSBluetoothAlwaysUsageDescription": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ Bluetooth ເພື່ອສັ່ງງານລົດ ZONTES ແລະຊ່ວຍຊອກຫາລົດເມື່ອຢູ່ໃກ້"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ກ້ອງເພື່ອສະແກນລະຫັດ QR ຂອງລົດ ແລະເຊື່ອມຕໍ່ລົດໂດຍບໍ່ຕ້ອງໃຊ້ບັນຊີ"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ Wi-Fi ຂອງລົດເພື່ອເຊື່ອມຕໍ່ ແລະສົ່ງພາບຂຶ້ນໜ້າຈໍລົດ"
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ຕຳແໜ່ງເພື່ອບັນທຶກບ່ອນຈອດລົດເມື່ອທ່ານຍ່າງອອກຫ່າງຈາກລົດ ເຖິງແມ່ນບໍ່ໄດ້ເປີດແອັບ"
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ຕຳແໜ່ງເພື່ອສະແດງແຜນທີ່ ແລະຄວາມໄວເທິງໜ້າຈໍລົດ, ບັນທຶກບ່ອນຈອດ ແລະນຳທາງກັບໄປຫາລົດ ຮວມທັງເຮັດວຽກຕໍ່ເມື່ອລັອກໂທລະສັບ"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ໄມໂຄຣໂຟນເພື່ອສົ່ງສຽງເວົ້າໄປຫາ Siri ແລະໃຊ້ໂທຜ່ານ CarPlay"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -10,9 +10,9 @@ struct ParkedSpot: Codable, Equatable {
 
         var title: String {
             switch self {
-            case .lock: return "บันทึกตอนล็อกรถ"
-            case .walkAway: return "บันทึกตอนเดินออกจากรถ"
-            case .manual: return "บันทึกเอง"
+            case .lock: return String(localized: "บันทึกตอนล็อกรถ")
+            case .walkAway: return String(localized: "บันทึกตอนเดินออกจากรถ")
+            case .manual: return String(localized: "บันทึกเอง")
             }
         }
     }
@@ -165,13 +165,13 @@ final class ParkingSpotTracker: NSObject, ObservableObject {
 
     private func capture(_ source: ParkedSpot.Source) {
         guard !pke.isEmpty else {
-            if source == .manual { manualSaveState = .failed("ยังไม่มีข้อมูลรถ ลองรีเฟรชหน้ารถก่อน") }
+            if source == .manual { manualSaveState = .failed(String(localized: "ยังไม่มีข้อมูลรถ ลองรีเฟรชหน้ารถก่อน")) }
             return
         }
         let status = manager.authorizationStatus
         guard status == .authorizedAlways || status == .authorizedWhenInUse else {
             if source == .manual {
-                manualSaveState = .failed("อนุญาตตำแหน่งในตั้งค่า iOS แล้วลองบันทึกอีกครั้ง")
+                manualSaveState = .failed(String(localized: "อนุญาตตำแหน่งในตั้งค่า iOS แล้วลองบันทึกอีกครั้ง"))
             }
             EventLog.record("PARK", "No location permission; \(source.rawValue) spot not saved.")
             return
@@ -190,7 +190,7 @@ final class ParkingSpotTracker: NSObject, ObservableObject {
             EventLog.record("PARK", "No location fix in time; spot not saved.")
             self.pending.removeAll { $0.id == requestID }
             if request.source == .manual, request.pke == self.pke {
-                self.manualSaveState = .failed("ยังหาตำแหน่งที่แม่นยำไม่ได้ ลองในที่โล่งแล้วบันทึกอีกครั้ง")
+                self.manualSaveState = .failed(String(localized: "ยังหาตำแหน่งที่แม่นยำไม่ได้ ลองในที่โล่งแล้วบันทึกอีกครั้ง"))
             }
             if self.pending.isEmpty { self.endBackgroundTask() }
         }
@@ -239,7 +239,7 @@ final class ParkingSpotTracker: NSObject, ObservableObject {
         guard !pending.isEmpty else { return }
         EventLog.record("PARK", "Location failed: \(message)")
         if pending.contains(where: { $0.source == .manual && $0.pke == pke }) {
-            manualSaveState = .failed("หาตำแหน่งไม่ได้ ตรวจสิทธิ์ตำแหน่งแล้วลองอีกครั้ง")
+            manualSaveState = .failed(String(localized: "หาตำแหน่งไม่ได้ ตรวจสิทธิ์ตำแหน่งแล้วลองอีกครั้ง"))
         }
         pending.removeAll()
         endBackgroundTask()

@@ -22,7 +22,7 @@ struct DashcamClient: DashcamServing {
     enum Camera: String, CaseIterable, Identifiable {
         case front, rear
         var id: String { rawValue }
-        var title: String { self == .front ? "หน้า" : "หลัง" }
+        var title: String { self == .front ? String(localized: "หน้า") : String(localized: "หลัง") }
     }
 
     struct Video: Identifiable, Hashable {
@@ -90,7 +90,7 @@ struct DashcamClient: DashcamServing {
     /// Downloads a recording or photo to a temporary file named like the original.
     func download(_ url: URL) async throws -> URL {
         let (temporary, response) = try await Self.downloadSession.download(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ZontesError.message("ดาวน์โหลดไม่สำเร็จ") }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ZontesError.message(String(localized: "ดาวน์โหลดไม่สำเร็จ")) }
         try Task.checkCancellation()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dashcam-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -112,7 +112,7 @@ struct DashcamClient: DashcamServing {
         }
         guard let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
             EventLog.record("CAM", "\(method) unreadable reply: \(String(decoding: raw.prefix(300), as: UTF8.self))")
-            throw ZontesError.message("กล้องตอบกลับไม่ถูกต้อง")
+            throw ZontesError.message(String(localized: "กล้องตอบกลับไม่ถูกต้อง"))
         }
         Reply.logOnce(method, raw)
         return json
@@ -159,13 +159,13 @@ struct DashcamClient: DashcamServing {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         do {
             let (data, response) = try await session.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ZontesError.message("กล้องไม่ตอบ") }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ZontesError.message(String(localized: "กล้องไม่ตอบ")) }
             return data
         } catch let error as ZontesError {
             throw error
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
-            throw ZontesError.message("ติดต่อกล้องไม่ได้ ต่อ Wi-Fi ของรถก่อน")
+            throw ZontesError.message(String(localized: "ติดต่อกล้องไม่ได้ ต่อ Wi-Fi ของรถก่อน"))
         }
     }
 

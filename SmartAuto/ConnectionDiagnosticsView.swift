@@ -8,8 +8,8 @@ enum ConnectionCheck: Equatable {
 
     var detail: String {
         switch self {
-        case .idle: return "ยังไม่ได้ทดสอบ"
-        case .running: return "กำลังทดสอบ…"
+        case .idle: return String(localized: "ยังไม่ได้ทดสอบ")
+        case .running: return String(localized: "กำลังทดสอบ…")
         case let .passed(text), let .failed(text): return text
         }
     }
@@ -104,19 +104,19 @@ final class ConnectionDiagnostics: ObservableObject {
                 cloud = Self.cloudResult(statusCode: (response as? HTTPURLResponse)?.statusCode)
             } catch {
                 guard !Task.isCancelled else { return }
-                cloud = .failed("ติดต่อไม่ได้ ลองใช้อินเทอร์เน็ตมือถือแล้วทดสอบอีกครั้ง")
+                cloud = .failed(String(localized: "ติดต่อไม่ได้ ลองใช้อินเทอร์เน็ตมือถือแล้วทดสอบอีกครั้ง"))
             }
         }
     }
 
     static func cloudResult(statusCode: Int?) -> ConnectionCheck {
         guard let code = statusCode else {
-            return .failed("ไม่ได้รับคำตอบที่ตรวจสอบได้ ลองอีกครั้ง")
+            return .failed(String(localized: "ไม่ได้รับคำตอบที่ตรวจสอบได้ ลองอีกครั้ง"))
         }
         guard (200..<500).contains(code) else {
-            return .failed("เซิร์ฟเวอร์ตอบกลับแต่พบปัญหา (HTTP \(code)) ลองอีกครั้งภายหลัง")
+            return .failed(String(localized: "เซิร์ฟเวอร์ตอบกลับแต่พบปัญหา (HTTP \(String(describing: code))) ลองอีกครั้งภายหลัง"))
         }
-        return .passed("เซิร์ฟเวอร์ตอบกลับแล้ว ยังไม่ได้ตรวจบัญชีเข้าสู่ระบบ")
+        return .passed(String(localized: "เซิร์ฟเวอร์ตอบกลับแล้ว ยังไม่ได้ตรวจบัญชีเข้าสู่ระบบ"))
     }
 
     func testDash() {
@@ -132,10 +132,10 @@ final class ConnectionDiagnostics: ObservableObject {
             }, onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
             switch result {
-            case .success: dash = .passed("จอรถตอบรับในการทดสอบล่าสุด")
+            case .success: dash = .passed(String(localized: "จอรถตอบรับในการทดสอบล่าสุด"))
             case .failure(.cancelled): dash = .idle
-            case .failure(.noWifiAddress): dash = .failed("เชื่อมต่อ Wi-Fi ของรถในตั้งค่า iOS ก่อนทดสอบ")
-            case .failure: dash = .failed("จอยังไม่ตอบรับ ตรวจ Wi-Fi รถและสิทธิ์เครือข่ายภายใน แล้วลองอีกครั้ง")
+            case .failure(.noWifiAddress): dash = .failed(String(localized: "เชื่อมต่อ Wi-Fi ของรถในตั้งค่า iOS ก่อนทดสอบ"))
+            case .failure: dash = .failed(String(localized: "จอยังไม่ตอบรับ ตรวจ Wi-Fi รถและสิทธิ์เครือข่ายภายใน แล้วลองอีกครั้ง"))
             }
         }
     }
@@ -162,10 +162,10 @@ struct ConnectionDiagnosticsView: View {
                               color: bluetooth.status.isPositive ? .green : .orange)
                 Button("ค้นหา Bluetooth อีกครั้ง") { bluetooth.refresh() }
                     .disabled(bluetooth.status.isPositive || bluetooth.commandInProgress != nil)
-                diagnosticRow("Wi-Fi", detail: checks.wifiAddress.map { "มีการเชื่อมต่อ Wi-Fi · \($0)" } ?? "ยังไม่มี IP บน Wi-Fi",
+                diagnosticRow("Wi-Fi", detail: checks.wifiAddress.map { String(localized: "มีการเชื่อมต่อ Wi-Fi · \(String(describing: $0))") } ?? String(localized: "ยังไม่มี IP บน Wi-Fi"),
                               symbol: "wifi", color: checks.wifiAddress == nil ? .orange : .secondary)
                 if carPlay.isRunning {
-                    diagnosticRow("จอรถ", detail: carPlay.dashMessage.isEmpty ? carPlay.dashState.title : carPlay.dashMessage,
+                    diagnosticRow(String(localized: "จอรถ"), detail: carPlay.dashMessage.isEmpty ? carPlay.dashState.title : carPlay.dashMessage,
                                   symbol: carPlay.dashState == .streaming ? "checkmark.circle.fill" : "exclamationmark.circle",
                                   color: carPlay.dashState == .streaming ? .green : .orange)
                     if carPlay.dashState != .streaming {
@@ -175,7 +175,7 @@ struct ConnectionDiagnosticsView: View {
                         }
                     }
                 } else {
-                    checkRow("จอรถ", check: checks.dash)
+                    checkRow(String(localized: "จอรถ"), check: checks.dash)
                     if checks.dash == .running {
                         Button("ยกเลิกการทดสอบ") { checks.cancelDashCheck() }
                     } else {
@@ -183,12 +183,12 @@ struct ConnectionDiagnosticsView: View {
                     }
                 }
             } header: { Text("รถ") } footer: {
-                Text(checks.dash == .running ? "กำลังรอจอตอบรับ อาจใช้เวลาประมาณ 1 นาที ยกเลิกได้จากปุ่มด้านบน" : "เลือก Wi-Fi ของรถในตั้งค่า iOS แล้วทดสอบหาจอ การทดสอบอาจปลุกจอรถ")
+                Text(checks.dash == .running ? String(localized: "กำลังรอจอตอบรับ อาจใช้เวลาประมาณ 1 นาที ยกเลิกได้จากปุ่มด้านบน") : String(localized: "เลือก Wi-Fi ของรถในตั้งค่า iOS แล้วทดสอบหาจอ การทดสอบอาจปลุกจอรถ"))
             }
 
             Section {
-                diagnosticRow("เครือข่าย", detail: networkText, symbol: "network", color: .secondary)
-                checkRow("เซิร์ฟเวอร์ ZONTES", check: checks.cloud)
+                diagnosticRow(String(localized: "เครือข่าย"), detail: networkText, symbol: "network", color: .secondary)
+                checkRow(String(localized: "เซิร์ฟเวอร์ ZONTES"), check: checks.cloud)
                 Button("ทดสอบเซิร์ฟเวอร์ ZONTES") { checks.testCloud() }
                     .disabled(checks.cloud == .running)
             } header: { Text("อินเทอร์เน็ต") } footer: {
@@ -196,7 +196,7 @@ struct ConnectionDiagnosticsView: View {
             }
 
             Section {
-                diagnosticRow("ตำแหน่ง", detail: locationText, symbol: "location", color: .secondary)
+                diagnosticRow(String(localized: "ตำแหน่ง"), detail: locationText, symbol: "location", color: .secondary)
                 Button("เปิดตั้งค่าแอป") { openSettings() }
             } header: { Text("สิทธิ์ของแอป") } footer: {
                 Text("หากค้นหารถหรือจอไม่พบ ให้ตรวจสิทธิ์ Bluetooth และเครือข่ายภายใน ส่วนการจำจุดจอดเบื้องหลังใช้สิทธิ์ตำแหน่งตลอดเวลา")
@@ -217,20 +217,20 @@ struct ConnectionDiagnosticsView: View {
 
     private var networkText: String {
         switch checks.networkAvailable {
-        case .some(true): return "มีช่องทางเชื่อมต่อ ทดสอบเซิร์ฟเวอร์เพื่อยืนยันอินเทอร์เน็ต"
-        case .some(false): return "ยังไม่มีช่องทางเชื่อมต่อ"
-        case .none: return "กำลังตรวจเครือข่าย…"
+        case .some(true): return String(localized: "มีช่องทางเชื่อมต่อ ทดสอบเซิร์ฟเวอร์เพื่อยืนยันอินเทอร์เน็ต")
+        case .some(false): return String(localized: "ยังไม่มีช่องทางเชื่อมต่อ")
+        case .none: return String(localized: "กำลังตรวจเครือข่าย…")
         }
     }
 
     private var locationText: String {
-        if locationEnabled == false { return "ปิดบริการตำแหน่งบน iPhone" }
+        if locationEnabled == false { return String(localized: "ปิดบริการตำแหน่งบน iPhone") }
         switch locationStatus {
-        case .authorizedAlways: return "อนุญาตตลอดเวลา"
-        case .authorizedWhenInUse: return "อนุญาตขณะใช้แอป"
-        case .notDetermined: return "ยังไม่ได้ขอสิทธิ์"
-        case .denied, .restricted: return "ไม่ได้รับอนุญาต"
-        @unknown default: return "ตรวจสิทธิ์ในตั้งค่า iOS"
+        case .authorizedAlways: return String(localized: "อนุญาตตลอดเวลา")
+        case .authorizedWhenInUse: return String(localized: "อนุญาตขณะใช้แอป")
+        case .notDetermined: return String(localized: "ยังไม่ได้ขอสิทธิ์")
+        case .denied, .restricted: return String(localized: "ไม่ได้รับอนุญาต")
+        @unknown default: return String(localized: "ตรวจสิทธิ์ในตั้งค่า iOS")
         }
     }
 
