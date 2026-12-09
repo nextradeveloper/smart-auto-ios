@@ -1,7 +1,7 @@
-name: Distribute TestFlight build 0.1.0 (107)
+name: Distribute TestFlight build 0.1.0 (108)
 on:
   push:
-    branches: [ops/testflight-0-1-0-107]
+    branches: [ops/testflight-0-1-0-108]
 permissions: {}
 jobs:
   distribute:
@@ -12,7 +12,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
-      - name: Assign build 107 to existing external groups and submit for review
+      - name: Assign build 108 to existing external groups and submit for review
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asc"
@@ -51,20 +51,20 @@ jobs:
 
 
           train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"0.1.0"})
-          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "103"})
+          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "107"})
           for attempt in range(32):
-              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "107"})
+              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "108"})
               if matches:
                   build, = matches
                   attributes = build["attributes"]
                   if attributes["processingState"] == "VALID" and not attributes["expired"]:
                       break
                   if attributes["processingState"] in {"FAILED", "INVALID"} or attributes["expired"]:
-                      raise SystemExit("Build 107 is not eligible for testing.")
-              print(f"Waiting for App Store Connect to process build 107 ({attempt + 1}/32).", flush=True)
+                      raise SystemExit("Build 108 is not eligible for testing.")
+              print(f"Waiting for App Store Connect to process build 108 ({attempt + 1}/32).", flush=True)
               time.sleep(30)
           else:
-              raise SystemExit("Build 107 has not finished processing.")
+              raise SystemExit("Build 108 has not finished processing.")
           print("App Store Connect processing state: VALID", flush=True)
           def group_builds(group):
               return api("betaGroups/" + group["id"] + "/builds", filters={"limit":"200"})
@@ -82,18 +82,18 @@ jobs:
                   api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
               if not any(b["id"] == build["id"] for b in group_builds(group)):
                   raise SystemExit("Could not verify group assignment.")
-          print("Verified existing external groups for build 107:", matched, flush=True)
+          print("Verified existing external groups for build 108:", matched, flush=True)
           if not matched:
-              raise SystemExit("Build 103 is not assigned to an external group.")
+              raise SystemExit("Build 107 is not assigned to an external group.")
           build_path = "builds/" + build["id"]
           def external_state():
               return api(build_path + "/buildBetaDetail")["attributes"]["externalBuildState"]
           state = external_state()
-          print("107 external state before beta submission:", state, flush=True)
+          print("108 external state before beta submission:", state, flush=True)
           if state == "READY_FOR_BETA_SUBMISSION":
               review = api("betaAppReviewSubmissions", payload={"data":{
                   "type":"betaAppReviewSubmissions", "relationships":{"build":{"data":{"type":"builds","id":build["id"]}}}
               }})
-              print("107 beta review status:", review["attributes"]["betaReviewState"], flush=True)
-          print("107 external state after beta submission:", external_state(), flush=True)
+              print("108 beta review status:", review["attributes"]["betaReviewState"], flush=True)
+          print("108 external state after beta submission:", external_state(), flush=True)
           PY
