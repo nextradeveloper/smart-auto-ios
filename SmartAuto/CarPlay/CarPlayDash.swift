@@ -266,8 +266,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// The dash's Wi-Fi read from its QR code: fill it in, keep it and join it.
     func useScanned(_ code: DashWiFiCode) {
+        guard !isJoiningWiFi, !isRunning else { return }
         ssid = code.ssid
         password = code.password
+        UserDefaults.standard.set(code.ssid, forKey: Self.ssidKey)
+        if !code.password.isEmpty { try? WiFiCredentials.save(code.password, for: code.ssid) }
         EventLog.record("CARPLAY", "Dash Wi-Fi \(code.ssid) read from QR code (password \(code.password.isEmpty ? "empty" : "\(code.password.utf8.count) chars")).")
         connectWiFi()
     }
@@ -282,9 +285,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if password.isEmpty { password = DashWiFi.defaultPassword }
         guard (8...63).contains(password.utf8.count) else { wifiMessage = String(localized: "รหัส Wi-Fi ต้องยาว 8–63 ตัว"); return }
         let secret = password
-        // With the factory password any ZT_… network will do (whichever bike is in range); a
-        // changed password belongs to the one network it was set on.
-        let target: String? = name.isEmpty || (DashWiFi.isDash(name) && secret == DashWiFi.defaultPassword) ? nil : name
+        // Once the rider identifies a network, use its exact SSID regardless of its prefix.
+        let target: String? = name.isEmpty ? nil : name
         let label = target ?? String(localized: "Wi-Fi ของรถ")
         isJoiningWiFi = true
         wifiMessage = String(localized: "กำลังต่อ \(String(describing: label))…")
@@ -363,23 +365,20 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             let current = await DashWiFi.currentSSID()
             let name = ssid.trimmingCharacters(in: .whitespaces)
             guard !isRunning, !isJoiningWiFi else { return }
-            if let current, current == name || DashWiFi.isDash(current) {
+            if let current, DashWiFi.matches(current, target: name.isEmpty ? nil : name),
+               ReceiverConfiguration.wifiIPv4Address() != nil {
                 adopt(current)
                 launch(currentSSID: current)
                 return
             }
             // A dash whose Wi-Fi has another name (not every bike's is ZT_…): its gateway answers
             // on the dash's port, which home Wi-Fi does not.
-            if ReceiverConfiguration.wifiIPv4Address() != nil, await DashWiFi.gatewayIsDash() {
+            if name.isEmpty || current == nil,
+               ReceiverConfiguration.wifiIPv4Address() != nil, await DashWiFi.gatewayIsDash() {
                 guard !isRunning, !isJoiningWiFi else { return }
                 EventLog.record("CARPLAY", "Wi-Fi \(current ?? "(name unknown)") answers as a dash; starting on it.")
                 if let current { adopt(current) }
                 launch(currentSSID: current)
-                return
-            }
-            // The network's name is unknown (no location permission) but there is Wi-Fi: try it.
-            if current == nil, ReceiverConfiguration.wifiIPv4Address() != nil, !name.isEmpty {
-                launch(currentSSID: nil)
                 return
             }
             if automatic {

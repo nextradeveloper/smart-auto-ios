@@ -71,12 +71,21 @@ enum DashWiFi {
 
     static func isDash(_ ssid: String) -> Bool { ssid.hasPrefix(ssidPrefix) }
 
+    static func matches(_ current: String, target: String?) -> Bool {
+        if let target { return current == target }
+        return isDash(current)
+    }
+
     /// Joins the dash's Wi-Fi and waits until the phone is on it with an address, so CarPlay can
     /// start next; returns the network's name. With no `ssid` any `ZT_…` network is joined (whichever
     /// bike is in range). iOS asks the rider once to allow it; after that the network is saved like
     /// one joined in Settings and rejoined by itself.
     @discardableResult
     static func join(ssid: String?, password: String) async throws -> String {
+        if let current = await currentSSID(), matches(current, target: ssid),
+           ReceiverConfiguration.wifiIPv4Address() != nil {
+            return current
+        }
         let configuration: NEHotspotConfiguration
         if let ssid {
             configuration = password.isEmpty
@@ -104,12 +113,17 @@ enum DashWiFi {
         }
         // apply reports success even when the password is wrong or the dash is off: check that the
         // phone really is on the network before going on.
+        var current: String?
         for _ in 0..<30 {
-            if let current = await currentSSID(), ssid.map({ current == $0 }) ?? isDash(current),
+            current = await currentSSID()
+            if let current, matches(current, target: ssid),
                ReceiverConfiguration.wifiIPv4Address() != nil {
                 return current
             }
             try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        if let current, matches(current, target: ssid) {
+            throw ZontesError.message(String(localized: "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)"))
         }
         // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
         if let ssid {
