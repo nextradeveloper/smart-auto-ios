@@ -3,6 +3,12 @@
   "strings": {
     "NSBluetoothAlwaysUsageDescription": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto uses Bluetooth to control your ZONTES bike and help find it when it is nearby."
+          }
+        },
         "lo": {
           "stringUnit": {
             "state": "translated",
@@ -25,6 +31,12 @@
     },
     "NSCameraUsageDescription": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto scans the bike’s QR code with the camera to connect without an account."
+          }
+        },
         "lo": {
           "stringUnit": {
             "state": "translated",
@@ -47,6 +59,12 @@
     },
     "NSLocalNetworkUsageDescription": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto connects to the dash over the bike’s Wi-Fi to stream video."
+          }
+        },
         "lo": {
           "stringUnit": {
             "state": "translated",
@@ -69,6 +87,12 @@
     },
     "NSLocationAlwaysAndWhenInUseUsageDescription": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto saves your parking location when you walk away from your bike, even when the app isn’t open."
+          }
+        },
         "lo": {
           "stringUnit": {
             "state": "translated",
@@ -91,6 +115,12 @@
     },
     "NSLocationWhenInUseUsageDescription": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto uses your location to show the map and speed on the dash, save your parking spot, and guide you back to your bike, including while your iPhone is locked."
+          }
+        },
         "lo": {
           "stringUnit": {
             "state": "translated",
@@ -113,6 +143,12 @@
     },
     "NSMicrophoneUsageDescription": {
       "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto uses the microphone for Siri and phone calls in CarPlay."
+          }
+        },
         "lo": {
           "stringUnit": {
             "state": "translated",
