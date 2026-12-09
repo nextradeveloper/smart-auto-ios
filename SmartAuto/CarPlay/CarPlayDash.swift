@@ -39,6 +39,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let pipKey = "carplay.pictureInPicture"
     static let defaultPiP = false
     static let rhdKey = "carplay.rightHandDrive"
+    static let bottomBarKey = "carplay.bottomStatusBar"
     /// Day/night: 0 = follow the phone, 1 = day, 2 = night.
     static let appearanceKey = "carplay.appearance"
 
@@ -424,6 +425,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         config.height = sizes.carPlay.height
         config.audioEnabled = defaults.object(forKey: Self.audioKey) as? Bool ?? true
         config.rightHandDrive = defaults.bool(forKey: Self.rhdKey)
+        config.bottomStatusBar = defaults.bool(forKey: Self.bottomBarKey)
         if CarPlayVehicleButton.isEnabled {
             config.oemIconPNG = CarPlayVehicleButton.iconPNG()
             config.oemIconLabel = CarPlayVehicleButton.label

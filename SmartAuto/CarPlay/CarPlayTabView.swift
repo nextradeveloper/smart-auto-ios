@@ -13,6 +13,7 @@ struct CarPlayTabView: View {
     @AppStorage(CarPlayDash.audioKey) private var audio = true
     @AppStorage(CarPlayDash.pipKey) private var pictureInPicture = CarPlayDash.defaultPiP
     @AppStorage(CarPlayDash.rhdKey) private var rightHandDrive = false
+    @AppStorage(CarPlayDash.bottomBarKey) private var bottomStatusBar = false
     @AppStorage(CarPlayVehicleButton.enabledKey) private var vehicleButton = true
     @AppStorage(CarPlayDash.appearanceKey) private var appearance = 0
 
@@ -193,9 +194,27 @@ struct CarPlayTabView: View {
                 Text("ปุ่มไอคอนรถบนหน้าแรกของ CarPlay แตะเพื่อกลับออกจากหน้า CarPlay (มีผลเมื่อเริ่มใหม่)")
                     .font(.footnote).foregroundStyle(.secondary)
                 Divider()
-                Toggle("พวงมาลัยขวา (จัดวางแบบ RHD)", isOn: $rightHandDrive)
+                Text("ตำแหน่งแถบเมนู CarPlay").font(.subheadline.weight(.medium))
+                Picker("ตำแหน่งแถบเมนู CarPlay", selection: barPosition) {
+                    Text("ซ้าย").tag(BarPosition.left)
+                    Text("ขวา").tag(BarPosition.right)
+                    Text("ล่าง").tag(BarPosition.bottom)
+                }
+                .pickerStyle(.segmented)
             }
             .disabled(carPlay.isRunning)
+        }
+    }
+
+    private enum BarPosition: Hashable { case left, right, bottom }
+
+    private var barPosition: Binding<BarPosition> {
+        Binding {
+            if bottomStatusBar { return .bottom }
+            return rightHandDrive ? .right : .left
+        } set: { position in
+            if position != .bottom { rightHandDrive = position == .right }
+            bottomStatusBar = position == .bottom
         }
     }
 
