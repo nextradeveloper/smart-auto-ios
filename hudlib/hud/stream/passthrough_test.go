@@ -106,3 +106,31 @@ func TestDefaultSourceKeepsDroppingTheOldest(t *testing.T) {
 		t.Fatalf("encoder-fed sessions keep their old one-AU-per-poll behaviour, got %x", frame)
 	}
 }
+
+func TestEncodedStreamRecoversAfterTheDashFallsBehind(t *testing.T) {
+	var requests atomic.Int32
+	source := NewLiveStreamSource(20, 3*time.Second, 2)
+	source.SetIDRRequestHandler(func() { requests.Add(1) })
+
+	source.PushFrame(ptIDR)
+	_, _ = source.NextFrame(time.Now())
+	source.PushFrame(ptP1)
+	source.PushFrame(ptP2)
+	source.PushFrame(ptP1)
+	waitFor(t, &requests, 1)
+	if frame, _ := source.NextFrame(time.Now()); frame != nil {
+		t.Fatalf("overflow delivered a stale frame, got %x", frame)
+	}
+	source.PushFrame(ptP2)
+	if frame, _ := source.NextFrame(time.Now()); frame != nil {
+		t.Fatalf("delivered a predictive frame before the replacement IDR, got %x", frame)
+	}
+
+	source.PushFrame(ptIDR)
+	source.PushFrame(ptP1)
+	for _, want := range [][]byte{ptIDR, ptP1} {
+		if frame, _ := source.NextFrame(time.Now()); !bytes.Equal(frame, want) {
+			t.Fatalf("recovery poll returned %x, want %x", frame, want)
+		}
+	}
+}

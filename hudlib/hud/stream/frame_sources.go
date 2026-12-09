@@ -254,7 +254,7 @@ type LiveStreamSource struct {
 	lastIDRRequest time.Time
 }
 
-// idrRequestInterval throttles how often a passthrough source asks the host for an IDR.
+// idrRequestInterval throttles how often a source asks the host for an IDR.
 const idrRequestInterval = time.Second
 
 func NewLiveStreamSource(targetFPS int, liveTimeout time.Duration, maxQ int) *LiveStreamSource {
@@ -310,9 +310,17 @@ func (s *LiveStreamSource) SetPassthrough(onNeedIDR func()) {
 	s.onNeedIDR = onNeedIDR
 }
 
+// SetIDRRequestHandler enables recovery on overflow while keeping one access unit per poll.
+// Set it before pushing frames.
+func (s *LiveStreamSource) SetIDRRequestHandler(onNeedIDR func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onNeedIDR = onNeedIDR
+}
+
 // requestIDRLocked asks the host for an IDR, throttled. Callers hold s.mu.
 func (s *LiveStreamSource) requestIDRLocked(now time.Time) {
-	if !s.passthrough || s.onNeedIDR == nil {
+	if s.onNeedIDR == nil {
 		return
 	}
 	if !s.lastIDRRequest.IsZero() && now.Sub(s.lastIDRRequest) < idrRequestInterval {
@@ -343,9 +351,10 @@ func (s *LiveStreamSource) PushFrame(au []byte) {
 		s.awaitIDR = false
 	}
 
-	if s.count == s.capacity && s.passthrough {
+	if s.count == s.capacity && !s.opaque && (s.passthrough || s.onNeedIDR != nil) {
 		// Dropping a reference frame would corrupt everything after it: start over at an IDR.
 		s.clearQueueLocked()
+		s.lastAU = nil
 		if !hasAnnexBNALType(au, 5) {
 			s.awaitIDR = true
 			s.requestIDRLocked(now)

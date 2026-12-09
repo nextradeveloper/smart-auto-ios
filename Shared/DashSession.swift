@@ -14,7 +14,7 @@ final class DashSession {
         case state(BroadcastState, String)
         case videoArea(width: Int, height: Int)
         case streamStart
-        /// Passthrough only: the Go queue is waiting for an IDR the host must make its source send.
+        /// The Go queue is waiting for an IDR the host must make its source send.
         case needKeyFrame
         /// The EasyConn session came up; the dash will ask for video next.
         case linkUp
@@ -300,7 +300,8 @@ final class DashSession {
             let bytes = [UInt8](payload)
             log("Video framing: extended=\(bytes.first.map(String.init) ?? "?") plain=\(bytes.dropFirst().first.map(String.init) ?? "?")")
         case (4, 4) where payload.isEmpty:
-            // Go's EventNeedIDR: passthrough queue is waiting for an IDR.
+            // Go's EventNeedIDR: the video queue is waiting for an IDR.
+            log("Video queue requested a fresh IDR.")
             emit(.needKeyFrame)
         case (4, 4):
             // Same number as TransportCmdAppStatusNotify: [mode, written].

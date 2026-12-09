@@ -46,6 +46,9 @@ const (
 // that a 30-minute ride does not fill the rider's log with it.
 const videoPullReportInterval = 5 * time.Second
 
+// A dash that stops reading a response must let the session recover even if TCP stays open.
+const videoWriteTimeout = 3 * time.Second
+
 // buildFramedPacket wraps one access unit for the dash's data socket.
 //
 // withIndex (the only format MOTO-HUB has ever streamed):
@@ -134,8 +137,9 @@ type MediaStream struct {
 	src stream.FrameSource
 
 	// Config
-	chunkSize  int           // e.g 0x1000
-	chunkSleep time.Duration // e.g 3 * time.Millisecond
+	chunkSize    int           // e.g 0x1000
+	chunkSleep   time.Duration // e.g 3 * time.Millisecond
+	writeTimeout time.Duration
 
 	// Frame format. plainFramingAllowed is set by the host before the session
 	// starts; plainFraming is what the dash actually negotiated. Both default to
@@ -199,13 +203,14 @@ func (s *MediaStream) reportPulls(st *connectionState, phase VideoPullPhase) {
 
 func NewMediaStream(port string, src stream.FrameSource, chunkSize int, chunkSleep time.Duration) *MediaStream {
 	return &MediaStream{
-		port:       port,
-		quit:       make(chan any),
-		tracker:    NewConnTracker(),
-		Errors:     make(chan error, 16),
-		src:        src,
-		chunkSize:  chunkSize,
-		chunkSleep: chunkSleep,
+		port:         port,
+		quit:         make(chan any),
+		tracker:      NewConnTracker(),
+		Errors:       make(chan error, 16),
+		src:          src,
+		chunkSize:    chunkSize,
+		chunkSleep:   chunkSleep,
+		writeTimeout: videoWriteTimeout,
 	}
 }
 
@@ -325,6 +330,11 @@ func (s *MediaStream) handleConn(conn net.Conn) {
 				return
 			}
 			fail(StrmDecodeErr, fmt.Errorf("unknown error reading header: %v", err))
+			return
+		}
+
+		if err := conn.SetWriteDeadline(time.Now().Add(s.writeTimeout)); err != nil {
+			fail(StrmWriteErr, fmt.Errorf("setting video write deadline: %w", err))
 			return
 		}
 
