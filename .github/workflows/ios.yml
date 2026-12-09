@@ -1,220 +1,99 @@
-name: iOS build
-
+name: Distribute TestFlight build 0.1.0 (107)
 on:
   push:
-  workflow_dispatch:
-    inputs:
-      build_number:
-        description: "Override the iOS build number (defaults to the workflow run number)"
-        type: string
-        required: false
-
-concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
-
+    branches: [ops/testflight-0-1-0-107]
+permissions: {}
 jobs:
-  build:
-    runs-on: macos-latest
-    timeout-minutes: 45
+  distribute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
     env:
-      IOS_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
-      # TestFlight upload runs only once these repository secrets exist.
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate iOS build number
-        run: |
-          if [[ ! "$IOS_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::The iOS build number must be a positive integer."
-            exit 1
-          fi
-
-      - name: Show toolchain
-        run: |
-          sw_vers
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: hudlib/go.mod
-          cache-dependency-path: hudlib/go.sum
-
-      - name: Build Api.xcframework (gomobile)
-        working-directory: hudlib
+      - name: Assign build 107 to existing external groups and submit for review
         run: |
           set -euo pipefail
-          # Same x/mobile revision as hudlib/go.mod, so gobind matches the bind package.
-          MOBILE=$(go list -m -f '{{.Version}}' golang.org/x/mobile)
-          go install golang.org/x/mobile/cmd/gomobile@"$MOBILE"
-          go install golang.org/x/mobile/cmd/gobind@"$MOBILE"
-          export PATH="$(go env GOPATH)/bin:$PATH"
-          gomobile init || true
-          go vet ./hud/api
-          gomobile bind -target=ios -iosversion=16.0 -o ../Frameworks/Api.xcframework ./hud/api
-          find ../Frameworks/Api.xcframework -name '*.h' | head -20
-          cat "$(find ../Frameworks/Api.xcframework -name 'Api.objc.h' | head -1)"
-
-      - name: Go tests (informational)
-        continue-on-error: true
-        working-directory: hudlib
-        run: go test ./hud/...
-
-      - name: Generate the Xcode project
-        run: |
-          brew install xcodegen
-          xcodegen generate
-
-      - name: Build (unsigned, device)
-        run: |
-          set -o pipefail
-          mkdir -p build
-          xcodebuild \
-            -project SmartAuto.xcodeproj \
-            -scheme SmartAuto \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
-            TELEMETRYDECK_APP_ID="${{ vars.TELEMETRYDECK_APP_ID }}" \
-            build 2>&1 | tee build/xcodebuild.log | grep -E 'error:|warning: .*(SmartAuto|Shared)|BUILD (SUCCEEDED|FAILED)' || true
-          grep -q 'BUILD SUCCEEDED' build/xcodebuild.log
-
-      # CarPlay on the dash uses private iOS interfaces (CarWithin's approach), so the app is
-      # sideloaded rather than shipped through TestFlight. The IPA carries ad-hoc signatures with
-      # the entitlements; the sideloading tool re-signs it with the rider's own identity.
-      - name: Package sideload IPA (unsigned)
-        run: |
-          set -euo pipefail
-          APP=build/DerivedData/Build/Products/Release-iphoneos/SmartAuto.app
-          codesign --force --sign - --entitlements SmartAutoBroadcast/SmartAutoBroadcast.entitlements "$APP/PlugIns/SmartAutoBroadcast.appex"
-          codesign --force --sign - --entitlements SmartAutoWidgets/SmartAutoWidgets.entitlements "$APP/PlugIns/SmartAutoWidgets.appex"
-          codesign --force --sign - --entitlements SmartAuto/SmartAuto.entitlements "$APP"
-          rm -rf build/ipa && mkdir -p build/ipa/Payload
-          cp -R "$APP" build/ipa/Payload/
-          (cd build/ipa && zip -qry ../SmartAuto-unsigned.ipa Payload)
-          ls -l build/SmartAuto-unsigned.ipa
-
-      - name: Upload sideload IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: SmartAuto-unsigned-ipa
-          path: build/SmartAuto-unsigned.ipa
-
-      - name: Unit tests (protocol, find vehicle)
-        run: |
-          set -euo pipefail
-          DEVICE_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin)["devices"]; print(next(d["udid"] for runtime in data.values() for d in runtime if d["name"].startswith("iPhone")))')
-          xcodebuild \
-            -project SmartAuto.xcodeproj \
-            -scheme SmartAuto \
-            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
-            -derivedDataPath build/TestDerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            -only-testing:SmartAutoTests \
-            test 2>&1 | tee build/protocol-tests.log
-          grep -q 'TEST SUCCEEDED' build/protocol-tests.log
-
-      - name: Revoke old CI development certificates
-        if: env.ASC_KEY_ID != '' && env.APPLE_TEAM_ID != '' && github.ref == 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          # Each fresh runner makes a new Apple Development certificate while archiving, and
-          # the account hits Apple's certificate limit after a few builds. Only development
-          # certificates this API key created ("Created via API") are revoked; distribution
-          # certificates and ones made by hand are kept. TestFlight builds are not affected.
           python3 -m venv "$RUNNER_TEMP/asc"
-          "$RUNNER_TEMP/asc/bin/pip" install --quiet pyjwt cryptography
+          "$RUNNER_TEMP/asc/bin/pip" -q install pyjwt cryptography
           "$RUNNER_TEMP/asc/bin/python" - <<'PY'
-          import json, os, time, urllib.error, urllib.request
+          import json, os, time
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
           import jwt
 
           now = int(time.time())
           token = jwt.encode(
-              {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
-              os.environ["ASC_KEY_P8"],
-              algorithm="ES256",
-              headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"},
+              {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now+1080, "aud": "appstoreconnect-v1"},
+              os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]},
           )
-
-          def call(method, path):
-              request = urllib.request.Request(
-                  "https://api.appstoreconnect.apple.com" + path,
-                  method=method,
-                  headers={"Authorization": "Bearer " + token},
+          def api(path, *, filters=None, payload=None):
+              if filters:
+                  path += "?" + urlencode(filters)
+              request = Request(
+                  "https://api.appstoreconnect.apple.com/v1/" + path,
+                  method="POST" if payload is not None else "GET",
+                  data=json.dumps(payload).encode() if payload is not None else None,
+                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
               )
               try:
-                  with urllib.request.urlopen(request) as response:
-                      body = response.read()
-              except urllib.error.HTTPError as error:
-                  print(method, path, error.code, error.read().decode(errors="replace"))
+                  with urlopen(request, timeout=20) as response:
+                      return json.load(response)["data"] if response.status != 204 else None
+              except HTTPError as error:
+                  for detail in json.load(error).get("errors", []):
+                      print(error.code, detail.get("code"), detail.get("detail"), flush=True)
                   raise
-              return json.loads(body) if body else None
 
-          for certificate in call("GET", "/v1/certificates?limit=200")["data"]:
-              attributes = certificate["attributes"]
-              kind = attributes.get("certificateType")
-              label = (attributes.get("displayName") or "") + " " + (attributes.get("name") or "")
-              revoke = kind in ("DEVELOPMENT", "IOS_DEVELOPMENT") and "Created via API" in label
-              print("revoke" if revoke else "keep  ", kind, label.strip(), attributes.get("expirationDate"))
-              if revoke:
-                  call("DELETE", "/v1/certificates/" + certificate["id"])
+          app, = api("apps", filters={"filter[bundleId]":"com.nextradeveloper.smartauto"})
+
+
+          train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"0.1.0"})
+          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "103"})
+          for attempt in range(32):
+              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "107"})
+              if matches:
+                  build, = matches
+                  attributes = build["attributes"]
+                  if attributes["processingState"] == "VALID" and not attributes["expired"]:
+                      break
+                  if attributes["processingState"] in {"FAILED", "INVALID"} or attributes["expired"]:
+                      raise SystemExit("Build 107 is not eligible for testing.")
+              print(f"Waiting for App Store Connect to process build 107 ({attempt + 1}/32).", flush=True)
+              time.sleep(30)
+          else:
+              raise SystemExit("Build 107 has not finished processing.")
+          print("App Store Connect processing state: VALID", flush=True)
+          def group_builds(group):
+              return api("betaGroups/" + group["id"] + "/builds", filters={"limit":"200"})
+
+          groups = api("betaGroups", filters={"filter[app]":app["id"], "limit":"200"})
+          matched = 0
+          for group in groups:
+              if group["attributes"]["isInternalGroup"]:
+                  continue
+              ids = {b["id"] for b in group_builds(group)}
+              if prior["id"] not in ids:
+                  continue
+              matched += 1
+              if build["id"] not in ids:
+                  api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
+              if not any(b["id"] == build["id"] for b in group_builds(group)):
+                  raise SystemExit("Could not verify group assignment.")
+          print("Verified existing external groups for build 107:", matched, flush=True)
+          if not matched:
+              raise SystemExit("Build 103 is not assigned to an external group.")
+          build_path = "builds/" + build["id"]
+          def external_state():
+              return api(build_path + "/buildBetaDetail")["attributes"]["externalBuildState"]
+          state = external_state()
+          print("107 external state before beta submission:", state, flush=True)
+          if state == "READY_FOR_BETA_SUBMISSION":
+              review = api("betaAppReviewSubmissions", payload={"data":{
+                  "type":"betaAppReviewSubmissions", "relationships":{"build":{"data":{"type":"builds","id":build["id"]}}}
+              }})
+              print("107 beta review status:", review["attributes"]["betaReviewState"], flush=True)
+          print("107 external state after beta submission:", external_state(), flush=True)
           PY
-
-      - name: Archive and upload to TestFlight
-        if: env.ASC_KEY_ID != '' && env.APPLE_TEAM_ID != '' && github.ref == 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
-          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
-          AUTH=(-allowProvisioningUpdates
-                -authenticationKeyPath "$KEY_PATH"
-                -authenticationKeyID "$ASC_KEY_ID"
-                -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-          xcodebuild \
-            -project SmartAuto.xcodeproj \
-            -scheme SmartAuto \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath build/SmartAuto.xcarchive \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CURRENT_PROJECT_VERSION="$IOS_BUILD_NUMBER" \
-            TELEMETRYDECK_APP_ID="${{ vars.TELEMETRYDECK_APP_ID }}" \
-            "${AUTH[@]}" \
-            archive 2>&1 | tee build/archive.log | grep -E 'error:|ARCHIVE (SUCCEEDED|FAILED)' || true
-          grep -q 'ARCHIVE SUCCEEDED' build/archive.log
-          cat > build/ExportOptions.plist <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>uploadSymbols</key><true/>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-          </dict>
-          </plist>
-          PLIST
-          xcodebuild -exportArchive \
-            -archivePath build/SmartAuto.xcarchive \
-            -exportOptionsPlist build/ExportOptions.plist \
-            -exportPath build/export \
-            "${AUTH[@]}" 2>&1 | tee build/export.log | grep -E 'error:|EXPORT (SUCCEEDED|FAILED)|Upload' || true
-          grep -q 'EXPORT SUCCEEDED' build/export.log
-          rm -f "$KEY_PATH"
-
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: xcodebuild-logs
-          path: build/*.log
-          if-no-files-found: ignore
