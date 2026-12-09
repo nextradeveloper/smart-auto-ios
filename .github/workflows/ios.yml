@@ -108,7 +108,15 @@ jobs:
                   continue
               matched += 1
               if build["id"] not in ids:
-                  api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
+                  for attempt in range(10):
+                      try:
+                          api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
+                          break
+                      except HTTPError as error:
+                          if error.code != 404 or attempt == 9:
+                              raise
+                          print("Waiting for build availability in the beta group endpoint.", flush=True)
+                          time.sleep(15)
               if not any(b["id"] == build["id"] for b in group_builds(group)):
                   raise SystemExit("Could not verify group assignment.")
           print("Verified existing external groups for build 112:", matched, flush=True)
