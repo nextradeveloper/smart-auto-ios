@@ -1,7 +1,7 @@
-name: Distribute TestFlight build 0.1.0 (109)
+name: Distribute TestFlight build 0.1.0 (110)
 on:
   push:
-    branches: [ops/testflight-0-1-0-109]
+    branches: [ops/testflight-0-1-0-110]
 permissions: {}
 jobs:
   distribute:
@@ -12,7 +12,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
-      - name: Assign build 109 to existing external groups and submit for review
+      - name: Assign build 110 to existing external groups and submit for review
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asc"
@@ -30,12 +30,12 @@ jobs:
               {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now+1080, "aud": "appstoreconnect-v1"},
               os.environ["ASC_KEY_P8"], algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]},
           )
-          def api(path, *, filters=None, payload=None):
+          def api(path, *, filters=None, payload=None, method=None):
               if filters:
                   path += "?" + urlencode(filters)
               request = Request(
                   "https://api.appstoreconnect.apple.com/v1/" + path,
-                  method="POST" if payload is not None else "GET",
+                  method=method or ("POST" if payload is not None else "GET"),
                   data=json.dumps(payload).encode() if payload is not None else None,
                   headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
               )
@@ -51,21 +51,60 @@ jobs:
 
 
           train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"0.1.0"})
-          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "108"})
+          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "109"})
           for attempt in range(32):
-              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "109"})
+              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "110"})
               if matches:
                   build, = matches
                   attributes = build["attributes"]
                   if attributes["processingState"] == "VALID" and not attributes["expired"]:
                       break
                   if attributes["processingState"] in {"FAILED", "INVALID"} or attributes["expired"]:
-                      raise SystemExit("Build 109 is not eligible for testing.")
-              print(f"Waiting for App Store Connect to process build 109 ({attempt + 1}/32).", flush=True)
+                      raise SystemExit("Build 110 is not eligible for testing.")
+              print(f"Waiting for App Store Connect to process build 110 ({attempt + 1}/32).", flush=True)
               time.sleep(30)
           else:
-              raise SystemExit("Build 109 has not finished processing.")
+              raise SystemExit("Build 110 has not finished processing.")
           print("App Store Connect processing state: VALID", flush=True)
+          build_path = "builds/" + build["id"]
+          notes = {
+              "th": """? ?????????????????????????????? ??????? ?????????????????? iOS
+          ? ??????????????????? CarPlay ???????????? ??? ???????? ???????????????? CarPlay ????
+          ? ????????????? Wi-Fi ?????????? 150X ???????????????????????????? ???????????? QR ??????????????????????????? iPhone ?????? IP ????
+          ? ??????????????? CarPlay ???? Live Activity ???????????????? ?????????? ??????????????
+
+          ?????????????????: ?????????????????? English ????????? iPhone ??????????????????? ???? ???????? ?????? 150X ??????? QR Wi-Fi ???????????????? CarPlay ??? iPhone ???????????? IPv4 ????? ????????????????""",
+              "en-US": """? Added English for the app interface, widgets, and iOS permission prompts.
+          ? Choose left, right, or bottom for the CarPlay menu bar. Restart CarPlay after changing its position.
+          ? Improved dash Wi-Fi connection for the 150X and other dashboards with a different network name. The app remembers the Wi-Fi name from the QR code and reuses the connection once your iPhone has an IP address.
+          ? Added Live Activity controls for CarPlay direction buttons, incoming calls, and media playback.
+
+          What to test: Set Smart Auto to English in iPhone Settings and check the Dash, Trips, and Account screens. On the 150X, scan the dash Wi-Fi QR code again and start CarPlay. The app will report if the iPhone still has no IPv4 address from the dash.""",
+          }
+          localization_path = "betaBuildLocalizations"
+          existing = {
+              item["attributes"]["locale"]: item
+              for item in api(build_path + "/betaBuildLocalizations")
+          }
+          for locale, text in notes.items():
+              item = existing.get(locale)
+              if item:
+                  if item["attributes"].get("whatsNew") != text:
+                      api(localization_path + "/" + item["id"], method="PATCH", payload={"data": {
+                          "type": localization_path, "id": item["id"], "attributes": {"whatsNew": text},
+                      }})
+              else:
+                  api(localization_path, payload={"data": {
+                      "type": localization_path, "attributes": {"locale": locale, "whatsNew": text},
+                      "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}},
+                  }})
+          saved = {item["attributes"]["locale"]: item["attributes"]["whatsNew"]
+                   for item in api(build_path + "/betaBuildLocalizations")}
+          for locale, text in notes.items():
+              if saved.get(locale) != text:
+                  raise SystemExit("Could not verify TestFlight notes for " + locale)
+          print("Verified TestFlight notes:", ", ".join(notes), flush=True)
+
           def group_builds(group):
               return api("betaGroups/" + group["id"] + "/builds", filters={"limit":"200"})
 
@@ -82,18 +121,17 @@ jobs:
                   api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
               if not any(b["id"] == build["id"] for b in group_builds(group)):
                   raise SystemExit("Could not verify group assignment.")
-          print("Verified existing external groups for build 109:", matched, flush=True)
+          print("Verified existing external groups for build 110:", matched, flush=True)
           if not matched:
-              raise SystemExit("Build 108 is not assigned to an external group.")
-          build_path = "builds/" + build["id"]
+              raise SystemExit("Build 109 is not assigned to an external group.")
           def external_state():
               return api(build_path + "/buildBetaDetail")["attributes"]["externalBuildState"]
           state = external_state()
-          print("109 external state before beta submission:", state, flush=True)
+          print("110 external state before beta submission:", state, flush=True)
           if state == "READY_FOR_BETA_SUBMISSION":
               review = api("betaAppReviewSubmissions", payload={"data":{
                   "type":"betaAppReviewSubmissions", "relationships":{"build":{"data":{"type":"builds","id":build["id"]}}}
               }})
-              print("109 beta review status:", review["attributes"]["betaReviewState"], flush=True)
-          print("109 external state after beta submission:", external_state(), flush=True)
+              print("110 beta review status:", review["attributes"]["betaReviewState"], flush=True)
+          print("110 external state after beta submission:", external_state(), flush=True)
           PY
