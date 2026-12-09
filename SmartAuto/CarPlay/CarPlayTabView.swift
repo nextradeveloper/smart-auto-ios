@@ -195,18 +195,30 @@ struct CarPlayTabView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 Divider()
                 Text("ตำแหน่งแถบเมนู CarPlay").font(.subheadline.weight(.medium))
-                Picker("ตำแหน่งแถบเมนู CarPlay", selection: barPosition) {
-                    Text("ซ้าย").tag(BarPosition.left)
-                    Text("ขวา").tag(BarPosition.right)
-                    Text("ล่าง").tag(BarPosition.bottom)
-                }
-                .pickerStyle(.segmented)
+                BarPositionCarousel(selection: barPosition)
             }
             .disabled(carPlay.isRunning)
         }
     }
 
-    private enum BarPosition: Hashable { case left, right, bottom }
+    private enum BarPosition: String, CaseIterable {
+        case left, right, bottom
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .left: "ซ้าย"
+            case .right: "ขวา"
+            case .bottom: "ล่าง"
+            }
+        }
+
+        var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+        func adjacent(_ step: Int) -> Self {
+            let positions = Self.allCases
+            return positions[(index + step + positions.count) % positions.count]
+        }
+    }
 
     private var barPosition: Binding<BarPosition> {
         Binding {
@@ -215,6 +227,83 @@ struct CarPlayTabView: View {
         } set: { position in
             if position != .bottom { rightHandDrive = position == .right }
             bottomStatusBar = position == .bottom
+        }
+    }
+
+    private struct BarPositionCarousel: View {
+        @Binding var selection: BarPosition
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @GestureState private var drag: CGFloat = 0
+
+        var body: some View {
+            VStack(spacing: 3) {
+                GeometryReader { geometry in
+                    let width = geometry.size.width
+                    let spacing = width * 0.34
+                    let progress = reduceMotion ? 0 : Double(drag / max(spacing, 1))
+
+                    ZStack {
+                        ForEach(BarPosition.allCases, id: \.self) { position in
+                            let angle = (Double(position.index - selection.index) + progress) * (2 * .pi / 3)
+                            let offset = sin(angle)
+                            let depth = (cos(angle) + 1) / 2
+
+                            Button { selection = position } label: {
+                                Image(decorative: "carplay-menu-\(position.rawValue)")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: width * 0.57)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                            .scaleEffect(CGFloat(0.72 + 0.28 * depth))
+                            .rotation3DEffect(.degrees(reduceMotion ? 0 : -19 * offset),
+                                              axis: (x: 0, y: 1, z: 0), perspective: 0.4)
+                            .brightness(-0.12 * (1 - depth))
+                            .opacity(0.67 + 0.33 * depth)
+                            .offset(x: CGFloat(offset) * spacing, y: CGFloat(1 - depth) * 7)
+                            .zIndex(depth)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 12)
+                            .updating($drag) { value, state, _ in
+                                let movement = value.translation
+                                guard isEnabled, abs(movement.width) > abs(movement.height) else { return }
+                                let limit = spacing * 0.8
+                                state = min(max(movement.width, -limit), limit)
+                            }
+                            .onEnded { value in
+                                let movement = value.translation
+                                guard isEnabled, abs(movement.width) > abs(movement.height) else { return }
+                                let projected = value.predictedEndTranslation.width
+                                guard abs(movement.width) >= 30 || abs(projected) >= 60 else { return }
+                                selection = selection.adjacent(movement.width < 0 ? 1 : -1)
+                            }
+                    )
+                }
+                .aspectRatio(2.55, contentMode: .fit)
+
+                Text(selection.title).font(.subheadline.weight(.semibold))
+            }
+            .frame(maxWidth: 360)
+            .frame(maxWidth: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: selection)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("ตำแหน่งแถบเมนู CarPlay")
+            .accessibilityValue(Text(selection.title))
+            .accessibilityAdjustableAction { direction in
+                guard isEnabled else { return }
+                switch direction {
+                case .increment: selection = selection.adjacent(1)
+                case .decrement: selection = selection.adjacent(-1)
+                @unknown default: break
+                }
+            }
         }
     }
 
