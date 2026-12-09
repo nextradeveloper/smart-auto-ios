@@ -1,7 +1,7 @@
-name: Distribute TestFlight build 0.1.0 (111)
+name: Distribute TestFlight build 0.1.0 (112)
 on:
   push:
-    branches: [ops/testflight-0-1-0-111]
+    branches: [ops/testflight-0-1-0-112]
 permissions: {}
 jobs:
   distribute:
@@ -12,7 +12,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
-      - name: Assign build 111 to existing external groups and submit for review
+      - name: Assign build 112 to existing external groups and submit for review
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asc"
@@ -51,25 +51,25 @@ jobs:
 
 
           train, = api("preReleaseVersions", filters={"filter[app]":app["id"], "filter[platform]":"IOS", "filter[version]":"0.1.0"})
-          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "110"})
+          prior, = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "111"})
           for attempt in range(32):
-              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "111"})
+              matches = api("builds", filters={"filter[preReleaseVersion]": train["id"], "filter[version]": "112"})
               if matches:
                   build, = matches
                   attributes = build["attributes"]
                   if attributes["processingState"] == "VALID" and not attributes["expired"]:
                       break
                   if attributes["processingState"] in {"FAILED", "INVALID"} or attributes["expired"]:
-                      raise SystemExit("Build 111 is not eligible for testing.")
-              print(f"Waiting for App Store Connect to process build 111 ({attempt + 1}/32).", flush=True)
+                      raise SystemExit("Build 112 is not eligible for testing.")
+              print(f"Waiting for App Store Connect to process build 112 ({attempt + 1}/32).", flush=True)
               time.sleep(30)
           else:
-              raise SystemExit("Build 111 has not finished processing.")
+              raise SystemExit("Build 112 has not finished processing.")
           print("App Store Connect processing state: VALID", flush=True)
           build_path = "builds/" + build["id"]
           notes = {
-              'th': '\u2022 \u0e40\u0e1b\u0e25\u0e35\u0e48\u0e22\u0e19\u0e15\u0e31\u0e27\u0e40\u0e25\u0e37\u0e2d\u0e01\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e41\u0e16\u0e1a\u0e40\u0e21\u0e19\u0e39 CarPlay \u0e40\u0e1b\u0e47\u0e19\u0e20\u0e32\u0e1e\u0e1e\u0e23\u0e35\u0e27\u0e34\u0e27\u0e41\u0e1a\u0e1a 3D \u0e20\u0e32\u0e1e\u0e17\u0e35\u0e48\u0e40\u0e25\u0e37\u0e2d\u0e01\u0e2d\u0e22\u0e39\u0e48\u0e15\u0e23\u0e07\u0e01\u0e25\u0e32\u0e07 \u0e2a\u0e48\u0e27\u0e19\u0e2d\u0e35\u0e01\u0e2a\u0e2d\u0e07\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e08\u0e30\u0e41\u0e2a\u0e14\u0e07\u0e2d\u0e22\u0e39\u0e48\u0e14\u0e49\u0e32\u0e19\u0e2b\u0e25\u0e31\u0e07\n\u2022 \u0e1b\u0e31\u0e14\u0e0b\u0e49\u0e32\u0e22\u2013\u0e02\u0e27\u0e32\u0e2b\u0e23\u0e37\u0e2d\u0e41\u0e15\u0e30\u0e20\u0e32\u0e1e\u0e14\u0e49\u0e32\u0e19\u0e02\u0e49\u0e32\u0e07\u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e40\u0e25\u0e37\u0e2d\u0e01 \u0e0b\u0e49\u0e32\u0e22 \u0e02\u0e27\u0e32 \u0e2b\u0e23\u0e37\u0e2d \u0e25\u0e48\u0e32\u0e07 \u0e41\u0e2d\u0e1b\u0e08\u0e30\u0e08\u0e33\u0e04\u0e48\u0e32\u0e17\u0e35\u0e48\u0e40\u0e25\u0e37\u0e2d\u0e01\n\n\u0e2a\u0e34\u0e48\u0e07\u0e17\u0e35\u0e48\u0e15\u0e49\u0e2d\u0e07\u0e17\u0e14\u0e2a\u0e2d\u0e1a\n\u0e40\u0e1b\u0e34\u0e14\u0e41\u0e17\u0e47\u0e1a\u0e08\u0e2d\u0e23\u0e16 \u0e40\u0e25\u0e37\u0e48\u0e2d\u0e19\u0e21\u0e32\u0e17\u0e35\u0e48\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e41\u0e16\u0e1a\u0e40\u0e21\u0e19\u0e39 CarPlay \u0e41\u0e25\u0e49\u0e27\u0e25\u0e2d\u0e07\u0e1b\u0e31\u0e14\u0e41\u0e25\u0e30\u0e41\u0e15\u0e30\u0e20\u0e32\u0e1e\u0e17\u0e31\u0e49\u0e07\u0e2a\u0e32\u0e21\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07 \u0e08\u0e32\u0e01\u0e19\u0e31\u0e49\u0e19\u0e40\u0e23\u0e34\u0e48\u0e21 CarPlay \u0e43\u0e2b\u0e21\u0e48\u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e14\u0e39\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e17\u0e35\u0e48\u0e40\u0e25\u0e37\u0e2d\u0e01\u0e1a\u0e19\u0e08\u0e2d\u0e23\u0e16',
-              'en-US': '\u2022 The CarPlay menu position setting now uses a 3D preview carousel. The selected position appears in the center, with the other two previews behind it.\n\u2022 Swipe left or right, or tap a side preview, to choose Left, Right, or Bottom. The app remembers your selection.\n\nWhat to test\nIn the Dash tab, find CarPlay menu bar position and try swiping and tapping all three previews. Restart CarPlay to check the selected position on the vehicle display.',
+              'th': '\u2022 \u0e1b\u0e23\u0e31\u0e1a\u0e01\u0e32\u0e23\u0e01\u0e39\u0e49\u0e04\u0e37\u0e19\u0e20\u0e32\u0e1e CarPlay \u0e40\u0e21\u0e37\u0e48\u0e2d\u0e01\u0e32\u0e23\u0e2a\u0e48\u0e07\u0e20\u0e32\u0e1e\u0e44\u0e1b\u0e08\u0e2d\u0e23\u0e16\u0e04\u0e49\u0e32\u0e07 \u0e2b\u0e23\u0e37\u0e2d\u0e40\u0e21\u0e37\u0e48\u0e2d\u0e04\u0e34\u0e27\u0e20\u0e32\u0e1e\u0e40\u0e15\u0e47\u0e21 \u0e41\u0e2d\u0e1b\u0e08\u0e30\u0e40\u0e23\u0e34\u0e48\u0e21\u0e2a\u0e48\u0e07\u0e15\u0e48\u0e2d\u0e08\u0e32\u0e01\u0e40\u0e1f\u0e23\u0e21\u0e17\u0e35\u0e48\u0e08\u0e2d\u0e16\u0e2d\u0e14\u0e23\u0e2b\u0e31\u0e2a\u0e44\u0e14\u0e49\n\u2022 \u0e23\u0e27\u0e21\u0e15\u0e31\u0e27\u0e40\u0e25\u0e37\u0e2d\u0e01\u0e41\u0e16\u0e1a CarPlay \u0e41\u0e1a\u0e1a\u0e1e\u0e23\u0e35\u0e27\u0e34\u0e27 3D \u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e0b\u0e49\u0e32\u0e22 \u0e02\u0e27\u0e32 \u0e41\u0e25\u0e30\u0e25\u0e48\u0e32\u0e07 \u0e01\u0e32\u0e23\u0e08\u0e33 Wi-Fi \u0e08\u0e32\u0e01 QR \u0e2a\u0e33\u0e2b\u0e23\u0e31\u0e1a 150X \u0e41\u0e25\u0e30\u0e20\u0e32\u0e29\u0e32\u0e2d\u0e31\u0e07\u0e01\u0e24\u0e29\u0e08\u0e32\u0e01\u0e1a\u0e34\u0e25\u0e14\u0e4c\u0e01\u0e48\u0e2d\u0e19\u0e2b\u0e19\u0e49\u0e32\n\n\u0e2a\u0e34\u0e48\u0e07\u0e17\u0e35\u0e48\u0e15\u0e49\u0e2d\u0e07\u0e17\u0e14\u0e2a\u0e2d\u0e1a\n\u0e25\u0e2d\u0e07\u0e40\u0e23\u0e34\u0e48\u0e21 CarPlay \u0e41\u0e25\u0e49\u0e27\u0e40\u0e1b\u0e34\u0e14\u0e41\u0e1c\u0e19\u0e17\u0e35\u0e48 \u0e2a\u0e31\u0e07\u0e40\u0e01\u0e15\u0e27\u0e48\u0e32\u0e20\u0e32\u0e1e\u0e01\u0e25\u0e31\u0e1a\u0e21\u0e32\u0e40\u0e2d\u0e07\u0e2b\u0e23\u0e37\u0e2d\u0e44\u0e21\u0e48\u0e2b\u0e32\u0e01\u0e01\u0e32\u0e23\u0e2a\u0e48\u0e07\u0e20\u0e32\u0e1e\u0e2a\u0e30\u0e14\u0e38\u0e14 \u0e25\u0e2d\u0e07\u0e40\u0e1b\u0e25\u0e35\u0e48\u0e22\u0e19\u0e15\u0e33\u0e41\u0e2b\u0e19\u0e48\u0e07\u0e41\u0e16\u0e1a\u0e40\u0e21\u0e19\u0e39\u0e41\u0e25\u0e49\u0e27\u0e40\u0e23\u0e34\u0e48\u0e21 CarPlay \u0e43\u0e2b\u0e21\u0e48',
+              'en-US': '\u2022 Improved CarPlay video recovery when transmission stalls or the frame queue fills. Streaming can resume from a frame the vehicle display can decode.\n\u2022 Includes the 3D preview carousel for Left, Right, and Bottom menu positions, the QR Wi-Fi improvement for the 150X, and English localization from earlier builds.\n\nWhat to test\nStart CarPlay, open a map, and see whether the display recovers if video delivery stalls. Try changing the menu bar position and restarting CarPlay.',
           }
           localization_path = "betaBuildLocalizations"
           existing = {
@@ -111,17 +111,17 @@ jobs:
                   api("betaGroups/" + group["id"] + "/relationships/builds", payload={"data":[{"type":"builds", "id":build["id"]}]})
               if not any(b["id"] == build["id"] for b in group_builds(group)):
                   raise SystemExit("Could not verify group assignment.")
-          print("Verified existing external groups for build 111:", matched, flush=True)
+          print("Verified existing external groups for build 112:", matched, flush=True)
           if not matched:
-              raise SystemExit("Build 110 is not assigned to an external group.")
+              raise SystemExit("Build 111 is not assigned to an external group.")
           def external_state():
               return api(build_path + "/buildBetaDetail")["attributes"]["externalBuildState"]
           state = external_state()
-          print("111 external state before beta submission:", state, flush=True)
+          print("112 external state before beta submission:", state, flush=True)
           if state == "READY_FOR_BETA_SUBMISSION":
               review = api("betaAppReviewSubmissions", payload={"data":{
                   "type":"betaAppReviewSubmissions", "relationships":{"build":{"data":{"type":"builds","id":build["id"]}}}
               }})
-              print("111 beta review status:", review["attributes"]["betaReviewState"], flush=True)
-          print("111 external state after beta submission:", external_state(), flush=True)
+              print("112 beta review status:", review["attributes"]["betaReviewState"], flush=True)
+          print("112 external state after beta submission:", external_state(), flush=True)
           PY
