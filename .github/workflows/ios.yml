@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       IOS_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
@@ -38,7 +38,12 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iPhoneOS SDK: $SDK_VERSION"
+          if (( ${SDK_VERSION%%.*} < 27 )); then
+            echo "::error::App Store Connect requires the iOS 27 SDK or later for this workflow."
+            exit 1
+          fi
 
       - uses: actions/setup-go@v5
         with:
