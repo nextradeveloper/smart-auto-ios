@@ -100,8 +100,11 @@ final class RideTests: XCTestCase {
         XCTAssertEqual(TripRoads.limit(["maxspeed": "TH:urban"]), 80)
         XCTAssertEqual(TripRoads.limit(["maxspeed": "30 mph"]), 48)
         XCTAssertNil(TripRoads.limit(["maxspeed": "signals"]))
-        XCTAssertEqual(TripRoads.name(["name:th": "ถนนพหลโยธิน", "ref": "1"]), "ถนนพหลโยธิน (ทล.1)")
-        XCTAssertEqual(TripRoads.name(["ref": "3215"]), "ทางหลวง 3215")
+        let namedHighway = NSLocalizedString("%@ (ทล.%@)", comment: "Named highway with route number")
+        let numberedHighway = NSLocalizedString("ทางหลวง %@", comment: "Highway with a route number")
+        XCTAssertEqual(TripRoads.name(["name:th": "ถนนพหลโยธิน", "ref": "1"]),
+                       String(format: namedHighway, "ถนนพหลโยธิน", "1"))
+        XCTAssertEqual(TripRoads.name(["ref": "3215"]), String(format: numberedHighway, "3215"))
     }
 
     /// 15 s at 108 km/h on an 80 road, then 15 s at 72: one stretch over the limit, on that road.
