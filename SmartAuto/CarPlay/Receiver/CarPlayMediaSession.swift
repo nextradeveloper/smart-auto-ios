@@ -15,6 +15,14 @@ final class CarPlayMediaSession {
     private var timing: MediaTiming?
     private var audio: [Int: CarPlayAudio] = [:]
     private let audioEnabled: Bool
+    var onRemoteChange: (() -> Void)?
+    private(set) var musicMuted = false
+
+    func toggleMusicMute() {
+        musicMuted.toggle()
+        audio.values.filter { $0.isMusic }.forEach { $0.setMusicMuted(musicMuted) }
+        onRemoteChange?()
+    }
     private let hevc: Bool
     private var eventCipher: ControlCipher?
     private var eventParser = RTSPParser(allowResponses: true)
@@ -52,6 +60,8 @@ final class CarPlayMediaSession {
                     let output = try CarPlayAudio(secret: secret, peerAddress: peerAddress,
                         connectionID: connectionID.uint64Value, format: format, microphonePort: microphonePort)
                     output.onLog = { [weak self] in self?.onLog?($0) }
+                    output.isMusic = audioType == "media" || (type.intValue == 102 && audioType.isEmpty)
+                    if output.isMusic { output.setMusicMuted(musicMuted) }
                     // Keep calls and Siri on the iPhone; only intended playback goes to LAN viewers.
                     if let onBrowserAudio, !requestsMicrophone, !["telephony", "speechrecognition"].contains(audioType) {
                         let streamType = type.intValue
@@ -138,8 +148,15 @@ final class CarPlayMediaSession {
                 try connection.send(cipher.encrypt(RTSPResponse().encoded(for: request)))
             }
         }
-        connection.onClose = { [weak self] in self?.event = nil; self?.eventCipher = nil; self?.onLog?(CWL("事件通道已关闭")) }
+        connection.onClose = { [weak self, weak connection] in
+            guard let self, let connection, self.event === connection else { return }
+            self.event = nil
+            self.eventCipher = nil
+            self.onRemoteChange?()
+            self.onLog?(CWL("事件通道已关闭"))
+        }
         connection.start()
+        onRemoteChange?()
         flushNightMode()
     }
     var hasEventChannel: Bool { event != nil && eventCipher != nil }
@@ -189,10 +206,12 @@ final class CarPlayMediaSession {
         } catch { onLog?(CWL("{1}写入失败：{2}", [String(describing: label), String(describing: error)])); event.stop(); return false }
     }
     func stop() {
+        let hadRemote = hasEventChannel
         audio.values.forEach { $0.stop() }; audio.removeAll()
         CarPlayAudio.endMediaSession()
         eventListener?.stop(); videoListener?.stop(); event?.stop(); video?.stop(); timing?.stop()
         eventListener = nil; videoListener = nil; event = nil; video = nil; timing = nil; screen = nil; eventCipher = nil
+        if hadRemote { onRemoteChange?() }
     }
     func feedback() throws -> Data? {
         guard !audio.isEmpty, let timing else { return nil }

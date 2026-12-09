@@ -55,6 +55,15 @@ final class CarPlayAudio {
     // it during RTSP SETUP can block for seconds while iOS switches the CarPlay audio route.
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
+    var isMusic = false
+    private var muted = false
+
+    func setMusicMuted(_ value: Bool) {
+        Self.renderQueue.async { [weak self] in
+            self?.muted = value
+            self?.player?.volume = value ? 0 : 1
+        }
+    }
     private let output: AVAudioFormat
     private let decoder: NativeAudioDecoder
     private var microphone: NativeMicrophone?
@@ -106,6 +115,7 @@ final class CarPlayAudio {
             lastTimestamp = packet.timestamp
             guard let buffer = try decoder.decode(packet.samples) else { return }
             if let onBrowserAudio {
+                guard !muted else { return }
                 onBrowserAudio(buffer, browserTimestamp(packet.timestamp, arrival: arrival))
                 return
             }
@@ -146,6 +156,7 @@ final class CarPlayAudio {
                 else {
                     engine = AVAudioEngine()
                     let player = AVAudioPlayerNode()
+                    player.volume = muted ? 0 : 1
                     engine.attach(player); engine.connect(player, to: engine.mainMixerNode, format: output)
                     self.engine = engine; self.player = player
                 }

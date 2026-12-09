@@ -45,6 +45,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        NSSupportsLiveActivities: true
         # Siri phrases must name the app; these names make "เปิดเบาะรถ" and "ล็อกมอไซค์" work (iOS allows 3).
         INAlternativeAppNames:
           - INAlternativeAppName: รถ

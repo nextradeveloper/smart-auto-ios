@@ -121,8 +121,10 @@ enum CarPlayInfo {
         return report
     }
     /// [select | home<<1 | back<<2, x, y, wheel].
-    static func knobReport(select: Bool = false, home: Bool = false, back: Bool = false, wheel: Int8 = 0) -> Data {
-        Data([(select ? 1 : 0) | (home ? 2 : 0) | (back ? 4 : 0), 0, 0, UInt8(bitPattern: wheel)])
+    static func knobReport(select: Bool = false, home: Bool = false, back: Bool = false,
+                           x: Int8 = 0, y: Int8 = 0, wheel: Int8 = 0) -> Data {
+        Data([(select ? 1 : 0) | (home ? 2 : 0) | (back ? 4 : 0),
+              UInt8(bitPattern: x), UInt8(bitPattern: y), UInt8(bitPattern: wheel)])
     }
     /// Indices into the media descriptor's usage array.
     enum MediaKey: UInt8 { case play = 1, pause = 2, playPause = 3, next = 4, previous = 5 }

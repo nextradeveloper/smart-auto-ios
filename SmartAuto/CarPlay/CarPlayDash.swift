@@ -111,6 +111,13 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         locationManager.pausesLocationUpdatesAutomatically = false
 
         receiver.onLog = { EventLog.record("CARPLAY", $0) }
+        if #available(iOS 18.0, *) {
+            let activity = CarPlayRemoteActivity.shared
+            receiver.onRemoteState = { id, muted in activity.connected(id, muted: muted) }
+            CarPlayRemoteIntent.send = { [weak self] button, id in
+                self?.receiver.remotePress(button, session: id)
+            }
+        }
         probe.onLog = { EventLog.record("ACCESSORY", $0) }
         probe.onStage = { [weak self] text in
             guard let self, case .starting = self.phase else { return }
@@ -613,6 +620,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func becameActive() {
+        if #available(iOS 18.0, *) { CarPlayRemoteActivity.shared.startIfNeeded() }
         if !isRunning {
             if ssid.isEmpty { detectWiFi() }
             else { attemptAutoStart() }

@@ -26,6 +26,37 @@ final class NativeReceiver {
     var onLog: ((String) -> Void)?
     var onListening: ((UInt16) -> Void)?
     var onControlConnected: (() -> Void)?
+    var onRemoteState: ((String?, Bool) -> Void)?
+
+    private func publishRemoteState() {
+        let entry = sessions.first { $0.value.media?.hasEventChannel == true }
+        let id = entry?.key.uuidString
+        let muted = entry?.value.media?.musicMuted ?? false
+        DispatchQueue.main.async { [weak self] in self?.onRemoteState?(id, muted) }
+    }
+
+    func remotePress(_ button: RemoteButton, session: String) {
+        queue.async { [weak self] in
+            guard let self, let id = UUID(uuidString: session),
+                  let media = self.sessions[id]?.media, media.hasEventChannel else { return }
+            let hid = CarPlayInfo.HID.self
+            switch button {
+            case .left, .right, .up, .down, .select:
+                let report = CarPlayInfo.knobReport(select: button == .select,
+                    x: button == .left ? -127 : (button == .right ? 127 : 0),
+                    y: button == .up ? -127 : (button == .down ? 127 : 0))
+                media.pressHID(hid.knob, report, release: CarPlayInfo.knobReport())
+            case .answer, .hangUp:
+                let key: CarPlayInfo.TelephonyKey = button == .answer ? .hookSwitch : .drop
+                media.pressHID(hid.telephony, Data([key.rawValue]), release: Data([0]))
+            case .pause, .playPause:
+                let key: CarPlayInfo.MediaKey = button == .pause ? .pause : .playPause
+                media.pressHID(hid.media, Data([key.rawValue]), release: Data([0]))
+            case .mute:
+                media.toggleMusicMute()
+            }
+        }
+    }
     /// Receiver queue: one Annex-B access unit and whether it holds a keyframe.
     var onVideo: ((Data, VideoCodec, Bool) -> Void)?
     var onFailure: ((String) -> Void)?
@@ -284,6 +315,7 @@ final class NativeReceiver {
                 let media = CarPlayMediaSession(queue: queue, secret: secret, peerAddress: state.peerAddress,
                                                 audioEnabled: configuration.audioEnabled, hevc: configuration.videoCodec == .h265)
                 media.onLog = { [weak self] in self?.log($0) }
+                media.onRemoteChange = { [weak self] in self?.publishRemoteState() }
                 if let nightMode { media.setNightMode(nightMode) }
                 media.onVideo = { [weak self] data, codec in
                     guard let self else { return }
