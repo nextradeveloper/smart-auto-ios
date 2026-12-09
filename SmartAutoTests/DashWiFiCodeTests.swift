@@ -3,6 +3,15 @@ import XCTest
 
 /// The dash's Wi-Fi QR code. Names and passwords are made up.
 final class DashWiFiCodeTests: XCTestCase {
+    func testKnownDashSSIDIsMatchedExactly() {
+        let target = "A004DC0D00000000"
+        XCTAssertTrue(DashWiFi.matches(target, target: target))
+        XCTAssertFalse(DashWiFi.matches("ZT_OTHER", target: target))
+        XCTAssertFalse(DashWiFi.matches("HomeWiFi", target: target))
+        XCTAssertTrue(DashWiFi.matches("ZT_TEST01", target: nil))
+        XCTAssertFalse(DashWiFi.matches(target, target: nil))
+    }
+
     func testOfficialAppFormGivesNameAndPassword() throws {
         let code = try DashWiFiCode.parse("ssid=ZT_TEST01&pwd=12345678&sn=SN1&mac=00:11:22:33:44:55&machinetype=1&bm=AA:BB\n")
         XCTAssertEqual(code, DashWiFiCode(ssid: "ZT_TEST01", password: "12345678"))
