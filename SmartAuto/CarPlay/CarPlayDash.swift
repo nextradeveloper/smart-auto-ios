@@ -95,6 +95,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var identity: AccessoryIdentity?
     private var dash: DashSession?
     private var transcoder: CarPlayTranscoder?
+    /// The handlebar buttons from zt_keyd on the dash, when the rider installed it.
+    private var handlebar: DashKeyClient?
     /// Where the receiver queue sends each access unit.
     private let sink = VideoSink()
     private var statusTimer: Timer?
@@ -519,6 +521,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         transcoder = nil
         dash?.stop()
         dash = nil
+        handlebar?.stop()
+        handlebar = nil
         keepAlive.stop()
         locationManager.stopUpdatingLocation()
         locationManager.allowsBackgroundLocationUpdates = false
@@ -595,7 +599,29 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         self.dash = dash
         sink.set(dash: dash, transcoder: transcoder)
         dash.start()
+        startHandlebar()
         return true
+    }
+
+    /// MOD / SET read by zt_keyd (Settings › Handlebar buttons) drive CarPlay's knob. Every press
+    /// is logged, used or not.
+    private func startHandlebar() {
+        handlebar?.stop()
+        handlebar = nil
+        guard HandlebarKeys.isInstalled else { return }
+        let client = DashKeyClient()
+        client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }
+        client.onMessage = { [weak self] message in
+            guard let self, case let .key(key) = message else { return }
+            guard let control = CarPlayControl(handlebar: key) else {
+                EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue): not used in CarPlay.")
+                return
+            }
+            EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) -> CarPlay \(control.rawValue)")
+            self.receiver.press(control)
+        }
+        client.start()
+        handlebar = client
     }
 
     /// A handlebar key the dash forwarded (MOD / SET on the 368G) drives CarPlay's knob. Every key

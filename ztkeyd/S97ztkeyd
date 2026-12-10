@@ -1,0 +1,17 @@
+#!/bin/sh
+# Handlebar buttons for Smart Auto (zt_keyd). Installed and removed by
+# ztkeyd_setup.sh (the Smart Auto app runs it). Starts /usr/bin/zt_keyd in the
+# background and returns at once, so it never holds up the boot. zt_keyd only
+# reads the Launcher's memory; see the top of zt_keyd.c.
+BIN=/usr/bin/zt_keyd
+
+case "$1" in
+    start)
+        [ -x $BIN ] || exit 0
+        $BIN > /tmp/zt_keyd.log 2>&1 < /dev/null &
+        ;;
+    stop)
+        for p in $(pidof zt_keyd); do kill $p; done
+        ;;
+esac
+exit 0

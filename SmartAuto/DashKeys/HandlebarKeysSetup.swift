@@ -1,0 +1,394 @@
+import Foundation
+
+/// What the app puts on the dash, from its bundle (ztkeyd/, a folder reference).
+struct HandlebarKeysPayload {
+    let binary: Data
+    let initScript: Data
+    let setupScript: Data
+
+    static func load(from bundle: Bundle = .main) throws -> HandlebarKeysPayload {
+        func file(_ name: String) throws -> Data {
+            guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: "ztkeyd") else {
+                throw SetupError(String(localized: "แอปนี้ไม่มีไฟล์ตัวส่งปุ่ม (\(name))"))
+            }
+            return try Data(contentsOf: url)
+        }
+        return HandlebarKeysPayload(binary: try file("zt_keyd"), initScript: try file("S97ztkeyd"),
+                                    setupScript: try file("ztkeyd_setup.sh"))
+    }
+
+    /// md5.txt: ztkeyd_setup.sh refuses to install files that do not match it.
+    var checksums: Data {
+        Data("\(ClusterShell.md5(binary))  zt_keyd\n\(ClusterShell.md5(initScript))  S97ztkeyd\n".utf8)
+    }
+}
+
+struct SetupError: LocalizedError {
+    let errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
+/// Where the installer works on the dash: /tmp is memory there, gone at the next key-off.
+private enum DashPaths {
+    static let directory = "/tmp/ztkeyd"
+    static let script = "/tmp/ztkeyd/ztkeyd_setup.sh"
+}
+
+enum HandlebarSetupEntry: String, Identifiable {
+    case setup, test, remove
+    var id: String { rawValue }
+}
+
+/// Drives ztkeyd_setup.sh on the dash over telnet: check, backup, install; or remove, which
+/// deletes exactly what install added. Nothing is written to the dash before the backup, and
+/// install is the rider's explicit go-ahead.
+@MainActor
+final class HandlebarKeysSetup: ObservableObject {
+    enum Phase: Hashable {
+        case intro
+        case preparing     // connect, upload to /tmp, check the model, back up
+        case backedUp      // nothing changed yet; waiting for "install"
+        case installing
+        case tryIt
+        case unsupported
+        case failed(String)
+        case removing
+        case removed
+    }
+
+    enum StepState { case waiting, running, done, failed }
+
+    struct Step: Identifiable, Equatable {
+        let id: String
+        let title: String
+        var state: StepState = .waiting
+    }
+
+    struct Backup: Equatable {
+        let fileURL: URL
+        let entries: Int
+    }
+
+    struct RemovalNote: Hashable {
+        enum Kind { case gone, changed }
+        let kind: Kind
+        let path: String
+    }
+
+    @Published private(set) var phase: Phase = .intro
+    @Published private(set) var steps: [Step] = []
+    @Published private(set) var progress: Double = 0
+    @Published private(set) var backup: Backup?
+    @Published private(set) var notes: [RemovalNote] = []
+    @Published private(set) var link: DashKeyClient.Link = .offline
+    @Published private(set) var lastKey: HandlebarKey?
+    @Published private(set) var presses = 0   // changes with every press, for the animation
+
+    let entry: HandlebarSetupEntry
+    private var shell: ClusterShell?
+    private var keys: DashKeyClient?
+    private var retry: (() -> Void)?
+
+    nonisolated init(entry: HandlebarSetupEntry) {
+        self.entry = entry
+    }
+
+    var isWorking: Bool {
+        phase == .preparing || phase == .installing || phase == .removing
+    }
+
+    var activeStep: Step? {
+        steps.first { $0.state == .running } ?? steps.last { $0.state == .done }
+    }
+
+    func start() {
+        switch entry {
+        case .setup: phase = .intro
+        case .test: showButtonTest()
+        case .remove: remove()
+        }
+    }
+
+    /// Leaving the screen: stop listening, and leave nothing behind in /tmp if not installed.
+    func close() {
+        keys?.stop()
+        keys = nil
+        guard let shell else { return }
+        self.shell = nil
+        let installed = phase == .tryIt
+        DispatchQueue.global(qos: .utility).async {
+            if !installed { _ = try? shell.run("rm -rf \(DashPaths.directory)", timeout: 5) }
+            shell.close()
+        }
+    }
+
+    func tryAgain() { retry?() }
+
+    // MARK: Setup
+
+    func prepare() {
+        retry = { [weak self] in self?.prepare() }
+        phase = .preparing
+        progress = 0
+        steps = [
+            Step(id: "connect", title: String(localized: "เชื่อมต่อจอ")),
+            Step(id: "upload", title: String(localized: "ส่งไฟล์ไปที่จอ")),
+            Step(id: "check", title: String(localized: "ตรวจรุ่นจอ")),
+            Step(id: "backup", title: String(localized: "สำรองข้อมูลระบบ")),
+        ]
+        Task {
+            do {
+                let payload = try HandlebarKeysPayload.load()
+                let shell = try await perform("connect") { try Self.connectToDash() }
+                self.shell = shell
+                progress = 0.08
+                try await perform("upload") {
+                    try Self.upload(payload, with: shell) { fraction in
+                        Task { @MainActor [weak self] in self?.progress = 0.08 + 0.67 * fraction }
+                    }
+                }
+                let check = try await perform("check") { try shell.run("sh \(DashPaths.script) check", timeout: 60).output }
+                switch Self.verdict(check) {
+                case "OK check":
+                    break
+                case "FAIL unsupported":
+                    phase = .unsupported
+                    return
+                case "FAIL starting":
+                    throw SetupError(String(localized: "หน้าปัดยังเปิดไม่เสร็จ รอสักครู่แล้วลองอีกครั้ง"))
+                default:
+                    throw SetupError(String(localized: "ตรวจรุ่นจอไม่สำเร็จ (\(Self.verdict(check)))"))
+                }
+                progress = 0.85
+                let record = try await perform("backup") { try shell.run("sh \(DashPaths.script) backup", timeout: 120).output }
+                guard Self.verdict(record) == "OK backup" else { throw SetupError(Self.reason(record)) }
+                backup = try Self.save(record)
+                progress = 1
+                phase = .backedUp
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    func install() {
+        guard let shell else { return prepare() }
+        retry = { [weak self] in self?.prepare() }
+        phase = .installing
+        progress = 0
+        steps = [
+            Step(id: "install", title: String(localized: "ติดตั้งและเปิดใช้งาน")),
+            Step(id: "verify", title: String(localized: "ตรวจว่าอ่านปุ่มได้")),
+        ]
+        Task {
+            var installed = false
+            do {
+                let out = try await perform("install") { try shell.run("sh \(DashPaths.script) install", timeout: 120).output }
+                guard Self.verdict(out) == "OK install" else { throw SetupError(Self.reason(out)) }
+                installed = true
+                HandlebarKeys.isInstalled = true
+                progress = 0.5
+                mark("verify", .running)
+                try await waitUntilReading(seconds: 20)
+                mark("verify", .done)
+                progress = 1
+                try? await Task.sleep(nanoseconds: 600_000_000)   // let the ring finish
+                phase = .tryIt
+            } catch {
+                guard installed else { return fail(error) }
+                // installed but not reading the buttons: put the dash back as it was
+                let payload = try? HandlebarKeysPayload.load()
+                let removed = (try? await Self.offMain {
+                    try shell.sh("mkdir -p \(DashPaths.directory)")
+                    if let payload { try shell.put(payload.setupScript, to: DashPaths.script) }
+                    return Self.verdict(try shell.run("sh \(DashPaths.script) remove", timeout: 60).output) == "OK remove"
+                }) ?? false
+                if removed { HandlebarKeys.isInstalled = false }
+                let reason = error.localizedDescription
+                fail(SetupError(removed
+                    ? String(localized: "\(reason) จึงถอนออกและคืนค่าเดิมให้แล้ว")
+                    : String(localized: "\(reason) และถอนออกไม่สำเร็จ ลองถอนอีกครั้งจากหน้าปุ่มแฮนด์")))
+            }
+        }
+    }
+
+    // MARK: Button test
+
+    func showButtonTest() {
+        phase = .tryIt
+        listen()
+    }
+
+    private func listen() {
+        guard keys == nil else { return }
+        let client = DashKeyClient()
+        client.onLink = { [weak self] in self?.link = $0 }
+        client.onMessage = { [weak self] message in
+            guard let self, case let .key(key) = message else { return }
+            lastKey = key
+            presses += 1
+        }
+        client.start()
+        keys = client
+    }
+
+    private func waitUntilReading(seconds: Double) async throws {
+        listen()
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            switch link {
+            case .connected(.ready):
+                return
+            case .connected(.unsupported):
+                throw SetupError(String(localized: "จอรุ่นนี้อ่านปุ่มไม่ได้"))
+            default:
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+        throw SetupError(String(localized: "ติดตั้งแล้วแต่ยังไม่ได้สัญญาณปุ่มจากจอ"))
+    }
+
+    // MARK: Remove
+
+    func remove() {
+        retry = { [weak self] in self?.remove() }
+        phase = .removing
+        progress = 0
+        notes = []
+        steps = [
+            Step(id: "connect", title: String(localized: "เชื่อมต่อจอ")),
+            Step(id: "remove", title: String(localized: "หยุดและลบตัวส่งปุ่ม")),
+            Step(id: "verify", title: String(localized: "ตรวจเทียบกับข้อมูลที่สำรองไว้")),
+        ]
+        Task {
+            do {
+                let payload = try HandlebarKeysPayload.load()
+                let shell = try await perform("connect") { try Self.connectToDash() }
+                defer { shell.close() }
+                progress = 0.25
+                let out = try await perform("remove") {
+                    try shell.sh("mkdir -p \(DashPaths.directory)")
+                    try shell.put(payload.setupScript, to: DashPaths.script)
+                    return try shell.run("sh \(DashPaths.script) remove", timeout: 60).output
+                }
+                guard Self.verdict(out) == "OK remove" else { throw SetupError(Self.reason(out)) }
+                notes = Self.notes(in: out)
+                progress = 0.7
+                let status = try await perform("verify") {
+                    try shell.run("sh \(DashPaths.script) status; rm -rf \(DashPaths.directory)", timeout: 30).output
+                }
+                guard status.contains("binary none"), status.contains("init none"), status.contains("running no") else {
+                    throw SetupError(String(localized: "ยังมีไฟล์ของตัวส่งปุ่มเหลือบนจอ ลองอีกครั้ง"))
+                }
+                HandlebarKeys.isInstalled = false
+                progress = 1
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                phase = .removed
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    // MARK: Steps
+
+    private func perform<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        mark(id, .running)
+        do {
+            let value = try await Self.offMain(body)
+            mark(id, .done)
+            return value
+        } catch {
+            mark(id, .failed)
+            throw error
+        }
+    }
+
+    private func mark(_ id: String, _ state: StepState) {
+        guard let index = steps.firstIndex(where: { $0.id == id }) else { return }
+        steps[index].state = state
+    }
+
+    private func fail(_ error: Error) {
+        for index in steps.indices where steps[index].state == .running {
+            steps[index].state = .failed
+        }
+        phase = .failed(error.localizedDescription)
+    }
+
+    // MARK: Helpers (off the main thread)
+
+    private nonisolated static func offMain<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result { try body() })
+            }
+        }
+    }
+
+    /// A telnet shell on the dash, and only on a Zontes dash: on the home Wi-Fi the guessed
+    /// address is the router, which must never get these files.
+    private nonisolated static func connectToDash() throws -> ClusterShell {
+        let shell = try ClusterShell(host: HandlebarKeys.dashHost)
+        let isDash = (try? shell.run("test -e /usr/bin/Launcher || pidof Launcher > /dev/null", timeout: 10).status) == 0
+        guard isDash else {
+            shell.close()
+            throw SetupError(String(localized: "เครื่องที่ต่ออยู่ไม่ใช่จอ Zontes ตรวจว่า iPhone ต่อ Wi-Fi ของรถ"))
+        }
+        return shell
+    }
+
+    private nonisolated static func upload(_ payload: HandlebarKeysPayload, with shell: ClusterShell,
+                                           progress: @escaping (Double) -> Void) throws {
+        try shell.sh("rm -rf \(DashPaths.directory) && mkdir -p \(DashPaths.directory)")
+        let files = [("zt_keyd", payload.binary), ("S97ztkeyd", payload.initScript),
+                     ("ztkeyd_setup.sh", payload.setupScript), ("md5.txt", payload.checksums)]
+        let total = Double(files.reduce(0) { $0 + $1.1.count })
+        var sent = 0.0
+        for (name, data) in files {
+            try shell.put(data, to: "\(DashPaths.directory)/\(name)") { fraction in
+                progress((sent + fraction * Double(data.count)) / total)
+            }
+            sent += Double(data.count)
+        }
+    }
+
+    /// The script's last line: "OK <command>" or "FAIL <reason>".
+    nonisolated static func verdict(_ output: String) -> String {
+        output.split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    }
+
+    private nonisolated static func reason(_ output: String) -> String {
+        let last = verdict(output)
+        let detail = last.hasPrefix("FAIL ") ? String(last.dropFirst(5)) : last
+        return String(localized: "จอตอบว่า: \(detail)")
+    }
+
+    nonisolated static func notes(in output: String) -> [RemovalNote] {
+        output.split(separator: "\n").compactMap { line in
+            let words = line.split(separator: " ", maxSplits: 2).map(String.init)
+            guard words.count == 3, words[0] == "note" else { return nil }
+            switch words[1] {
+            case "gone": return RemovalNote(kind: .gone, path: words[2])
+            case "changed": return RemovalNote(kind: .changed, path: words[2])
+            default: return nil
+            }
+        }
+    }
+
+    /// Keeps the dash's record in the app too: Documents/DashBackups.
+    private nonisolated static func save(_ output: String) throws -> Backup {
+        let lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            .filter { $0.trimmingCharacters(in: .whitespaces) != "OK backup" }
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DashBackups", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyyMMdd-HHmmss"
+        let url = folder.appendingPathComponent("ztkeyd-before-\(stamp.string(from: Date())).txt")
+        try lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        let entries = lines.filter { !$0.hasPrefix("#") && !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        return Backup(fileURL: url, entries: entries)
+    }
+}

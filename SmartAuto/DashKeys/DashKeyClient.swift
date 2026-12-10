@@ -1,0 +1,208 @@
+import Foundation
+import Network
+
+/// The handlebar buttons through zt_keyd, a small read-only program this app installs on the dash
+/// (bundled in ztkeyd/, built and tested in the Zontes project's tools/zt_keyd). The stock dash
+/// keeps MOD and SET to itself; zt_keyd reads them from the dashboard program's memory and serves
+/// them on TCP 7790.
+enum HandlebarKeys {
+    static let port: UInt16 = 7790
+    private static let installedKey = "handlebarKeysInstalled"
+
+    /// Set by the installer; CarPlay listens for the buttons only then.
+    static var isInstalled: Bool {
+        get { UserDefaults.standard.bool(forKey: installedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: installedKey) }
+    }
+
+    /// The dash, found the way the CarPlay screen finds it.
+    static var dashHost: String {
+        let override = SharedStore.dashAddressOverride
+        if !override.isEmpty { return override }
+        return DashLocator.wifiGatewayGuess() ?? "192.168.3.1"
+    }
+}
+
+struct HandlebarKey: Equatable {
+    enum Button: String { case mod = "MOD", set = "SET", ok = "OK" }
+    enum Press: String { case short = "SHORT", long = "LONG" }
+
+    let button: Button
+    let press: Press
+}
+
+/// zt_keyd's state, as it reports it.
+enum DashKeyStatus: String {
+    case ready        // reading the buttons
+    case waiting      // the dashboard program is not running
+    case searching    // it is still starting
+    case unsupported  // a dashboard program zt_keyd does not know: it reads nothing
+}
+
+/// One line from zt_keyd.
+enum DashKeyMessage: Equatable {
+    case hello(version: Int)
+    case status(DashKeyStatus)
+    case key(HandlebarKey)
+    case raw(UInt8)
+    case alive
+
+    init?(line: String) {
+        let words = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
+        switch (words.first ?? "", words.count) {
+        case ("ZTKEYD", 2):
+            guard let version = Int(words[1]) else { return nil }
+            self = .hello(version: version)
+        case ("STATUS", 2):
+            guard let status = DashKeyStatus(rawValue: words[1]) else { return nil }
+            self = .status(status)
+        case ("KEY", 3):
+            guard let button = HandlebarKey.Button(rawValue: words[1]),
+                  let press = HandlebarKey.Press(rawValue: words[2]) else { return nil }
+            self = .key(HandlebarKey(button: button, press: press))
+        case ("RAW", 2):
+            guard let value = UInt8(words[1], radix: 16) else { return nil }
+            self = .raw(value)
+        case ("ALIVE", 1):
+            self = .alive
+        default:
+            return nil
+        }
+    }
+}
+
+/// Stays connected to zt_keyd while CarPlay or the button test needs it, reconnecting by itself.
+/// Callbacks come on the main queue.
+final class DashKeyClient {
+    enum Link: Equatable {
+        case offline
+        case connecting
+        case connected(DashKeyStatus?)
+    }
+
+    var onLink: ((Link) -> Void)?
+    var onMessage: ((DashKeyMessage) -> Void)?
+
+    private let host: String
+    private let port: UInt16
+    private let queue = DispatchQueue(label: "smartauto.dash-keys")
+    private var connection: NWConnection?
+    private var buffer = Data()
+    private var running = false
+    private var lastHeard = Date()
+    private var link: Link?
+    private var watchdog: DispatchSourceTimer?
+
+    /// zt_keyd says ALIVE every 5 s; this much silence means the link is gone.
+    private static let silence: TimeInterval = 12
+    private static let retryDelay: TimeInterval = 3
+
+    init(host: String = HandlebarKeys.dashHost, port: UInt16 = HandlebarKeys.port) {
+        self.host = host
+        self.port = port
+    }
+
+    deinit {
+        watchdog?.cancel()
+        connection?.cancel()
+    }
+
+    func start() {
+        queue.async { [self] in
+            guard !running else { return }
+            running = true
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + 2, repeating: 2)
+            timer.setEventHandler { [weak self] in self?.checkSilence() }
+            timer.resume()
+            watchdog = timer
+            connect()
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            running = false
+            watchdog?.cancel()
+            watchdog = nil
+            connection?.cancel()
+            connection = nil
+        }
+    }
+
+    private func connect() {
+        guard running, connection == nil, let nwPort = NWEndpoint.Port(rawValue: port) else { return }
+        report(.connecting)
+        let tcp = NWProtocolTCP.Options()
+        tcp.connectionTimeout = 4
+        tcp.noDelay = true
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: NWParameters(tls: nil, tcp: tcp))
+        self.connection = connection
+        buffer.removeAll()
+        lastHeard = Date()
+        connection.stateUpdateHandler = { [weak self, weak connection] state in
+            guard let self, let connection, connection === self.connection else { return }
+            switch state {
+            case .ready:
+                self.lastHeard = Date()
+                self.receive(on: connection)
+            case .waiting, .failed:
+                self.drop(connection)
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func receive(on connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self, weak connection] data, _, isComplete, error in
+            guard let self, let connection, connection === self.connection else { return }
+            if let data, !data.isEmpty {
+                self.lastHeard = Date()
+                self.buffer.append(data)
+                self.readLines()
+            }
+            if isComplete || error != nil {
+                self.drop(connection)
+            } else {
+                self.receive(on: connection)
+            }
+        }
+    }
+
+    private func readLines() {
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
+            buffer.removeSubrange(buffer.startIndex...newline)
+            guard let message = DashKeyMessage(line: line) else { continue }
+            switch message {
+            case .hello: report(.connected(nil))
+            case let .status(status): report(.connected(status))
+            default: break
+            }
+            DispatchQueue.main.async { [weak self] in self?.onMessage?(message) }
+        }
+        if buffer.count > 4096 { buffer.removeAll() }   // not zt_keyd
+    }
+
+    private func checkSilence() {
+        guard let connection, case .ready = connection.state,
+              Date().timeIntervalSince(lastHeard) > Self.silence else { return }
+        drop(connection)
+    }
+
+    private func drop(_ connection: NWConnection) {
+        guard connection === self.connection else { return }
+        connection.cancel()
+        self.connection = nil
+        report(.offline)
+        queue.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in self?.connect() }
+    }
+
+    private func report(_ new: Link) {
+        guard new != link else { return }
+        link = new
+        DispatchQueue.main.async { [weak self] in self?.onLink?(new) }
+    }
+}

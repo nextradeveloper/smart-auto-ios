@@ -1044,6 +1044,12 @@ private struct AccountView: View {
                     }
                             Divider().padding(.leading, 40)
                     NavigationLink {
+                        HandlebarKeysView()
+                    } label: {
+                                accountRow(String(localized: "ปุ่มแฮนด์คุม CarPlay"), symbol: "dpad")
+                    }
+                            Divider().padding(.leading, 40)
+                    NavigationLink {
                         BLEKeySnifferView()
                     } label: {
                                 accountRow(String(localized: "ส่องปุ่ม BLE (ทดลอง)"), symbol: "dot.radiowaves.left.and.right")

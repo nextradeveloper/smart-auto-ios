@@ -286,3 +286,52 @@ not forward MOD/SET. Holding SET opened the dash's own menu and the dash closed 
 (`Go fatal: … EOF`, reconnected 2 s later). Its CLIENT_INFO says `supportHID: true`, but the official
 app uses that only over USB (`transportType` 1); this link is Wi-Fi (2). The mapping stays for
 dashes that do forward keys (newer firmware, V2's 5-way OK key: untested).
+
+**BLE result 2026-12-11 (build 126).** The dash's BLE module is a Feasycom BT930
+(`FSC-BT930-LE-9D65`, FW `V3.7.1,20241223`) exposing the EasyConn HUD service
+`0000B360-D6D8-C7EC-BDF0-EAB1BFC6BCBC` (one notify/write characteristic `B362`) and Device
+Information `180A`. The read-only sniffer subscribed to `B362`: nothing arrived while MOD/SET were
+pressed (no handshake was sent). The official app's HUD BLE protocol (`hud/protocol/Command.java`,
+frames `$`…`\n`) has no key message either: dash→phone traffic is time/weather/GPS queries, navi HUD,
+Wi-Fi provisioning (80), VAN vehicle data (50/51), handshakes (48/88/89) and virtual views (100/101);
+`COMMAND_KEYBOARD` (35) has an empty handler. The app's handlebar keys (`BleDispatcher` WRC: `0xA1`
+single / `0xA3` long, bitmask 1/2/4/8/16) come only from EasyConn's separate BLE remotes (WRC1S /
+MINI, advertising `474D`/`474E`/`1C00-D102-…`). So the stock dash forwards MOD/SET on neither link.
+
+### Handlebar buttons through our own dash program (zt_keyd, 2026-12-11)
+
+Since the stock dash forwards MOD/SET on no link, the app installs a small read-only program on
+the dash (Settings › ปุ่มแฮนด์คุม CarPlay). Source, tests and the reverse engineering live in the
+Zontes project (`tools/zt_keyd/`: `zt_keyd.c`, `S97ztkeyd`, `ztkeyd_setup.sh`, `test_zt_keyd.py`);
+`ztkeyd/` here holds the exact files the app uploads (folder reference in `project.yml`, `-text` in
+`.gitattributes` so the scripts keep Unix line ends).
+
+- **Where the buttons are.** The MCU sends them in byte 44 of its status frame on `/dev/ttyS2`. The
+  Launcher's parser keeps it as field `0x17`: `*(*(GOT 0x7e8dcc0)) + 0x50` is a `CMpPackBase` whose
+  `std::map<int, CMpFieldBase*>` (root `+0x30`; node left `+0x10`, right `+0x18`, key `+0x20`, value
+  `+0x28`) gives a `CMpfTypeU8Base` with the value at `+0x23`. Bits 0-1 MOD (1 short, 2 long), 2-3
+  SET (4, 8), 4-5 OK on the V2 pad (0x10, 0x20), named by the Launcher's own log lines.
+  `JceMainWidget::CheckMcuKeyEvent` only acts on DVR pages (`this+0xfc > 9`); on the dashboards the
+  MCU walks the menus itself, which is also why the dash reacts to the buttons whatever we do.
+- **Read-only.** zt_keyd reads `/proc/<Launcher>/mem`; it never writes to the Launcher, never opens
+  `/dev/ttyS2` (a second reader takes bytes from the Launcher), never traces it. It first compares
+  the Launcher's code at each place it relies on (stock `088745f0…` and the themes
+  `patch_launcher_res.py` builds, which keep size and layout) and does nothing on any other.
+- **Install footprint.** Only `/usr/bin/zt_keyd` and `/etc/init.d/S97ztkeyd`. The Launcher file is
+  the user's dashboard theme and is never touched. `ztkeyd_setup.sh check` (read-only) runs first;
+  `install` refuses without `backup` (init scripts' MD5s in `/data/bootbak/ztkeyd/before.txt`, also
+  saved in the app's Documents/DashBackups); `remove` deletes the two files and compares the init
+  scripts with the backup. A failed install or a dash that does not report `ready` within 20 s is
+  rolled back.
+- **Protocol.** TCP 7790, text lines from the dash: `ZTKEYD 1`, `STATUS ready|waiting|searching|
+  unsupported`, `KEY MOD|SET|OK SHORT|LONG`, `RAW <hex>`, `ALIVE` every 5 s.
+- **In CarPlay** (`CarPlayControl(handlebar:)`): MOD short = next item, MOD long = back, SET short
+  (V1) or OK (V2) = select. SET long is not used: it opens the dash's settings menu and drops the
+  CarPlay link (field test, build 125).
+- **Tested** in the Zontes emulator only (stock Launcher, simulated MCU, all six codes, the same
+  Launcher process alive throughout, nothing left after remove). Still to see on the bike: whether
+  MOD while CarPlay shows also switches the dash page, and the V2 pad's direction bits.
+
+To rebuild the dash files: in the Zontes project run `python tools\emu_launcher.py run`, then
+`python tools\zt_keyd\test_zt_keyd.py` (builds `to_bike\zt_keyd` in the VM and tests it), then copy
+`to_bike\zt_keyd`, `tools\zt_keyd\S97ztkeyd` and `tools\zt_keyd\ztkeyd_setup.sh` into `ztkeyd/`.

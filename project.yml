@@ -37,6 +37,11 @@ targets:
         compilerFlags:
           - -w
           - -O3
+      # Handlebar buttons for CarPlay: what the app installs on the dash, byte for byte
+      # (built and tested in the Zontes project's emulator, tools/zt_keyd).
+      - path: ztkeyd
+        type: folder
+        buildPhase: resources
     info:
       path: SmartAuto/Info.plist
       properties:
