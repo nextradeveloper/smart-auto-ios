@@ -279,3 +279,10 @@ MOD/forward → next item, SET/enter → select, held MOD → back, held SET →
 **To check in the field.** Whether the 368G sends `0x10350` for MOD/SET while it shows the phone's
 picture, and which codes. Every key is logged as `Handlebar key <code> type <type>`, mapped or not.
 If none appear, the dash keeps the keys for its own menu.
+
+**Field result 2026-12-10 (build 125, 368G V1, dash `JCDZ34-1522`, Wi-Fi, mirrorMode 1).** No
+`0x10350` and no other unexpected PXC request arrived while CarPlay streamed: the stock dash does
+not forward MOD/SET. Holding SET opened the dash's own menu and the dash closed the EasyConn link
+(`Go fatal: … EOF`, reconnected 2 s later). Its CLIENT_INFO says `supportHID: true`, but the official
+app uses that only over USB (`transportType` 1); this link is Wi-Fi (2). The mapping stays for
+dashes that do forward keys (newer firmware, V2's 5-way OK key: untested).
