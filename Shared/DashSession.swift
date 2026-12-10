@@ -18,6 +18,19 @@ final class DashSession {
         case needKeyFrame
         /// The EasyConn session came up; the dash will ask for video next.
         case linkUp
+        /// A handlebar key the dash forwarded (ECP_C2P_SEND_BTN_EVENT_TO_PHONE): `code` is an
+        /// EasyConn ECP_BTN_KEY_* value, `type` 2 click, 3 double click, 4 long press.
+        case button(code: Int, type: Int)
+    }
+
+    /// ECP_C2P_SEND_BTN_EVENT_TO_PHONE, JSON `{"code": Int, "type": Int}`. Go acks it (0x10351).
+    static let buttonEventCommand = 0x10350
+
+    /// The key in a 0x10350 body, or nil if the body is not that JSON.
+    static func parseButtonEvent(_ payload: Data) -> (code: Int, type: Int)? {
+        guard let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let code = (json["code"] as? NSNumber)?.intValue else { return nil }
+        return (code, (json["type"] as? NSNumber)?.intValue ?? 0)
     }
 
     /// How the frames reach the dash.
@@ -316,6 +329,12 @@ final class DashSession {
             if attempt >= 4 {
                 emit(.state(.waitingForDash, String(localized: "จอยังไม่ขอภาพ ลองเลือกเมนูเชื่อมต่อมือถือ (ฉายภาพ) บนจอรถ")))
             }
+        case (2, Self.buttonEventCommand):
+            guard let key = Self.parseButtonEvent(payload) else {
+                log("Dash key event with an unreadable body: \(String(decoding: payload.prefix(200), as: UTF8.self))")
+                return
+            }
+            emit(.button(code: key.code, type: key.type))
         case (2, 0x201D1):
             log("Dash acknowledged SWITCH_FRONT (0x201D1).")
         case (2, 0x20021):

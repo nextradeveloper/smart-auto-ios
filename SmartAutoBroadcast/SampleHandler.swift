@@ -49,6 +49,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 }
             case .streamStart, .linkUp, .needKeyFrame:
                 pipeline?.requestKeyFrame()
+            case .button:
+                // Screen mirroring has nothing to drive; CarPlay maps these keys.
+                break
             }
         }
         self.pipeline = pipeline

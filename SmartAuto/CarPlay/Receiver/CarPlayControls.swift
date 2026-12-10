@@ -37,6 +37,32 @@ enum CarPlayControl: String, CaseIterable {
     }
 }
 
+extension CarPlayControl {
+    /// What a handlebar key the dash forwards (EasyConn 0x10350, MultifunctionKey codes in the
+    /// official app) does in CarPlay. As in the dash's own menu, MOD steps to the next item and
+    /// SET (focus enter) picks it; held, MOD goes back and SET goes to the CarPlay home screen.
+    /// nil for keys with no CarPlay action and for double clicks, which the official app drops too.
+    init?(dashKey code: Int, press type: Int) {
+        let longPress = type == 4
+        guard type == 2 || longPress else { return nil }
+        switch code {
+        case 4208, 4354, 4356, 4358: // MODE, focus forward / right / down
+            self = longPress ? .back : .knobNext
+        case 4353, 4355, 4357: // focus backward / left / up
+            self = longPress ? .back : .knobPrevious
+        case 4359: // focus enter (SET)
+            self = longPress ? .home : .select
+        case 4224, 4610: self = .back
+        case 4609: self = .home
+        case 4167: self = .playPause
+        case 4161: self = .next
+        case 4162: self = .previous
+        case 4144: self = .siri
+        default: return nil
+        }
+    }
+}
+
 /// A finger in normalized display coordinates (0…1). `id` is unique per source while held.
 struct TouchPoint: Equatable { let id: Int; let x: Double; let y: Double }
 

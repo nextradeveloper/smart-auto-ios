@@ -264,3 +264,18 @@ locked:
 - **To check in the field.** Whether the player keeps handing over pictures with the phone locked
   (hardware decoding in the background): the 10-second `OWNDASH` log line adds "Video: N new
   pictures". If N falls to 0 when locked, the pictures need a software decoder.
+
+## Handlebar keys to CarPlay (2026-12-10)
+
+The EasyConn SDK in the official app (`sdk_communication/C2P/ECP_C2P_SEND_BTN_EVENT_TO_PHONE`)
+receives handlebar keys as PXC request `0x10350` with JSON `{"code": Int, "type": Int}`; type 2
+is a click, 3 a double click (the official app drops it), 4 a long press. Codes are
+`MultifunctionKey.ECP_BTN_KEY_*`: MODE 4208, BACK 4224, focus backward/forward/left/right/up/down/
+enter 4353-4359, media 4160-4167, voice 4144, top/bottom left/right 4192-4195. The phone sends
+nothing to enable them. hudlib acks it as an unknown request (`0x10351`); `DashSession` emits
+`.button` and `CarPlayDash` maps it with `CarPlayControl(dashKey:press:)` to the CarPlay knob:
+MOD/forward → next item, SET/enter → select, held MOD → back, held SET → home.
+
+**To check in the field.** Whether the 368G sends `0x10350` for MOD/SET while it shows the phone's
+picture, and which codes. Every key is logged as `Handlebar key <code> type <type>`, mapped or not.
+If none appear, the dash keeps the keys for its own menu.

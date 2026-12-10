@@ -561,6 +561,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                     self?.receiver.requestKeyFrame(reason: "dash needs a key frame")
                 case .videoArea:
                     break
+                case let .button(code, type):
+                    Task { @MainActor in self?.dashButton(code: code, type: type) }
                 }
             }
         } else {
@@ -581,6 +583,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                     transcoder?.resize(width: width, height: height)
                 case .linkUp, .streamStart, .needKeyFrame:
                     transcoder?.requestKeyFrame()
+                case let .button(code, type):
+                    Task { @MainActor in self?.dashButton(code: code, type: type) }
                 }
             }
             transcoder.onAccessUnit = { [weak dash] in dash?.push($0) }
@@ -592,6 +596,17 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         sink.set(dash: dash, transcoder: transcoder)
         dash.start()
         return true
+    }
+
+    /// A handlebar key the dash forwarded (MOD / SET on the 368G) drives CarPlay's knob. Every key
+    /// is logged, mapped or not, so a ride log shows which codes this dash really sends.
+    private func dashButton(code: Int, type: Int) {
+        guard let control = CarPlayControl(dashKey: code, press: type) else {
+            EventLog.record("DASH", "Handlebar key \(code) type \(type): no CarPlay action.")
+            return
+        }
+        EventLog.record("DASH", "Handlebar key \(code) type \(type) -> CarPlay \(control.rawValue)")
+        receiver.press(control)
     }
 
     private func dashChanged(_ state: BroadcastState, _ text: String) {
