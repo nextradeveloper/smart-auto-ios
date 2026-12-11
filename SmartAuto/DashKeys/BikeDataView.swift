@@ -24,6 +24,7 @@ struct BikeDataView: View {
                           front: store.reading?.front, rear: store.reading?.rear,
                           targetFront: targetFront, targetRear: targetRear, unit: unit)
                 if !installed || live.needsUpdate { setupCard }
+                WarningLightsPanel(reading: store.reading)
                 metrics
                 targets
             }
@@ -51,7 +52,7 @@ struct BikeDataView: View {
                         .font(.headline)
                 }
                 Text(installed
-                     ? "ตัวส่งปุ่มบนจอเป็นรุ่นเก่า ยังไม่ส่งเลขไมล์และลมยาง อัปเดตครั้งเดียวในหน้าปุ่มแฮนด์ (ต่อ Wi-Fi รถและเปิดกุญแจไว้)"
+                     ? "ตัวส่งปุ่มบนจอเป็นรุ่นเก่า ยังไม่ส่งข้อมูลบางอย่าง เช่น ไฟเตือน อัปเดตครั้งเดียวในหน้าปุ่มแฮนด์ (ต่อ Wi-Fi รถและเปิดกุญแจไว้)"
                      : "ลมยาง เลขไมล์ และข้อมูลอื่นอ่านจากจอผ่านตัวส่งขนาดเล็กตัวเดียวกับปุ่มแฮนด์ อ่านอย่างเดียว ไม่แก้ไฟล์ของจอหรือธีม และถอนออกได้")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -151,7 +152,7 @@ final class BikeDataLive: ObservableObject {
         let client = DashKeyClient()
         let feed = BikeDataFeed()
         client.onMessage = { [weak self] message in
-            if case let .hello(version) = message { self?.needsUpdate = version < BikeDataFeed.firstVersion }
+            if case let .hello(version) = message { self?.needsUpdate = version < DashKeyClient.currentVersion }
             feed.receive(message)
         }
         client.start()
@@ -421,6 +422,154 @@ extension TyreStatus {
     }
 }
 
+// MARK: - Warning lights
+
+/// The dash's warning lights as it shows them now, with the ECO/Sport letter.
+private struct WarningLightsPanel: View {
+    let reading: BikeReading?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                Text("ไฟเตือนบนจอ").font(.headline)
+                Spacer(minLength: 8)
+                if let mode = reading?.ridingMode { ModeChip(mode: mode) }
+            }
+            summary
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
+                ForEach(DashLight.allCases) { light in
+                    LightTile(light: light, on: reading?.isOn(light))
+                }
+            }
+            Text("ไฟ ABS และ TCS ติดตอนเปิดกุญแจแล้วดับเมื่อรถวิ่งเกิน 5 กม./ชม. ไฟ TCS ติดค้างเมื่อปิดระบบ TCS")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var summary: some View {
+        if let reading, reading.lights != nil {
+            let warnings = reading.warnings
+            if warnings.isEmpty {
+                Label("ไม่มีไฟเตือน", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.green)
+            } else {
+                Label(String(localized: "มีไฟเตือน \(String(describing: warnings.count)) ดวง: \(warnings.map(\.title).joined(separator: ", "))"),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(warnings.contains { $0.severity == .critical } ? Color.red : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            Label(reading == nil ? String(localized: "ต่อ Wi-Fi ของรถเพื่อดูไฟเตือน") : String(localized: "อัปเดตตัวส่งบนจอเพื่อดูไฟเตือน"),
+                  systemImage: "info.circle")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct ModeChip: View {
+    let mode: RidingMode
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(mode.letter)
+                .font(.system(size: 13, weight: .heavy, design: .rounded))
+                .foregroundStyle(Color.black)
+                .frame(width: 22, height: 22)
+                .background(mode == .eco ? Color.green : Color.white, in: Circle())
+            Text(mode.title)
+                .font(.caption.weight(.semibold))
+        }
+        .padding(.leading, 4)
+        .padding(.trailing, 10)
+        .padding(.vertical, 4)
+        .background(Color.white.opacity(0.08), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mode.title)
+    }
+}
+
+private struct LightTile: View {
+    let light: DashLight
+    let on: Bool?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            glyph
+                .foregroundStyle(isOn ? colour : Color.white.opacity(0.22))
+                .shadow(color: isOn ? colour.opacity(0.8) : .clear, radius: 6)
+                .frame(width: 48, height: 40)
+                .background(isOn ? colour.opacity(0.16) : Color.white.opacity(0.04),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            Text(light.title)
+                .font(.caption2.weight(isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? Color.primary : Color.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(light.title)
+        .accessibilityValue(on == nil ? String(localized: "ไม่ทราบ") : (isOn ? String(localized: "ติด") : String(localized: "ดับ")))
+    }
+
+    private var isOn: Bool { on == true }
+
+    private var colour: Color {
+        switch light.severity {
+        case .critical: .red
+        case .caution: .orange
+        case .info: .blue
+        }
+    }
+
+    @ViewBuilder
+    private var glyph: some View {
+        switch light {
+        case .engine: Image(systemName: Self.symbol("engine.combustion.fill", or: "exclamationmark.triangle.fill")).font(.system(size: 20, weight: .semibold))
+        case .abs: TextGlyph(text: "ABS")
+        case .tcs: TextGlyph(text: "TCS")
+        case .rearABSOff: TextGlyph(text: "ABS", struck: true)
+        case .overheat: Image(systemName: "thermometer.sun.fill").font(.system(size: 20, weight: .semibold))
+        case .lowFuel: Image(systemName: "fuelpump.fill").font(.system(size: 19, weight: .semibold))
+        case .service: Image(systemName: "wrench.fill").font(.system(size: 18, weight: .semibold))
+        case .highBeam: Image(systemName: Self.symbol("headlight.high.beam.fill", or: "light.max")).font(.system(size: 19, weight: .semibold))
+        }
+    }
+
+    /// A newer symbol where this iOS has it.
+    private static func symbol(_ name: String, or fallback: String) -> String {
+        UIImage(systemName: name) == nil ? fallback : name
+    }
+}
+
+/// ABS / TCS the way dashboards letter them: in a ring, struck through when switched off.
+private struct TextGlyph: View {
+    let text: String
+    var struck = false
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .heavy, design: .rounded))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .overlay { Capsule().stroke(lineWidth: 1.6) }
+            .overlay {
+                if struck {
+                    Rectangle().frame(height: 1.6).rotationEffect(.degrees(-25))
+                }
+            }
+    }
+}
+
 // MARK: - Tiles
 
 private struct OdometerTile: View {
@@ -569,6 +718,11 @@ struct BikeDataStrip: View {
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .lineLimit(1)
                     Spacer(minLength: 4)
+                    if !reading.warnings.isEmpty {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(reading.warnings.contains { $0.severity == .critical } ? Color.red : Color.orange)
+                            .accessibilityLabel("มีไฟเตือน")
+                    }
                     HStack(spacing: 6) {
                         Circle().fill(worst(front, rear).colour).frame(width: 7, height: 7)
                         Text(tyres(reading, unit: unit))

@@ -861,6 +861,12 @@ private struct ServiceView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    AppSectionTitle(title: String(localized: "เช็คระยะ"))
+                    NavigationLink { MaintenanceView() } label: {
+                        AppPanel { MaintenanceSummaryRow() }
+                    }
+                    .buttonStyle(.plain)
+
                     AppSectionTitle(title: String(localized: "การขับขี่"))
                     AppPanel {
                         VStack(spacing: 0) {

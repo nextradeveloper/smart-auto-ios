@@ -19,6 +19,10 @@ final class SameDeviceProbe {
     private var requested = false
     private var controlConnected = false
     private var expectsLocalControl = true
+    /// What iOS said in its last CarPlay availability message (0x4300): nil before one came.
+    /// Every transport 0 means this iPhone will not start CarPlay at all, whatever the Wi-Fi.
+    private var carPlayAvailable: Bool?
+    static let unavailableMessage = "CarPlay is not available on this iPhone"
     var onLog: ((String) -> Void)?
     var onFinished: ((String) -> Void)?
     var onStage: ((String) -> Void)?
@@ -45,6 +49,13 @@ final class SameDeviceProbe {
                 guard let self, self.active, self.generation == run, !self.requested else { return }
                 self.finish(CWL("会话启动超时（链路={1}，认证={2}，识别={3}）", [String(describing: self.linked), String(describing: self.authenticated), String(describing: self.identified)]))
             }
+            // iOS said CarPlay is off on this iPhone and never said otherwise: say so early,
+            // instead of blaming the Wi-Fi after 45 s.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+                guard let self, self.active, self.generation == run, !self.controlConnected,
+                      self.carPlayAvailable == false else { return }
+                self.finish("\(Self.unavailableMessage): iOS reported every CarPlay transport as unavailable (0x4300).")
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { [weak self] in
                 guard let self, self.active, self.generation == run, self.expectsLocalControl, !self.controlConnected else { return }
                 self.finish(CWL("未收到 CarPlay 控制连接，请检查 Wi-Fi 名称和密码后重试。兼容信道通常可保持默认值。"))
@@ -55,6 +66,7 @@ final class SameDeviceProbe {
         active = false; generation = UUID(); transport.stop(); transport.onData = nil; parser = IAP2Parser()
         identity = nil; configuration = nil; messageBytes = Data(); sequence = 0x10; acknowledgement = 0
         session = 1; lastPayloadSequence = nil; linked = false; authenticated = false; identified = false; requested = false; controlConnected = false
+        carPlayAvailable = nil
     }
     func didConnectControl() {
         guard active else { return }
@@ -129,11 +141,17 @@ final class SameDeviceProbe {
             finish(CWL("iOS 拒绝了配件识别（0x1D03）：{1}", [String(describing: rejected)]))
         case 0x4300:
             guard authenticated, identified else { throw ProtocolError.malformed(CWL("认证或识别完成前收到 CarPlay 可用通知")) }
+            var anyAvailable = false
             for group in message.parameters {
                 let nested = try IAP2Parameter.parse(group.value)
                 if let value = nested.first(where: { $0.id == 0 })?.value.first {
                     onLog?(CWL("CarPlay 可用传输 {1}：{2}", [String(describing: group.id), String(describing: value)]))
+                    if value != 0 { anyAvailable = true }
                 }
+            }
+            carPlayAvailable = anyAvailable
+            if !anyAvailable {
+                onLog?("iOS says CarPlay is not available on this iPhone (no transport offered): usually CarPlay is turned off in Screen Time › Content & Privacy Restrictions › Allowed Apps & Features.")
             }
             if controlConnected || (!expectsLocalControl && requested) { return }
             try requestSession(configuration)

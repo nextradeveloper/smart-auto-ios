@@ -49,6 +49,34 @@ final class BikeReadingTests: XCTestCase {
         XCTAssertEqual(PressureUnit.kPa.format(230), "230")
     }
 
+    /// Lines zt_keyd 4 sent in the emulator: ignition on before rolling, then sport mode with
+    /// the TCS switched off, rear ABS off and the high beam, then engine and service lights.
+    func testWarningLightsAndRidingMode() throws {
+        func reading(_ line: String) throws -> BikeReading {
+            guard case let .data(fields)? = DashKeyMessage(line: line) else { throw XCTSkip("not a DATA line") }
+            return BikeReading(fields: fields)
+        }
+        let ignition = try reading("DATA odo=123456 fuel=6 temp=4 lt=4 s89=128 rabs=1")
+        XCTAssertEqual(ignition.isOn(.abs), true)
+        XCTAssertEqual(ignition.isOn(.tcs), true)
+        XCTAssertEqual(ignition.isOn(.rearABSOff), false)
+        XCTAssertEqual(ignition.ridingMode, .eco)
+        XCTAssertEqual(ignition.warnings, [.abs, .tcs])
+
+        let sport = try reading("DATA fuel=0 temp=8 lt=32 s89=160 rabs=0")
+        XCTAssertEqual(sport.isOn(.highBeam), true)
+        XCTAssertEqual(sport.ridingMode, .sport)
+        XCTAssertEqual(sport.warnings, [.tcs, .rearABSOff, .overheat, .lowFuel])   // the high beam is no warning
+
+        let engine = try reading("DATA lt=129 s89=0 rabs=1")
+        XCTAssertEqual(engine.warnings, [.engine, .service])
+
+        let older = try reading("DATA odo=123456 fuel=6")   // zt_keyd 3: no lights in the line
+        XCTAssertNil(older.isOn(.engine))
+        XCTAssertNil(older.ridingMode)
+        XCTAssertEqual(older.warnings, [])
+    }
+
     @MainActor
     func testStoreKeepsTyresWhileTheSensorsSleepAndSurvivesARestart() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "BikeReadingTests"))

@@ -20,6 +20,13 @@ struct BikeReading: Codable, Equatable {
     /// The tyre sensors report only after the bike has passed 30 km/h; until then these are nil.
     var front: TyreReading?
     var rear: TyreReading?
+    /// Byte 31 of the MCU frame (zt_keyd 4), turn signals cleared: bit 0 service, 2 ABS,
+    /// 5 high beam, 7 engine.
+    var lights: Int?
+    /// Byte 89 (zt_keyd 4): bit 7 the TCS light, bits 5–6 the ECO button (0 E, 1 S).
+    var status89: Int?
+    /// Byte 85 bit 1 (zt_keyd 4): false while the dash shows "rear ABS off".
+    var rearABSOn: Bool?
 
     static let fuelBarCount = 8
     static let coolantBarCount = 8
@@ -38,6 +45,9 @@ struct BikeReading: Codable, Equatable {
         dashInMiles = int("miles").map { $0 != 0 }
         if let service = int("svc"), service > 0 { serviceKm = service }
         altitude = int("alt")
+        lights = int("lt")
+        status89 = int("s89")
+        rearABSOn = int("rabs").map { $0 != 0 }
         if let kPa = int("tpf"), let raw = int("ttf") { front = TyreReading(kPa: kPa, celsius: raw - 50, seen: date) }
         if let kPa = int("tpr"), let raw = int("ttr") { rear = TyreReading(kPa: kPa, celsius: raw - 50, seen: date) }
     }
@@ -52,6 +62,70 @@ struct BikeReading: Codable, Equatable {
     }
 
     var hasTyres: Bool { front != nil || rear != nil }
+
+    /// Whether the dash shows this light now; nil when the reading does not say.
+    func isOn(_ light: DashLight) -> Bool? {
+        switch light {
+        case .engine: lights.map { $0 & 0x80 != 0 }
+        case .abs: lights.map { $0 & 0x04 != 0 }
+        case .service: lights.map { $0 & 0x01 != 0 }
+        case .highBeam: lights.map { $0 & 0x20 != 0 }
+        case .tcs: status89.map { $0 & 0x80 != 0 }
+        case .rearABSOff: rearABSOn.map { !$0 }
+        case .lowFuel: fuelBars.map { $0 == 0 }
+        case .overheat: coolantBars.map { $0 >= Self.coolantBarCount }
+        }
+    }
+
+    /// The lights on now that ask for attention (the high beam is not one).
+    var warnings: [DashLight] {
+        DashLight.allCases.filter { $0.isWarning && isOn($0) == true }
+    }
+
+    /// The ECO button: the letter the dash shows.
+    var ridingMode: RidingMode? {
+        guard let status89 else { return nil }
+        return RidingMode(rawValue: (status89 >> 5) & 3)
+    }
+}
+
+/// The dash's lights the app shows, from zt_keyd 4's `lt`, `s89`, `rabs` and the gauges.
+enum DashLight: String, CaseIterable, Identifiable {
+    case engine, abs, tcs, rearABSOff, overheat, lowFuel, service, highBeam
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .engine: String(localized: "เครื่องยนต์")
+        case .abs: "ABS"
+        case .tcs: "TCS"
+        case .rearABSOff: String(localized: "ABS หลังปิด")
+        case .overheat: String(localized: "ความร้อนเกิน")
+        case .lowFuel: String(localized: "น้ำมันใกล้หมด")
+        case .service: String(localized: "ถึงเช็คระยะ")
+        case .highBeam: String(localized: "ไฟสูง")
+        }
+    }
+
+    var isWarning: Bool { self != .highBeam }
+
+    /// Red: stop and check. Amber: be aware. Blue: information.
+    var severity: Severity {
+        switch self {
+        case .engine, .abs, .overheat: .critical
+        case .tcs, .rearABSOff, .lowFuel, .service: .caution
+        case .highBeam: .info
+        }
+    }
+
+    enum Severity { case critical, caution, info }
+}
+
+enum RidingMode: Int {
+    case eco = 0, sport = 1
+
+    var letter: String { self == .eco ? "E" : "S" }
+    var title: String { self == .eco ? String(localized: "โหมด ECO") : String(localized: "โหมด Sport") }
 }
 
 struct TyreReading: Codable, Equatable {

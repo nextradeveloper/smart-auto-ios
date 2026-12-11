@@ -502,6 +502,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard isRunning else { return }
         EventLog.record("CARPLAY", "Failed: \(text)")
         tearDown()
+        if text.hasPrefix(SameDeviceProbe.unavailableMessage) {
+            // iOS itself said no: CarPlay is switched off on this iPhone (Screen Time), not a Wi-Fi problem.
+            phase = .failed(String(localized: "iPhone เครื่องนี้ปิด CarPlay ไว้: เปิดที่ ตั้งค่า › เวลาหน้าจอ › การจำกัดเนื้อหาและความเป็นส่วนตัว › แอปและคุณสมบัติที่อนุญาต › CarPlay แล้วลองใหม่"))
+            return
+        }
         // iOS never connecting back almost always means the Wi-Fi password does not match.
         phase = .failed(text.hasPrefix("No CarPlay control connection")
             ? String(localized: "iPhone ไม่เปิด CarPlay: ตรวจรหัส Wi-Fi ของรถให้ตรงกับที่ใช้ต่อ \(String(describing: ssid)) แล้วลองใหม่")
