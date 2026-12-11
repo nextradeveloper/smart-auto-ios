@@ -73,6 +73,8 @@ struct FindVehicleView: View {
     let vehicleName: String
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var region = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 13.7563, longitude: 100.5018),
@@ -92,14 +94,18 @@ struct FindVehicleView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    map
-                    spotCard
+                    VStack(spacing: 0) {
+                        map
+                        spotCard
+                    }
+                    .background(AppTheme.surface)
+                    .clipShape(AppTheme.panelShape)
                     signalCard
                     actions
                 }
                 .padding(16)
             }
-            .background(Color.black)
+            .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
                 if needsLockRecovery && !bluetooth.signalInProgress { lockRecovery }
             }
@@ -139,13 +145,12 @@ struct FindVehicleView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.black)
                     .frame(width: 36, height: 36)
-                    .background(Color.cyan, in: Circle())
+                    .background(AppTheme.accent, in: Circle())
                     .overlay { Circle().stroke(.white, lineWidth: 2) }
                     .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
             }
         }
         .frame(height: 280)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var pins: [BikePin] {
@@ -162,8 +167,8 @@ struct FindVehicleView: View {
                     .font(.subheadline)
                 if let here = parking.currentLocation {
                     Text(String(localized: "ห่างจากคุณ \(String(describing: Self.distanceText(here.distance(from: spot.location))))"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.cyan)
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.primary)
                 }
                 if spot.source == .walkAway {
                     Text("ตำแหน่งโดยประมาณ: บันทึกตอนสัญญาณหลุด รถอาจอยู่ห่างจากหมุด 20–50 ม. ใช้สัญญาณ Bluetooth ด้านล่างช่วยหาต่อ")
@@ -179,7 +184,6 @@ struct FindVehicleView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder
@@ -210,21 +214,27 @@ struct FindVehicleView: View {
     }
 
     private var signalCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        let layout = textSize >= .xLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(alignment: .leading, spacing: 12) {
+            layout {
                 Label("สัญญาณ Bluetooth ของรถ", systemImage: "dot.radiowaves.left.and.right")
                     .font(.subheadline.weight(.semibold))
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Toggle("สั่นเตือน", isOn: $vibrates)
-                    .labelsHidden()
-                    .tint(.cyan)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
+                    .tint(AppTheme.accent)
             }
             if let level {
                 HStack(alignment: .bottom, spacing: 5) {
                     ForEach(1 ... 4, id: \.self) { bar in
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(bar <= level.bars ? Color.cyan : Color.white.opacity(0.12))
-                            .frame(width: 14, height: CGFloat(10 + bar * 9))
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(bar <= level.bars ? AppTheme.accent : Color.white.opacity(0.12))
+                            .frame(width: 11, height: CGFloat(8 + bar * 8))
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: level.bars)
+                            .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(level.title)
@@ -251,7 +261,7 @@ struct FindVehicleView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(AppTheme.surface, in: AppTheme.panelShape)
     }
 
     private var actions: some View {
@@ -311,7 +321,7 @@ struct FindVehicleView: View {
             .disabled(!bluetooth.status.isPositive || isRelocking || bluetooth.signalInProgress || bluetooth.commandInProgress != nil)
         }
         .padding(16)
-        .background(.regularMaterial)
+        .background(AppTheme.surface)
         .accessibilityElement(children: .contain)
     }
 
@@ -358,12 +368,8 @@ struct FindVehicleView: View {
                 }
                 Text(title)
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(isProminent ? Color.black : Color.white)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(isProminent ? Color.cyan : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VehicleActionStyle(secondary: !isProminent))
     }
 
     // MARK: - Behaviour

@@ -21,7 +21,7 @@ struct DashWiFiScannerView: View {
                         .frame(maxWidth: .infinity)
                         .aspectRatio(1, contentMode: .fit)
                         .background(AppTheme.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .clipShape(AppTheme.panelShape)
 
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -31,10 +31,8 @@ struct DashWiFiScannerView: View {
 
                     PhotosPicker(selection: $photo, matching: .images) {
                         Label("เลือกรูป QR Code จากคลังภาพ", systemImage: "photo.on.rectangle")
-                            .frame(maxWidth: .infinity, minHeight: 48)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(AppTheme.accent)
+                    .buttonStyle(VehicleActionStyle(secondary: true))
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("สแกน QR Code ของ Wi-Fi ที่จอรถแสดง (หน้าเชื่อมต่อมือถือหรือกล้องรถ) แอปจะอ่านชื่อและรหัส แล้วต่อ Wi-Fi ให้เอง")
@@ -46,7 +44,7 @@ struct DashWiFiScannerView: View {
                 }
                 .padding(24)
             }
-            .background(AppTheme.background.ignoresSafeArea())
+            .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .navigationTitle("สแกน QR Wi-Fi ของรถ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -72,10 +70,8 @@ struct DashWiFiScannerView: View {
         case true?:
             QRCameraView { text in handle(text) }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .stroke(AppTheme.accent, lineWidth: 3)
-                        .padding(48)
-                        .allowsHitTesting(false)
+                    ScanCorners()
+                        .padding(36)
                 }
                 .accessibilityLabel("กล้องสำหรับสแกน QR Code")
         case false?:

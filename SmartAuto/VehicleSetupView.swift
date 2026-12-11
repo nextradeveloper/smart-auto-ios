@@ -23,6 +23,7 @@ struct VehicleSetupView: View {
     @State private var category: MotorCategory?
     @State private var style: MotorStyle?
     @State private var lightsOn = false
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -66,8 +67,8 @@ struct VehicleSetupView: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 8)
-        .background(AppTheme.background.ignoresSafeArea())
-        .animation(.spring(response: 0.5, dampingFraction: 0.88), value: page)
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: page)
         .preferredColorScheme(.dark)
         .task {
             // the published list, when it has news; the copy in the app until then
@@ -97,10 +98,10 @@ struct VehicleSetupView: View {
         switch page {
         case .model:
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 240 : 130), spacing: 12)], spacing: 12) {
                     ForEach(categories) { item in
                         Button { pick(item) } label: { modelCard(item) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(VehiclePressStyle())
                     }
                 }
                 .padding(.bottom, 16)
@@ -119,7 +120,7 @@ struct VehicleSetupView: View {
                         .transition(.opacity)
                     colourChips
                 }
-                .animation(.easeInOut(duration: 0.25), value: style.id)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: style.id)
             }
         case .done:
             if let style {
@@ -146,13 +147,13 @@ struct VehicleSetupView: View {
                         VehicleArtwork(url: item.imageURL, maxPixelSize: 240)
                             .frame(width: 76, height: 66)
                             .padding(6)
-                            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(AppTheme.graphite, in: AppTheme.controlShape)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .stroke(item.id == style?.id ? AppTheme.accent : .clear, lineWidth: 2)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(VehiclePressStyle())
                     .accessibilityLabel(item.name)
                     .accessibilityAddTraits(item.id == style?.id ? .isSelected : [])
                 }
@@ -166,17 +167,17 @@ struct VehicleSetupView: View {
     private func modelCard(_ item: MotorCategory) -> some View {
         VStack(spacing: 8) {
             if let picture = item.styles.first?.imageURL {
-                VehicleArtwork(url: picture, maxPixelSize: 300)
-                    .frame(height: 110)
+                VehicleArtwork(url: picture, maxPixelSize: 360)
+                    .frame(height: 104)
             }
             Text(item.name)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(2)
                 .minimumScaleFactor(0.8)
         }
         .padding(12)
         .frame(maxWidth: .infinity)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .background(AppTheme.graphite, in: AppTheme.panelShape)
         .overlay(
             RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
                 .stroke(item.id == category?.id ? AppTheme.accent : .clear, lineWidth: 2)
@@ -191,11 +192,11 @@ struct VehicleSetupView: View {
             EmptyView()
         case .colour:
             Button("ดำเนินการต่อ") { save() }
-                .buttonStyle(SetupButtonStyle())
+                .buttonStyle(VehicleActionStyle())
                 .disabled(style == nil)
         case .done:
             Button("เริ่มใช้งาน") { finish() }
-                .buttonStyle(SetupButtonStyle())
+                .buttonStyle(VehicleActionStyle())
         }
     }
 

@@ -113,6 +113,7 @@ struct VehicleArtwork: View {
         }
         .accessibilityHidden(true)
         .task(id: url) {
+            guard loadedURL != url || image == nil else { return }
             image = nil
             failed = false
             do {
@@ -156,7 +157,7 @@ struct VehicleLights: View {
         }
         .opacity(isOn ? 1 : 0)
         .brightness(flash ? 0.35 : 0)
-        .animation(.easeOut(duration: isOn ? 0.45 : 0.8), value: isOn)
+        .animation(reduceMotion ? nil : .easeOut(duration: isOn ? 0.35 : 0.45), value: isOn)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onChange(of: isOn) { on in

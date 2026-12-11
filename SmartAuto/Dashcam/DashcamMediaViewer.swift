@@ -142,12 +142,12 @@ struct DashcamPlayer: View {
                             .disabled(!playback.ready)
                         Button { fullscreen = true } label: { Label("เต็มจอ", systemImage: "arrow.up.left.and.arrow.down.right") }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(VehicleActionStyle(secondary: true))
                     HStack {
                         Button { index -= 1 } label: { Label("ก่อนหน้า", systemImage: "backward.end") }
                             .disabled(index == 0)
                         Spacer()
-                        Text("\(index + 1) / \(videos.count)").font(.footnote).foregroundStyle(.secondary)
+                        Text("\(index + 1) / \(videos.count)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         Spacer()
                         Button { index += 1 } label: { Label("ถัดไป", systemImage: "forward.end") }
                             .disabled(index + 1 >= videos.count)
@@ -158,7 +158,7 @@ struct DashcamPlayer: View {
                 .padding(16)
             }
         }
-        .background(AppTheme.background)
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("ดูคลิป")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: video?.id) {
@@ -260,6 +260,7 @@ struct DashcamDownloadButton: View {
         VStack(alignment: .leading, spacing: 8) {
             if let saved {
                 ShareLink(item: saved) { Label("แชร์ไฟล์ / บันทึกไปยังไฟล์", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(VehicleActionStyle(secondary: true))
             } else if download != nil {
                 HStack {
                     ProgressView()
@@ -284,6 +285,7 @@ struct DashcamDownloadButton: View {
                         }
                     }
                 } label: { Label(failure == nil ? String(localized: "ดาวน์โหลดไฟล์") : String(localized: "ลองดาวน์โหลดอีกครั้ง"), systemImage: "arrow.down.circle") }
+                .buttonStyle(VehicleActionStyle(secondary: true))
             }
             if let failure { Text(failure).font(.footnote).foregroundStyle(.orange) }
         }

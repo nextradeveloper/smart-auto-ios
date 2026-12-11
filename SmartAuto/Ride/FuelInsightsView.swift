@@ -26,7 +26,7 @@ struct FuelInsightsView: View {
         .onAppear {
             guard reveal == 0 else { return }
             if reduceMotion { reveal = 1 } else {
-                withAnimation(.easeOut(duration: 0.7).delay(0.05)) { reveal = 1 }
+                withAnimation(.easeOut(duration: 0.3)) { reveal = 1 }
             }
         }
     }
@@ -66,12 +66,10 @@ struct FuelInsightsView: View {
 
                 Divider().overlay(Color.white.opacity(0.06))
 
-                HStack(spacing: 0) {
-                    Figure(label: String(localized: "ต่อกิโลเมตร"), value: stats.bahtPerKm.map { String(format: NSLocalizedString("฿%.2f", comment: ""), $0) } ?? "–")
-                    FigureRule()
-                    Figure(label: String(localized: "เดือนนี้"), value: months.last.map { FuelText.baht($0.baht) } ?? "–")
-                    FigureRule()
-                    Figure(label: String(localized: "ลิตรเดือนนี้"), value: months.last.map { FuelText.one($0.liters) } ?? "–")
+                RideFigures {
+                    RideStat(value: stats.bahtPerKm.map { String(format: NSLocalizedString("฿%.2f", comment: ""), $0) } ?? "–", label: String(localized: "ต่อกิโลเมตร"))
+                    RideStat(value: months.last.map { FuelText.baht($0.baht) } ?? "–", label: String(localized: "เดือนนี้"))
+                    RideStat(value: months.last.map { FuelText.one($0.liters) } ?? "–", label: String(localized: "ลิตรเดือนนี้"))
                 }
             }
         }
@@ -146,7 +144,7 @@ struct FuelInsightsView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .animation(.easeOut(duration: 0.2), value: shown.id)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: shown.id)
                 }
 
                 Chart {
@@ -254,7 +252,7 @@ struct FuelInsightsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .animation(.easeOut(duration: 0.2), value: selectedMonth)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: selectedMonth)
 
                 Chart(months) { month in
                     BarMark(x: .value(String(localized: "เดือน"), month.month, unit: .month),
@@ -398,35 +396,6 @@ private struct Eyebrow: View {
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct Figure: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value)
-                .font(.headline.monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct FigureRule: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.08))
-            .frame(width: 0.5, height: 30)
-            .padding(.horizontal, 12)
     }
 }
 

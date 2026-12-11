@@ -94,9 +94,9 @@ struct FuelBrandPicker: View {
                                 .foregroundStyle(selection == brand ? .primary : .secondary)
                                 .lineLimit(1)
                         }
-                        .frame(width: 56)
+                        .frame(minWidth: 56)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(VehiclePressStyle())
                     .accessibilityAddTraits(selection == brand ? .isSelected : [])
                 }
             }

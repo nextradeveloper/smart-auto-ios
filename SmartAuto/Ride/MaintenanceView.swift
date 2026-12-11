@@ -24,10 +24,8 @@ struct MaintenanceView: View {
                     recording = true
                 } label: {
                     Label("บันทึกการเข้าศูนย์", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(VehicleActionStyle())
                 ServiceTasksPanel(number: status.number)
                 IntervalsPanel(statuses: log.intervals(odometer: odometer))
                 DeliveryPanel(log: log)
@@ -35,16 +33,12 @@ struct MaintenanceView: View {
                 NavigationLink {
                     MaintenanceTableView()
                 } label: {
-                    HStack {
-                        Text("ตารางตามคู่มือ").foregroundStyle(.primary)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(16)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+                    AppLinkRow(title: String(localized: "ตารางตามคู่มือ"), symbol: "calendar")
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .background(AppTheme.surface, in: AppTheme.panelShape)
                 }
+                .buttonStyle(VehiclePressStyle())
                 Text(sourceLine)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
@@ -53,7 +47,7 @@ struct MaintenanceView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("เช็คระยะ")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $recording) {
@@ -112,16 +106,20 @@ struct MaintenanceView: View {
 // MARK: - The next service
 
 private struct ServiceHero: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let status: ServiceStatus
     let odometer: Double?
     let live: Bool
 
     var body: some View {
-        HStack(spacing: 18) {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(spacing: 18))
+        return layout {
             ServiceRing(progress: status.progress(odometer: odometer), tint: tint, number: status.number)
             VStack(alignment: .leading, spacing: 4) {
                 Text(distanceText)
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(.title.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(status.state == .upcoming ? Color.primary : tint)
                     .lineLimit(1)
@@ -145,10 +143,9 @@ private struct ServiceHero: View {
                     .padding(.top, 4)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(18)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius + 4, style: .continuous))
+        .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
     }
 
@@ -192,7 +189,7 @@ private struct ServiceRing: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Text("\(number)")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .font(.system(size: 26, weight: .semibold))
                     .monospacedDigit()
             }
         }
@@ -204,6 +201,7 @@ private struct ServiceRing: View {
 // MARK: - Work at the service
 
 private struct ServiceTasksPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let number: Int
     @State private var open: Set<MaintenanceAction> = [.replace]
 
@@ -218,7 +216,7 @@ private struct ServiceTasksPanel: View {
                     let group = tasks.filter { $0.action == action }
                     if !group.isEmpty {
                         Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                                 if open.contains(action) { open.remove(action) } else { open.insert(action) }
                             }
                         } label: {
@@ -233,7 +231,7 @@ private struct ServiceTasksPanel: View {
                                     .rotationEffect(.degrees(open.contains(action) ? 90 : 0))
                             }
                             .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 40)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -448,6 +446,7 @@ private struct RecordServiceSheet: View {
                     TextField("หมายเหตุ", text: $note, axis: .vertical)
                 }
             }
+            .appListStyle()
             .navigationTitle("บันทึกการเข้าศูนย์")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -532,7 +531,7 @@ struct MaintenanceTableView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("ตารางตามคู่มือ")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -567,8 +566,9 @@ struct MaintenanceTableView: View {
 
 // MARK: - Summary for the care tab
 
-/// One line in ดูแลรถ: the next service and how far it is.
+/// Show service progress only when the odometer is known.
 struct MaintenanceSummaryRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var store = BikeDataStore.shared
     @ObservedObject private var log = MaintenanceLog.shared
 
@@ -576,30 +576,29 @@ struct MaintenanceSummaryRow: View {
         let odometer = store.reading?.odometerKm
         let status = log.status(odometer: odometer)
         let tint = odometer == nil && status.dueDate == nil ? Color.secondary : status.state.tint
-        HStack(spacing: 14) {
-            ZStack {
-                Circle().stroke(Color.white.opacity(0.08), lineWidth: 5)
-                Circle()
-                    .trim(from: 0, to: max(status.progress(odometer: odometer), 0.001))
-                    .stroke(tint, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text("\(status.number)")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
-            }
-            .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(headline(status))
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(status.state == .upcoming || odometer == nil ? Color.primary : tint)
-                Text(odometer == nil ? String(localized: "ติดตั้งตัวส่งบนจอเพื่อนับระยะ")
-                                     : String(localized: "ครั้งที่ \(status.number) · \(status.dueKm.formatted()) กม."))
-                    .font(.footnote)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(headline(status))
+                        .font(.title2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(status.state == .upcoming || odometer == nil ? Color.primary : tint)
+                    Text(odometer == nil ? String(localized: "ติดตั้งตัวส่งบนจอเพื่อนับระยะ")
+                                         : String(localized: "ครั้งที่ \(status.number) · \(status.dueKm.formatted()) กม."))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+            if let odometer {
+                let progress = status.progress(odometer: odometer)
+                ProgressView(value: progress)
+                    .tint(tint)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: progress)
+                    .accessibilityHidden(true)
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

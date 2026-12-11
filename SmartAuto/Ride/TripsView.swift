@@ -17,8 +17,7 @@ struct TripsView: View {
                         Text("กำลังบันทึก")
                         Spacer()
                         Text(RideFormat.kilometers(current.distance))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .font(.title3.weight(.semibold).monospacedDigit())
                     }
                 } else if !recorder.trips.isEmpty {
                     monthSummary
@@ -37,8 +36,7 @@ struct TripsView: View {
 
             if recorder.trips.isEmpty {
                 Section {
-                    Text("เปิดจอรถแล้วออกขี่ ทริปจะถูกบันทึกเอง")
-                        .foregroundStyle(.secondary)
+                    RideEmptyState(symbol: "map", message: String(localized: "เปิดจอรถแล้วออกขี่ ทริปจะถูกบันทึกเอง"))
                 }
             } else {
                 Section {
@@ -72,7 +70,7 @@ struct TripsView: View {
     private var monthSummary: some View {
         let calendar = Calendar.current
         let month = recorder.trips.filter { calendar.isDate($0.start, equalTo: Date(), toGranularity: .month) }
-        return HStack(spacing: 0) {
+        return RideFigures {
             RideStat(value: RideFormat.kilometers(month.reduce(0) { $0 + $1.distance }), label: String(localized: "เดือนนี้"))
             RideStat(value: "\(month.count)", label: String(localized: "ทริป"))
             RideStat(value: RideFormat.duration(month.reduce(0) { $0 + $1.movingTime }), label: String(localized: "เวลาขี่"))
@@ -82,41 +80,89 @@ struct TripsView: View {
 }
 
 private struct TripRow: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let trip: TripSummary
 
     var body: some View {
-        HStack(spacing: 12) {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(trip.title)
-                    .lineLimit(1)
+                    .font(.body.weight(.medium))
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 Text("\(RideFormat.day(trip.start)) · \(RideFormat.duration(trip.movingTime))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
+            if !textSize.isAccessibilitySize { Spacer(minLength: 8) }
             Text(RideFormat.kilometers(trip.distance))
                 .font(.body.weight(.semibold).monospacedDigit())
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// A value over its label, centred; three across.
+struct RideEmptyState: View {
+    let symbol: String
+    let message: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.largeTitle.weight(.light))
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+    }
+}
+
+struct RideFigures<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        let layout = textSize >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        return layout { content }
+    }
+}
+
 struct RideStat: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let value: String
     let label: String
 
     var body: some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        if textSize >= .xxLarge {
+            AppReadingRow(title: label, value: value)
+        } else {
+            VStack(spacing: 4) {
+                Text(value)
+                    .font(.headline.monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
         }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -145,13 +191,13 @@ struct TripDetailView: View {
                     .listRowInsets(EdgeInsets())
             }
             Section {
-                HStack(spacing: 0) {
+                RideFigures {
                     RideStat(value: RideFormat.kilometers(trip.distance), label: String(localized: "ระยะทาง"))
                     RideStat(value: RideFormat.duration(trip.movingTime), label: String(localized: "เวลาขี่"))
                     RideStat(value: RideFormat.speed(trip.averageSpeed), label: String(localized: "เฉลี่ย กม./ชม."))
                 }
                 .padding(.vertical, 6)
-                HStack(spacing: 0) {
+                RideFigures {
                     RideStat(value: RideFormat.speed(trip.maxSpeed), label: String(localized: "สูงสุด กม./ชม."))
                     RideStat(value: RideFormat.lean(trip.maxLeanLeft), label: String(localized: "เอียงซ้ายสุด"))
                     RideStat(value: RideFormat.lean(trip.maxLeanRight), label: String(localized: "เอียงขวาสุด"))
@@ -332,11 +378,12 @@ private struct TripMapView: UIViewRepresentable {
     func updateUIView(_ view: MKMapView, context: Context) {
         let coordinator = context.coordinator
         guard points.count >= 2 else { return }
-        let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-        let key = "\(points.count)/\(highlights.map { "\($0.lowerBound)-\($0.upperBound)" }.joined(separator: ","))"
-        if coordinator.key != key {
-            let first = coordinator.key.isEmpty
-            coordinator.key = key
+        // A saved ride can contain thousands of points. Build its coordinates only on change.
+        if coordinator.points != points || coordinator.highlights != highlights {
+            let first = coordinator.points.isEmpty
+            coordinator.points = points
+            coordinator.highlights = highlights
+            let coordinates = points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
             view.removeOverlays(view.overlays)
             view.removeAnnotations(view.annotations)
             var all = coordinates
@@ -360,19 +407,21 @@ private struct TripMapView: UIViewRepresentable {
                                        animated: false)
             }
         }
-        if coordinator.focus != focus, let focus, focus.upperBound < coordinates.count {
+        if coordinator.focus != focus, let focus, focus.upperBound < points.count {
             coordinator.focus = focus
-            var part = Array(coordinates[max(0, focus.lowerBound - 3) ... min(coordinates.count - 1, focus.upperBound + 3)])
+            let range = max(0, focus.lowerBound - 3) ... min(points.count - 1, focus.upperBound + 3)
+            var part = points[range].map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
             let rect = MKPolyline(coordinates: &part, count: part.count).boundingMapRect
             let padded = rect.insetBy(dx: -max(400, rect.width * 0.3), dy: -max(400, rect.height * 0.3))
-            view.setVisibleMapRect(padded, edgePadding: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20), animated: true)
+            view.setVisibleMapRect(padded, edgePadding: UIEdgeInsets(top: 20, left: 20, bottom: 20, right: 20), animated: !context.environment.accessibilityReduceMotion)
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
-        var key = ""
+        var points: [TripPoint] = []
+        var highlights: [ClosedRange<Int>] = []
         var focus: ClosedRange<Int>?
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -412,19 +461,32 @@ enum RideFormat {
         "\(localizedDate(date, template: "dMMM")) \(clock(date))"
     }
 
-    static func localizedDate(_ date: Date, template: String) -> String {
+    // Reuse the formatters across trip rows, fill-ups and chart labels while scrolling.
+    private static let dates = Dictionary(uniqueKeysWithValues: ["dMMM", "MMM", "MMMMy"].map { template in
+        (template, dateFormatter(template: template))
+    })
+
+    private static func dateFormatter(template: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "th")
+        formatter.timeZone = .autoupdatingCurrent
         formatter.setLocalizedDateFormatFromTemplate(template)
-        return formatter.string(from: date)
+        return formatter
     }
 
-    static func clock(_ date: Date) -> String {
+    static func localizedDate(_ date: Date, template: String) -> String {
+        (dates[template] ?? dateFormatter(template: template)).string(from: date)
+    }
+
+    private static let clockFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .autoupdatingCurrent
         formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
+
+    static func clock(_ date: Date) -> String { clockFormatter.string(from: date) }
 
     static func baht(_ value: Double) -> String {
         value >= 100 ? String(localized: "฿\(String(describing: Int(value.rounded())))") : String(format: NSLocalizedString("฿%.2f", comment: ""), value)

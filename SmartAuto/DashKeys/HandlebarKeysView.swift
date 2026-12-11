@@ -78,6 +78,7 @@ struct HandlebarKeysView: View {
 }
 
 private struct StatusLine: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let installed: Bool
     let link: DashKeyClient.Link
 
@@ -90,7 +91,7 @@ private struct StatusLine: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
-        .animation(.easeInOut(duration: 0.2), value: link)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: link)
         .accessibilityElement(children: .combine)
     }
 

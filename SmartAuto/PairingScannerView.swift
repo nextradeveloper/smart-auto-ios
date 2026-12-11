@@ -24,7 +24,7 @@ struct PairingScannerView: View {
                         .frame(maxWidth: .infinity)
                         .aspectRatio(1, contentMode: .fit)
                         .background(AppTheme.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .clipShape(AppTheme.panelShape)
 
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -34,10 +34,8 @@ struct PairingScannerView: View {
 
                     PhotosPicker(selection: $photo, matching: .images) {
                         Label("เลือกรูป QR Code จากคลังภาพ", systemImage: "photo.on.rectangle")
-                            .frame(maxWidth: .infinity, minHeight: 48)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(AppTheme.accent)
+                    .buttonStyle(VehicleActionStyle(secondary: true))
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("สแกน QR Code ที่แอป ZONTES Smart ให้สแกนตอนผูกรถ ซึ่งมักอยู่บนกล่องกุญแจ (PKE) ของรถ")
@@ -50,7 +48,7 @@ struct PairingScannerView: View {
                 }
                 .padding(24)
             }
-            .background(AppTheme.background.ignoresSafeArea())
+            .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .navigationTitle("เชื่อมรถด้วย QR Code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -76,10 +74,8 @@ struct PairingScannerView: View {
         case .ready:
             QRCameraView { text in handle(text) }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 20)
-                        .stroke(AppTheme.accent, lineWidth: 3)
-                        .padding(48)
-                        .allowsHitTesting(false)
+                    ScanCorners()
+                        .padding(36)
                 }
                 .accessibilityLabel("กล้องสำหรับสแกน QR Code")
         case .denied:
@@ -228,5 +224,30 @@ struct QRCameraView: UIViewRepresentable {
                 if let text = code.stringValue { onCode?(text) }
             }
         }
+    }
+}
+
+/// Keep the camera preview unobstructed between the four corners.
+struct ScanCorners: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let corner = Path { path in
+                path.move(to: CGPoint(x: 0, y: side * 0.21))
+                path.addLine(to: CGPoint(x: 0, y: 14))
+                path.addQuadCurve(to: CGPoint(x: 14, y: 0), control: .zero)
+                path.addLine(to: CGPoint(x: side * 0.21, y: 0))
+            }
+            .stroke(AppTheme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            .frame(width: side, height: side)
+            ZStack {
+                ForEach(0..<4) { index in
+                    corner.rotationEffect(.degrees(Double(index) * 90))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

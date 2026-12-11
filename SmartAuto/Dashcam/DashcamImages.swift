@@ -56,11 +56,12 @@ struct DashcamThumbnail: View {
     let url: URL?
     var symbol = "video"
     @State private var image: UIImage?
+    @State private var loadedURL: URL?
 
     var body: some View {
         GeometryReader { geometry in
             Group {
-                if let image {
+                if let image, loadedURL == url {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     ZStack {
@@ -74,9 +75,11 @@ struct DashcamThumbnail: View {
         }
         .accessibilityHidden(true)
         .task(id: url) {
+            guard loadedURL != url || image == nil else { return }
             image = nil
             guard let url else { return }
             guard let loaded = try? await DashcamImageStore.shared.image(url, pixels: 360), !Task.isCancelled else { return }
+            loadedURL = url
             image = loaded
         }
     }
@@ -127,10 +130,11 @@ final class ZoomingPhotoScrollView: UIScrollView, UIScrollViewDelegate {
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
     func scrollViewDidZoom(_ scrollView: UIScrollView) { panGestureRecognizer.isEnabled = zoomScale > 1 }
     @objc private func toggleZoom(_ gesture: UITapGestureRecognizer) {
-        if zoomScale > 1 { setZoomScale(1, animated: true); return }
+        let animate = !UIAccessibility.isReduceMotionEnabled
+        if zoomScale > 1 { setZoomScale(1, animated: animate); return }
         let point = gesture.location(in: picture)
         let size = CGSize(width: bounds.width / 3, height: bounds.height / 3)
         zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
-                        width: size.width, height: size.height), animated: true)
+                        width: size.width, height: size.height), animated: animate)
     }
 }

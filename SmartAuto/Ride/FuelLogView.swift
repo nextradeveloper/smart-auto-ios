@@ -14,8 +14,7 @@ struct FuelLogView: View {
         List {
             if log.fills.isEmpty {
                 Section {
-                    Text("บันทึกทุกครั้งที่เติม ใส่เลขไมล์ตอนเติมเต็มถัง แอปจะคำนวณ กม./ลิตร ให้")
-                        .foregroundStyle(.secondary)
+                    RideEmptyState(symbol: "fuelpump", message: String(localized: "บันทึกทุกครั้งที่เติม ใส่เลขไมล์ตอนเติมเต็มถัง แอปจะคำนวณ กม./ลิตร ให้"))
                 }
             } else {
                 Section {
@@ -26,7 +25,7 @@ struct FuelLogView: View {
                 Section {
                     ForEach(log.fills) { fill in
                         Button { editing = fill } label: { FuelRow(fill: fill, kmPerLiter: stats.kmPerLiter[fill.id]) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(VehiclePressStyle())
                     }
                     .onDelete { offsets in log.delete(Set(offsets.map { log.fills[$0].id })) }
                 }
@@ -46,21 +45,26 @@ struct FuelLogView: View {
 }
 
 private struct FuelRow: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let fill: FuelFill
     let kmPerLiter: Double?
 
     var body: some View {
-        HStack(spacing: 12) {
+        let layout = textSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             FuelBrandBadge(brand: fill.shownBrand)
             VStack(alignment: .leading, spacing: 3) {
                 Text(fill.station.isEmpty ? (fill.shownBrand.map { "\($0.name) · \(fill.fuelName)" } ?? String(localized: "แก๊สโซฮอล์ \(fill.fuelName)")) : fill.station)
-                    .lineLimit(1)
+                    .font(.body.weight(.medium))
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 Text(RideFormat.day(fill.date) + (fill.full ? "" : String(localized: " · ไม่เต็มถัง")))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 3) {
+            if textSize < .xxLarge { Spacer(minLength: 8) }
+            VStack(alignment: textSize >= .xxLarge ? .leading : .trailing, spacing: 3) {
                 Text(RideFormat.baht(fill.total))
                     .font(.body.weight(.semibold).monospacedDigit())
                 Text(String(format: NSLocalizedString("%.2f ลิตร", comment: ""), fill.liters) + (kmPerLiter.map { String(format: NSLocalizedString(" · %.1f กม./ลิตร", comment: ""), $0) } ?? ""))
@@ -68,8 +72,10 @@ private struct FuelRow: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

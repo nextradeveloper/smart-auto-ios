@@ -111,9 +111,13 @@ struct DataManagementView: View {
             }
 
             Section {
-                LabeledContent("ทริปที่บันทึก", value: "\(trips.trips.count)")
-                LabeledContent("การเติมน้ำมัน", value: "\(fuel.fills.count)")
-                Button("ส่งออกทริปและการเติมน้ำมัน") { exportHistory() }
+                AppReadingRow(title: String(localized: "ทริปที่บันทึก"), value: "\(trips.trips.count)")
+                AppReadingRow(title: String(localized: "การเติมน้ำมัน"), value: "\(fuel.fills.count)")
+                Button {
+                    exportHistory()
+                } label: {
+                    Label("ส่งออกทริปและการเติมน้ำมัน", systemImage: "square.and.arrow.up")
+                }
                     .disabled(isWorking || (trips.trips.isEmpty && fuel.fills.isEmpty))
             } footer: {
                 Text("ส่งออกประวัติที่บันทึกแล้วเป็นไฟล์ JSON ซึ่งมีพิกัดและเวลาเดินทาง ไม่รวมรหัสผ่านหรือเซสชัน การนำเข้าข้อมูลยังไม่รองรับ")

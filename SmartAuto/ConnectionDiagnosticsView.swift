@@ -255,12 +255,16 @@ struct ConnectionDiagnosticsView: View {
     private func diagnosticRow(_ title: String, detail: String, symbol: String, color: Color, working: Bool = false) -> some View {
         HStack(alignment: .top, spacing: 12) {
             if working {
-                ProgressView().frame(width: 24).accessibilityLabel("กำลังทดสอบ")
+                ProgressView().frame(width: 28).accessibilityLabel("กำลังทดสอบ")
             } else {
-                Image(systemName: symbol).foregroundStyle(color).frame(width: 24)
+                Image(systemName: symbol)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(color)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.subheadline.weight(.semibold))
+                Text(title).font(.body.weight(.medium))
                 Text(detail).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

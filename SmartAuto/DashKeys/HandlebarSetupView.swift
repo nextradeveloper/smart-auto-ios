@@ -4,6 +4,7 @@ import UIKit
 /// The set-up, button test and removal of the handlebar buttons, in the manner of iOS's own
 /// set-up screens: one picture that shows what is happening, one sentence, one button.
 struct HandlebarSetupView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var model: HandlebarKeysSetup
     @Environment(\.dismiss) private var dismiss
     @State private var surveyModel: DashModel?
@@ -55,9 +56,9 @@ struct HandlebarSetupView: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 8)
-        .background(AppTheme.background.ignoresSafeArea())
-        .animation(.spring(response: 0.5, dampingFraction: 0.88), value: model.phase)
-        .animation(.easeInOut(duration: 0.25), value: model.steps)
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.phase)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.steps)
         .interactiveDismissDisabled(model.isWorking)
         .onAppear { model.start() }
         .onDisappear { model.close() }
@@ -187,16 +188,16 @@ struct HandlebarSetupView: View {
             case .notYet:
                 if model.chosenIsCollected {
                     Button("ปิด") { dismiss() }
-                        .buttonStyle(SetupButtonStyle())
+                        .buttonStyle(VehicleActionStyle())
                 } else {
                     Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
-                        .buttonStyle(SetupButtonStyle())
+                        .buttonStyle(VehicleActionStyle())
                 }
                 Button("เลือกรุ่นอื่น") { model.chooseAgain() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .intro:
                 Button("ดำเนินการต่อ") { model.prepare() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
                 Text("ต่อ Wi-Fi รถก่อนเริ่ม")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -205,18 +206,18 @@ struct HandlebarSetupView: View {
                 Color.clear.frame(height: 52)   // keeps the words where they are
             case .backedUp:
                 Button("ติดตั้ง") { model.install() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
                 Button("ไม่ใช่ตอนนี้") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .tryIt, .removed:
                 Button("เสร็จสิ้น") { dismiss() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
             case .unsupported:
                 Button("ปิด") { dismiss() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
             case .failed:
                 Button("ลองอีกครั้ง") { model.tryAgain() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
                 Button("ปิด") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             }
@@ -280,7 +281,7 @@ struct HandlebarSwitch: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: 30, style: .continuous)
-            .fill(Color(white: 0.12))
+            .fill(AppTheme.surface)
             .overlay(
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .stroke(.white.opacity(0.07), lineWidth: 1)
@@ -305,20 +306,21 @@ struct HandlebarSwitch: View {
 }
 
 private struct Keycap: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let label: String
     let lit: Bool
 
     var body: some View {
         RoundedRectangle(cornerRadius: 13, style: .continuous)
-            .fill(lit ? AppTheme.accent : Color(white: 0.19))
+            .fill(lit ? AppTheme.accent : Color(white: 0.2))
             .frame(width: 80, height: 48)
             .overlay(
                 Text(label)
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(lit ? Color.black : Color.white.opacity(0.8))
+                    .foregroundStyle(lit ? Color.black : Color.white)
             )
-            .scaleEffect(lit ? 0.93 : 1)
-            .animation(.spring(response: 0.22, dampingFraction: 0.62), value: lit)
+            .scaleEffect(lit && !reduceMotion ? 0.96 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: lit)
     }
 }
 
@@ -377,6 +379,7 @@ private struct LiveSwitch: View {
 
 /// Progress of the work, with what is being done in the middle.
 struct WorkRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: Double
     let symbol: String
 
@@ -388,7 +391,7 @@ struct WorkRing: View {
                 .trim(from: 0, to: max(0.02, progress))
                 .stroke(AppTheme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.easeInOut(duration: 0.4), value: progress)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: progress)
             Image(systemName: symbol)
                 .font(.system(size: 44, weight: .medium))
                 .foregroundStyle(.white)
@@ -397,7 +400,7 @@ struct WorkRing: View {
                                         removal: .opacity))
         }
         .frame(width: 150, height: 150)
-        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: symbol)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: symbol)
     }
 }
 
@@ -547,6 +550,7 @@ private struct BackupCard: View {
 
 /// What each button does, as the rider set it; the row of the last press marked.
 struct ButtonLegend: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var lastKey: HandlebarKey?
     var presses = 0
     /// Bumped by the settings screen after a change, to read the mapping again.
@@ -586,7 +590,7 @@ struct ButtonLegend: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 11)
                 .background(isLast(row) ? AppTheme.accent.opacity(0.16) : .clear)
-                .animation(.easeOut(duration: 0.2), value: presses)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: presses)
             }
         }
         .id(revision)
@@ -607,22 +611,6 @@ struct ButtonLegend: View {
 }
 
 // MARK: - Buttons
-
-struct SetupButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(isEnabled ? Color.black : Color.secondary)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(isEnabled ? AppTheme.accent : AppTheme.surface,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
 
 struct SetupSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

@@ -4,6 +4,7 @@ import UIKit
 /// Tyres and the rest of what the dash shows, read through zt_keyd 3: the bike from above with
 /// each tyre's pressure beside it, then odometer, trip, fuel, coolant and battery.
 struct BikeDataView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var model: ZontesAppModel
     @ObservedObject private var store = BikeDataStore.shared
     @StateObject private var live = BikeDataLive()
@@ -31,7 +32,7 @@ struct BikeDataView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("ลมยางและข้อมูลรถ")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -65,8 +66,11 @@ struct BikeDataView: View {
     private var metrics: some View {
         let reading = store.reading
         return VStack(spacing: 12) {
+            AppSectionTitle(title: String(localized: "ข้อมูลรถ"))
             OdometerTile(odometer: reading?.odometerKm, trip: reading?.tripKm)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            Divider()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 20, alignment: .topLeading),
+                                     count: textSize.isAccessibilitySize ? 1 : 2), spacing: 22) {
                 GaugeTile(title: String(localized: "น้ำมัน"), symbol: "fuelpump.fill",
                           bars: reading?.fuelBars, count: BikeReading.fuelBarCount,
                           detail: reading?.rangeKm.map { String(localized: "วิ่งได้อีก \(String(describing: $0)) กม.") },
@@ -87,6 +91,8 @@ struct BikeDataView: View {
                           detail: nil, tint: nil)
             }
         }
+        .padding(16)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
     }
 
     private var targets: some View {
@@ -161,11 +167,6 @@ private struct SourceLine: View {
             Circle()
                 .fill(isLive ? Color.green : Color.secondary)
                 .frame(width: 8, height: 8)
-                .overlay {
-                    if isLive {
-                        Circle().stroke(Color.green.opacity(0.4), lineWidth: 4).blur(radius: 1)
-                    }
-                }
             Text(text)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -197,6 +198,7 @@ private struct TyreStage: View {
     let targetFront: Int
     let targetRear: Int
     let unit: PressureUnit
+    @Environment(\.dynamicTypeSize) private var textSize
     private static let canvas = CGSize(width: 453, height: 837)
     private static let frontY: CGFloat = 113 / 837
     private static let rearY: CGFloat = 666 / 837
@@ -204,86 +206,65 @@ private struct TyreStage: View {
     var body: some View {
         let frontStatus = TyreStatus(kPa: front?.kPa, target: targetFront)
         let rearStatus = TyreStatus(kPa: rear?.kPa, target: targetRear)
-        GeometryReader { proxy in
-            let height = proxy.size.height
-            let bikeHeight = height - 24
-            let bikeWidth = bikeHeight * Self.canvas.width / Self.canvas.height
-            let centreX = proxy.size.width / 2
-            let top: CGFloat = 12
-            let frontPoint = CGPoint(x: centreX, y: top + bikeHeight * Self.frontY)
-            let rearPoint = CGPoint(x: centreX, y: top + bikeHeight * Self.rearY)
-            let calloutWidth = min(150, (proxy.size.width - bikeWidth * 0.55) / 2 - 4)
-
-            ZStack(alignment: .topLeading) {
-                // a soft floor under the bike
-                Ellipse()
-                    .fill(RadialGradient(colors: [AppTheme.accent.opacity(0.16), .clear],
-                                         center: .center, startRadius: 4, endRadius: bikeWidth))
-                    .frame(width: bikeWidth * 1.5, height: bikeHeight * 0.9)
-                    .position(x: centreX, y: top + bikeHeight / 2)
-
-                bike(width: bikeWidth, height: bikeHeight, frontStatus: frontStatus, rearStatus: rearStatus)
-                    .position(x: centreX, y: top + bikeHeight / 2)
-
-                Leader(from: CGPoint(x: calloutWidth + 6, y: frontPoint.y), to: frontPoint, colour: frontStatus.colour)
-                Leader(from: CGPoint(x: proxy.size.width - calloutWidth - 6, y: rearPoint.y), to: rearPoint, colour: rearStatus.colour)
-
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 16))
+            : AnyLayout(HStackLayout(spacing: 16))
+        return layout {
+            bike(frontStatus: frontStatus, rearStatus: rearStatus)
+                .aspectRatio(Self.canvas.width / Self.canvas.height, contentMode: .fit)
+                .frame(maxWidth: 148, maxHeight: textSize.isAccessibilitySize ? 180 : 274)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 16) {
                 TyreCallout(position: .front, reading: front, status: frontStatus, unit: unit)
-                    .frame(width: calloutWidth)
-                    .position(x: calloutWidth / 2, y: min(max(frontPoint.y, 82), height - 82))
+                Divider()
                 TyreCallout(position: .rear, reading: rear, status: rearStatus, unit: unit)
-                    .frame(width: calloutWidth)
-                    .position(x: proxy.size.width - calloutWidth / 2, y: min(max(rearPoint.y, 82), height - 82))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(height: 430)
-        .padding(.vertical, 6)
-        .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [Color(white: 0.11), Color(white: 0.04)], startPoint: .top, endPoint: .bottom))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(.white.opacity(0.07), lineWidth: 0.5)
-                }
-        }
+        .padding(16)
         .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
-    private func bike(width: CGFloat, height: CGFloat, frontStatus: TyreStatus, rearStatus: TyreStatus) -> some View {
-        ZStack {
-            if let url = style?.images?["top-view"] {
-                VehicleArtwork(url: url, maxPixelSize: 900)
-                alert(style?.images?["pressure-front-alert"], on: frontStatus.needsAttention)
-                alert(style?.images?["pressure-rear-alert"], on: rearStatus.needsAttention)
-            } else {
-                TopViewOutline()
-                    .stroke(Color.white.opacity(0.35), lineWidth: 1.5)
-                    .padding(.horizontal, width * 0.18)
+    private func bike(frontStatus: TyreStatus, rearStatus: TyreStatus) -> some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            ZStack {
+                if let url = style?.images?["top-view"] {
+                    VehicleArtwork(url: url, maxPixelSize: 900)
+                    alert(style?.images?["pressure-front-alert"], on: frontStatus.needsAttention)
+                    alert(style?.images?["pressure-rear-alert"], on: rearStatus.needsAttention)
+                } else {
+                    TopViewOutline()
+                        .stroke(Color.white.opacity(0.35), lineWidth: 1.5)
+                        .padding(.horizontal, width * 0.18)
+                }
+                wheelMarker(at: CGPoint(x: width / 2, y: height * Self.frontY), status: frontStatus)
+                wheelMarker(at: CGPoint(x: width / 2, y: height * Self.rearY), status: rearStatus)
             }
-            wheelGlow(at: CGPoint(x: width / 2, y: height * Self.frontY), status: frontStatus)
-            wheelGlow(at: CGPoint(x: width / 2, y: height * Self.rearY), status: rearStatus)
+            .frame(width: width, height: height)
         }
-        .frame(width: width, height: height)
     }
 
-    /// The model's own red outline of the tyre, pulsing, while that tyre needs air (or has too much).
+    /// The model's own red outline of the tyre, while that tyre needs air (or has too much).
     @ViewBuilder
     private func alert(_ url: URL?, on: Bool) -> some View {
         if on, let url { TyreAlertLayer(url: url) }
     }
 
-    /// A dot on the tyre in its status colour, so the callout's line ends somewhere.
-    private func wheelGlow(at point: CGPoint, status: TyreStatus) -> some View {
+    /// Match the wheel markers to the two pressure readings.
+    private func wheelMarker(at point: CGPoint, status: TyreStatus) -> some View {
         Circle()
             .fill(status.colour)
             .frame(width: 9, height: 9)
-            .shadow(color: status.colour.opacity(0.9), radius: 6)
+            .overlay { Circle().stroke(.black.opacity(0.65), lineWidth: 1) }
             .position(point)
             .accessibilityHidden(true)
     }
 }
 
-/// An alert layer: nothing until loaded (no placeholder over the bike), then a slow pulse.
+/// An alert layer: nothing until loaded (no placeholder over the bike), then a brief pulse.
 private struct TyreAlertLayer: View {
     let url: URL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -299,29 +280,17 @@ private struct TyreAlertLayer: View {
                     .opacity(reduceMotion || bright ? 1 : 0.35)
                     .onAppear {
                         guard !reduceMotion else { return }
-                        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bright = true }
+                        withAnimation(.easeInOut(duration: 0.9).repeatCount(3, autoreverses: true)) { bright = true }
                     }
             }
         }
         .accessibilityHidden(true)
         .task(id: url) {
-            image = try? await VehicleArtworkStore.shared.image(url: url, maxPixelSize: 900)
+            image = nil
+            let result = try? await VehicleArtworkStore.shared.image(url: url, maxPixelSize: 900)
+            guard !Task.isCancelled else { return }
+            image = result
         }
-    }
-}
-
-private struct Leader: View {
-    let from: CGPoint
-    let to: CGPoint
-    let colour: Color
-
-    var body: some View {
-        Path { path in
-            path.move(to: from)
-            path.addLine(to: to)
-        }
-        .stroke(colour.opacity(0.55), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 3]))
-        .accessibilityHidden(true)
     }
 }
 
@@ -330,50 +299,51 @@ private struct TyreCallout: View {
     let reading: TyreReading?
     let status: TyreStatus
     let unit: PressureUnit
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(position.title)
-                .font(.caption.weight(.semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(reading.map { unit.format($0.kPa) } ?? "--")
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .font(.largeTitle.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.65)
+                    .contentTransition(.opacity)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: reading?.kPa)
                 Text(unit.title)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
             }
-            HStack(spacing: 4) {
-                Image(systemName: "thermometer.medium")
-                Text(reading.map { "\($0.celsius)°C" } ?? "--")
-                    .monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { details }
+                VStack(alignment: .leading, spacing: 6) { details }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            Text(status.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(status.colour)
             if let reading, Date().timeIntervalSince(reading.seen) > 3600 {
-                Text(RelativeDateTimeFormatter().localizedString(for: reading.seen, relativeTo: Date()))
+                Text(reading.seen, style: .relative)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(status.needsAttention ? status.colour.opacity(0.7) : .white.opacity(0.08), lineWidth: status.needsAttention ? 1.2 : 0.5)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        HStack(spacing: 4) {
+            if status.needsAttention {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            Text(status.title)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(position.title)
-        .accessibilityValue(reading.map { "\(unit.format($0.kPa)) \(unit.title), \($0.celsius) องศา, \(status.title)" } ?? status.title)
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(status.colour)
+        Label(reading.map { "\($0.celsius)°C" } ?? "--", systemImage: "thermometer.medium")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -410,6 +380,7 @@ extension TyreStatus {
 
 /// The dash's warning lights as it shows them now, with the ECO/Sport letter.
 private struct WarningLightsPanel: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let reading: BikeReading?
 
     var body: some View {
@@ -420,7 +391,7 @@ private struct WarningLightsPanel: View {
                 if let mode = reading?.ridingMode { ModeChip(mode: mode) }
             }
             summary
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: textSize.isAccessibilitySize ? 2 : 4), spacing: 14) {
                 ForEach(DashLight.allCases) { light in
                     LightTile(light: light, on: reading?.isOn(light))
                 }
@@ -482,8 +453,7 @@ private struct LightTile: View {
     var body: some View {
         VStack(spacing: 6) {
             glyph
-                .foregroundStyle(isOn ? colour : Color.white.opacity(0.22))
-                .shadow(color: isOn ? colour.opacity(0.8) : .clear, radius: 6)
+                .foregroundStyle(isOn ? colour : Color.white.opacity(0.36))
                 .frame(width: 48, height: 40)
                 .background(isOn ? colour.opacity(0.16) : Color.white.opacity(0.04),
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -491,8 +461,7 @@ private struct LightTile: View {
                 .font(.caption2.weight(isOn ? .semibold : .regular))
                 .foregroundStyle(isOn ? Color.primary : Color.secondary)
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -552,26 +521,30 @@ private struct TextGlyph: View {
 // MARK: - Tiles
 
 private struct OdometerTile: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let odometer: Double?
     let trip: Double?
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 16) {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))
+        return layout {
             VStack(alignment: .leading, spacing: 4) {
                 Label("เลขไมล์", systemImage: "speedometer")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(odometer.map { Int($0).formatted() } ?? "--")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.largeTitle.weight(.semibold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Text("กม.").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 }
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
+            if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
+            VStack(alignment: textSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
                 Text("ทริป")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -579,13 +552,12 @@ private struct OdometerTile: View {
                     .font(.headline.monospacedDigit())
             }
         }
-        .padding(16)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
 
 private struct GaugeTile: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let symbol: String
     let bars: Int?
@@ -599,22 +571,20 @@ private struct GaugeTile: View {
             Label(title, systemImage: symbol)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            HStack(spacing: 3) {
+            HStack(alignment: .bottom, spacing: 3) {
                 ForEach(1 ... count, id: \.self) { index in
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(lit(index) ? colour(index, bars ?? 0) : Color.white.opacity(0.08))
                         .frame(height: 8 + CGFloat(index) * 1.5)
                 }
             }
-            .frame(height: 20, alignment: .bottom)
+            .frame(height: 22, alignment: .bottom)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: bars)
             Text(detail ?? (bars == nil ? "--" : ""))
                 .font(.footnote.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(bars.map { "\($0) / \(count)" + (detail.map { ", \($0)" } ?? "") } ?? "--")
@@ -641,7 +611,7 @@ private struct ValueTile: View {
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value ?? "--")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(.title2.weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -649,13 +619,13 @@ private struct ValueTile: View {
                     Text(unit).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
             }
-            Text(detail ?? " ")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(tint ?? .secondary)
+            if let detail {
+                Text(detail)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(tint ?? .secondary)
+            }
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
@@ -684,6 +654,7 @@ struct BikeDataStrip: View {
     @AppStorage("tyreUnit") private var unitRaw = PressureUnit.psi.rawValue
     @AppStorage("tyreTargetFront") private var targetFront = TyrePosition.manualKPa
     @AppStorage("tyreTargetRear") private var targetRear = TyrePosition.manualKPa
+    @Environment(\.dynamicTypeSize) private var textSize
     let open: () -> Void
 
     var body: some View {
@@ -691,12 +662,15 @@ struct BikeDataStrip: View {
             let unit = PressureUnit(rawValue: unitRaw) ?? .psi
             let front = TyreStatus(kPa: reading.front?.kPa, target: targetFront)
             let rear = TyreStatus(kPa: reading.rear?.kPa, target: targetRear)
+            let layout = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 10))
             Button(action: open) {
-                HStack(spacing: 12) {
+                layout {
                     Label(reading.odometerKm.map { String(localized: "\(Int($0).formatted()) กม.") } ?? "--", systemImage: "speedometer")
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .lineLimit(1)
-                    Spacer(minLength: 4)
+                    if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
                     if !reading.warnings.isEmpty {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(reading.warnings.contains { $0.severity == .critical } ? Color.red : Color.orange)
@@ -708,13 +682,18 @@ struct BikeDataStrip: View {
                             .font(.subheadline.monospacedDigit())
                             .lineLimit(1)
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    if !textSize.isAccessibilitySize {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .minimumScaleFactor(0.75)
                 .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.vertical, textSize.isAccessibilitySize ? 12 : 0)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+                .overlay(alignment: .top) { Divider().padding(.horizontal, 14) }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("ลมยางและข้อมูลรถ")

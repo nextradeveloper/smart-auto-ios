@@ -2,6 +2,7 @@ import SwiftUI
 
 /// ZONTES Smart no longer has email accounts, so the vehicle is paired from its QR code.
 struct LoginView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var model: ZontesAppModel
     @State private var acceptsTerms = false
     @State private var policy: AppPolicy?
@@ -10,10 +11,11 @@ struct LoginView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 24) {
                 Text("Smart Auto")
-                    .font(.headline)
-                    .padding(.bottom, 16)
+                    .font(.subheadline.weight(.semibold))
+                    .tracking(1)
+                    .foregroundStyle(.secondary)
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("เชื่อมรถ")
@@ -24,11 +26,12 @@ struct LoginView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Image(systemName: "qrcode.viewfinder")
-                    .font(.system(size: 96, weight: .light))
-                    .foregroundStyle(AppTheme.accent)
+                Image(systemName: "qrcode")
+                    .font(.system(size: 80, weight: .regular))
+                    .frame(width: 144, height: 144)
+                    .overlay { ScanCorners() }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+                    .padding(.vertical, 8)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -43,6 +46,7 @@ struct LoginView: View {
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: acceptsTerms ? "checkmark.square.fill" : "square")
                                 .font(.title3)
+                                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: acceptsTerms)
                                 .foregroundStyle(acceptsTerms ? AppTheme.accent : Color.secondary)
                             Text("ยอมรับเงื่อนไขการใช้แอป และรับทราบนโยบายข้อมูลและความปลอดภัย")
                                 .font(.footnote)
@@ -68,13 +72,8 @@ struct LoginView: View {
 
                     Button(action: scan) {
                         Label("สแกน QR Code", systemImage: "qrcode.viewfinder")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 52)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.accent)
-                    .foregroundStyle(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .buttonStyle(VehicleActionStyle())
 
                     Text(AppPolicy.affiliationNotice)
                         .font(.caption2)
@@ -85,11 +84,11 @@ struct LoginView: View {
             }
             .frame(maxWidth: 440, alignment: .leading)
             .padding(.horizontal, 24)
-            .padding(.top, 48)
+            .padding(.top, 28)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
         }
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .sheet(isPresented: $showsScanner) {
             PairingScannerView { code in
                 showsScanner = false

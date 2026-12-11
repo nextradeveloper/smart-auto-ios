@@ -357,6 +357,7 @@ final class DashSurvey: ObservableObject {
 /// Settings › Handlebar buttons, for a model the buttons do not work on yet: collect the dash's
 /// details for the developers. Same look as the installer.
 struct DashSurveyView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var survey: DashSurvey
     @Environment(\.dismiss) private var dismiss
 
@@ -395,9 +396,9 @@ struct DashSurveyView: View {
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 8)
-        .background(AppTheme.background.ignoresSafeArea())
-        .animation(.spring(response: 0.5, dampingFraction: 0.88), value: survey.phase)
-        .animation(.easeInOut(duration: 0.25), value: survey.steps)
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: survey.phase)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: survey.steps)
         .interactiveDismissDisabled(survey.phase == .working)
         .onDisappear { survey.cancel() }
         .onChange(of: survey.phase) { phase in
@@ -484,7 +485,7 @@ struct DashSurveyView: View {
             switch survey.phase {
             case .intro:
                 Button("เริ่มเก็บข้อมูล") { survey.start() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
                 Text("ต่อ Wi-Fi ของรถก่อนเริ่ม")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -493,15 +494,15 @@ struct DashSurveyView: View {
                 Color.clear.frame(height: 52)
             case .sent, .alreadyHave:
                 Button("เสร็จสิ้น") { dismiss() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
             case .kept:
                 Button("ส่งอีกครั้ง") { survey.start() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
                 Button("ไว้ทีหลัง") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .failed:
                 Button("ลองอีกครั้ง") { survey.start() }
-                    .buttonStyle(SetupButtonStyle())
+                    .buttonStyle(VehicleActionStyle())
                 Button("ปิด") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             }

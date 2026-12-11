@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// The dash tab: real CarPlay from this iPhone on the ZONTES dash (CarPlayDash).
 struct CarPlayTabView: View {
     @ObservedObject var carPlay: CarPlayDash
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
@@ -21,8 +23,8 @@ struct CarPlayTabView: View {
                 VStack(spacing: 20) {
                     statusPanel
                     setupPanel
-                    dashExtrasPanel
                     AppSupportSection()
+                    dashExtrasPanel
                     optionsPanel
                     displayPanel
                     toolsPanel
@@ -30,7 +32,7 @@ struct CarPlayTabView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
             }
-            .background(AppTheme.background.ignoresSafeArea())
+            .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .navigationTitle("จอรถ")
             .fullScreenCover(isPresented: $showsCarPlay) {
                 CarPlayScreen(carPlay: carPlay)
@@ -52,43 +54,53 @@ struct CarPlayTabView: View {
     // MARK: Panels
 
     private var statusPanel: some View {
-        AppPanel {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
-                    AppRowIcon(symbol: "car.fill")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("CarPlay บนจอรถ").font(.headline)
-                        Text(phaseText).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-                    }
-                    Spacer(minLength: 8)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Image(systemName: "carplay")
+                    .font(.system(size: 36, weight: .regular))
+                    .foregroundStyle(carPlay.isRunning ? AppTheme.accent : Color.primary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("CarPlay บนจอรถ").font(.title3.weight(.semibold))
+                    Text(phaseText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: phaseText)
                 }
-                if carPlay.isRunning {
-                    HStack(spacing: 10) {
-                        Circle().fill(dashColor).frame(width: 9, height: 9)
-                        Text(dashText).font(.subheadline.weight(.medium))
-                        Spacer(minLength: 8)
-                    }
-                }
+                Spacer(minLength: 0)
+            }
+            if carPlay.isRunning {
                 HStack(spacing: 10) {
-                    Button {
-                        carPlay.isRunning ? carPlay.stop() : carPlay.start()
-                    } label: {
-                        Label(carPlay.isRunning ? String(localized: "หยุด CarPlay") : String(localized: "เริ่ม CarPlay"),
-                              systemImage: carPlay.isRunning ? "stop.fill" : "play.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(carPlay.isRunning ? .red : .accentColor)
-                    .disabled(!carPlay.isRunning && !carPlay.hasIdentity)
-                    if carPlay.phase == .running {
-                        Button { showsCarPlay = true } label: {
-                            Label("เปิดหน้า CarPlay", systemImage: "arrow.up.left.and.arrow.down.right")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                    }
+                    Circle().fill(dashColor).frame(width: 8, height: 8)
+                    Text(dashText).font(.subheadline.weight(.medium))
                 }
-                .controlSize(.large)
+                .accessibilityElement(children: .combine)
+            }
+            carPlayActions
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var carPlayActions: some View {
+        let layout = textSize >= .xLarge
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button {
+                carPlay.isRunning ? carPlay.stop() : carPlay.start()
+            } label: {
+                Label(carPlay.isRunning ? String(localized: "หยุด CarPlay") : String(localized: "เริ่ม CarPlay"),
+                      systemImage: carPlay.isRunning ? "stop.fill" : "play.fill")
+            }
+            .buttonStyle(VehicleActionStyle(stop: carPlay.isRunning))
+            .disabled(!carPlay.isRunning && !carPlay.hasIdentity)
+            if carPlay.phase == .running {
+                Button { showsCarPlay = true } label: {
+                    Label("เปิดหน้า CarPlay", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(VehicleActionStyle(secondary: true))
             }
         }
     }
@@ -124,16 +136,20 @@ struct CarPlayTabView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Divider()
                 DisclosureGroup("ตั้งค่า Wi-Fi เอง (ถ้าเคยเปลี่ยนรหัสจอรถ)") {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             TextField("ชื่อ Wi-Fi ของรถ (เช่น ZT_…)", text: $carPlay.ssid)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .textFieldStyle(.roundedBorder)
                             Button { carPlay.detectWiFi() } label: { Image(systemName: "wifi") }
+                                .accessibilityLabel("Wi-Fi ของรถ")
                                 .buttonStyle(.bordered)
                         }
                         SecureField("รหัส Wi-Fi ของรถ", text: $carPlay.password)
+                            .textFieldStyle(.roundedBorder)
                         HStack(spacing: 10) {
                             Button { showsWiFiScanner = true } label: {
                                 Label("สแกน QR", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
@@ -164,13 +180,14 @@ struct CarPlayTabView: View {
             VStack(alignment: .leading, spacing: 0) {
                 AppSectionTitle(title: String(localized: "ปุ่มแฮนด์และข้อมูลรถ")).padding(.bottom, 8)
                 NavigationLink { HandlebarKeysView() } label: {
-                    toolRow(String(localized: "ปุ่มแฮนด์คุม CarPlay (BETA)"), symbol: "dpad")
+                    AppLinkRow(title: String(localized: "ปุ่มแฮนด์คุม CarPlay (BETA)"), symbol: "dpad")
                 }
                 Divider().padding(.leading, 40)
                 NavigationLink { BikeDataView() } label: {
-                    toolRow(String(localized: "ลมยางและข้อมูลรถ"), symbol: "gauge")
+                    AppLinkRow(title: String(localized: "ลมยางและข้อมูลรถ"), symbol: "gauge")
                 }
             }
+            .buttonStyle(VehiclePressStyle())
         }
     }
 
@@ -321,29 +338,17 @@ struct CarPlayTabView: View {
         AppPanel {
             VStack(alignment: .leading, spacing: 0) {
                 AppSectionTitle(title: String(localized: "เครื่องมือ")).padding(.bottom, 8)
-                Button { launcher.launch() } label: { toolRow(String(localized: "แชร์หน้าจอ"), symbol: "rectangle.on.rectangle") }
+                Button { launcher.launch() } label: { AppLinkRow(title: String(localized: "แชร์หน้าจอ"), symbol: "rectangle.on.rectangle") }
                     .buttonStyle(.plain)
                     .disabled(carPlay.isRunning)
                     .background(BroadcastPickerHost(launcher: launcher).frame(width: 1, height: 1))
                 Divider().padding(.leading, 40)
-                NavigationLink { DashcamView() } label: { toolRow(String(localized: "กล้องรถ"), symbol: "video") }
+                NavigationLink { DashcamView() } label: { AppLinkRow(title: String(localized: "กล้องรถ"), symbol: "video") }
                 Divider().padding(.leading, 40)
-                NavigationLink { LegacyToolsView() } label: { toolRow(String(localized: "ตั้งค่าจอและ log"), symbol: "slider.horizontal.3") }
+                NavigationLink { LegacyToolsView() } label: { AppLinkRow(title: String(localized: "ตั้งค่าจอและ log"), symbol: "slider.horizontal.3") }
             }
+            .buttonStyle(VehiclePressStyle())
         }
-    }
-
-    private func toolRow(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 12) {
-            AppRowIcon(symbol: symbol)
-            Text(title).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-        }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
     }
 
     // MARK: Text
@@ -403,22 +408,24 @@ private struct CarPlayScreen: View {
     /// The control panel along the side, like CarWithin's bar: exit on top, then the CarPlay
     /// knob and media/phone keys. The dash mirrors the picture; these keys act for both.
     private var controlBar: some View {
-        VStack(spacing: 12) {
-            iconButton("chevron.down", tint: Color(white: 0.26)) { dismiss() }
+        VStack(spacing: 8) {
+            iconButton("chevron.down", tint: AppTheme.graphite) { dismiss() }
+                .accessibilityLabel("ปิด")
             Divider().frame(width: 28).overlay(Color.white.opacity(0.2))
             control(.home)
             control(.back)
             control(.siri)
-            HStack(spacing: 10) {
+            HStack(spacing: 2) {
                 control(.previous, size: 36)
                 control(.playPause, size: 36)
                 control(.next, size: 36)
             }
             control(.hookSwitch, tint: Color.green.opacity(0.85))
         }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 8)
         .foregroundStyle(.white)
+        .buttonStyle(VehiclePressStyle())
     }
 
     private func control(_ control: CarPlayControl, size: CGFloat = 44, tint: Color = Color(white: 0.18)) -> some View {
@@ -431,6 +438,8 @@ private struct CarPlayScreen: View {
                 .font(.system(size: size * 0.42, weight: .semibold))
                 .frame(width: size, height: size)
                 .background(tint, in: Circle())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
     }
 }

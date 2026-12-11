@@ -28,7 +28,7 @@ struct DashcamView: View {
                 DashcamPhotoBrowser(library: photos, query: query)
             }
         }
-        .background(AppTheme.background)
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("กล้องรถ")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: page == .videos ? "ค้นหาชื่อคลิปในช่วงที่เลือก" : "ค้นหาชื่อภาพหรือวันที่ เช่น 2026-11-10")
@@ -53,7 +53,7 @@ private struct DashcamVideoBrowser: View {
     let camera: DashcamClient.Camera
     let query: String
 
-    private var filtered: [DashcamClient.Video] {
+    private var matchingVideos: [DashcamClient.Video] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? library.videos : library.videos.filter {
             ($0.displayName + " " + $0.name).localizedStandardContains(text)
@@ -61,8 +61,9 @@ private struct DashcamVideoBrowser: View {
     }
 
     var body: some View {
+        let filtered = matchingVideos
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 if !library.dates.isEmpty {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 12) { filters }
@@ -100,7 +101,7 @@ private struct DashcamVideoBrowser: View {
                         } label: {
                             HStack(spacing: 14) {
                                 DashcamThumbnail(url: video.thumbURL)
-                                    .frame(width: 104, height: 66)
+                                    .frame(width: 100, height: 64)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                                     .overlay(alignment: .bottomTrailing) {
                                         Image(systemName: "play.fill").font(.caption).padding(6)
@@ -110,15 +111,15 @@ private struct DashcamVideoBrowser: View {
                                     Text(video.displayName).font(.subheadline.weight(.medium))
                                         .foregroundStyle(.primary).lineLimit(3)
                                     Text("\(DashcamLabels.date(library.date)) · \(library.time)")
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                             }
                             .padding(12)
-                            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius))
+                            .background(AppTheme.surface, in: AppTheme.panelShape)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(VehiclePressStyle())
                         .accessibilityElement(children: .combine)
                     }
                     if library.hasMore {
@@ -177,7 +178,7 @@ private struct DashcamPhotoBrowser: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var searchRequest = UUID()
 
-    private var filtered: [DashcamClient.Picture] {
+    private var matchingPictures: [DashcamClient.Picture] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return library.pictures.filter {
             (day == "all" || ($0.dateKey ?? "unknown") == day) &&
@@ -185,15 +186,15 @@ private struct DashcamPhotoBrowser: View {
         }
     }
     private var days: [String] { Set(library.pictures.compactMap(\.dateKey)).sorted(by: >) }
-    private var groups: [String] {
-        Set(filtered.map { $0.dateKey ?? "unknown" }).sorted {
+
+    var body: some View {
+        let filtered = matchingPictures
+        let byDay = Dictionary(grouping: filtered) { $0.dateKey ?? "unknown" }
+        let groups = byDay.keys.sorted {
             if $0 == "unknown" { return false }
             if $1 == "unknown" { return true }
             return $0 > $1
         }
-    }
-
-    var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if !library.pictures.isEmpty {
@@ -221,13 +222,13 @@ private struct DashcamPhotoBrowser: View {
                 ForEach(groups, id: \.self) { group in
                     Text(group == "unknown" ? String(localized: "ไม่ระบุวันที่") : group).font(.headline)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-                        ForEach(filtered.filter { ($0.dateKey ?? "unknown") == group }) { picture in
+                        ForEach(byDay[group] ?? []) { picture in
                             Button { selected = picture } label: {
                                 DashcamThumbnail(url: picture.url, symbol: "photo")
                                     .aspectRatio(1, contentMode: .fit)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(VehiclePressStyle())
                             .accessibilityLabel(String(localized: "ดูภาพ \(String(describing: picture.name))"))
                         }
                     }
@@ -312,7 +313,7 @@ private struct DashcamLoadingRows: View {
         VStack(spacing: 16) {
             ForEach(0..<4) { _ in
                 HStack(spacing: 14) {
-                    SkeletonBlock().frame(width: 104, height: 66)
+                    SkeletonBlock().frame(width: 100, height: 64)
                     VStack(alignment: .leading, spacing: 10) {
                         SkeletonBlock().frame(height: 18)
                         SkeletonBlock().frame(width: 100, height: 12)

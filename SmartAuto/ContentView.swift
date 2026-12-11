@@ -158,7 +158,7 @@ private struct VehicleDashboardView: View {
 
     var body: some View {
         ZStack {
-            AppTheme.background.ignoresSafeArea()
+            AppTheme.vehicleBackdrop.ignoresSafeArea()
 
             GeometryReader { proxy in
                 ScrollView {
@@ -216,7 +216,7 @@ private struct VehicleDashboardView: View {
 
     @ViewBuilder
     private func dashboardContent(compact: Bool) -> some View {
-        let artworkHeight: CGFloat = compact ? 120 : 180
+        let artworkHeight: CGFloat = compact ? 126 : 196
         VStack(spacing: compact ? 6 : 10) {
             header
             if bluetooth.requiresRelock {
@@ -250,8 +250,11 @@ private struct VehicleDashboardView: View {
             } else {
                 connectionStrip
                 vehicleImage(height: artworkHeight)
-                if dynamicTypeSize.isAccessibilitySize { accessibleStatus } else { statusBar(compact: compact) }
-                BikeDataStrip { showsBikeData = true }
+                VStack(spacing: 0) {
+                    if dynamicTypeSize.isAccessibilitySize { accessibleStatus } else { statusBar(compact: compact) }
+                    BikeDataStrip { showsBikeData = true }
+                }
+                .background(AppTheme.graphite, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
                 if dynamicTypeSize.isAccessibilitySize { controlGrid } else { controlWheel(diameter: compact ? 210 : 236) }
                 searchButton
                 if !compact { lastUpdate }
@@ -412,7 +415,8 @@ private struct VehicleDashboardView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Text(model.vehicleTitle.uppercased())
-                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .font(.title.weight(.semibold))
+                    .tracking(-0.6)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 if let subtitle = model.vehicleSubtitle {
@@ -462,7 +466,7 @@ private struct VehicleDashboardView: View {
             Divider().frame(height: compact ? 28 : 34)
             statusMetric(String(localized: "ระยะทางที่เหลือ"), value: model.vehicle?.rangeKilometers.map { "\($0) km" } ?? "—")
         }
-        .padding(.vertical, compact ? 4 : 8)
+        .padding(.vertical, compact ? 6 : 10)
     }
 
     private func statusMetric(_ title: String, value: String, color: Color = .primary) -> some View {
@@ -473,7 +477,9 @@ private struct VehicleDashboardView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(value)
-                .font(.body.monospacedDigit().weight(.semibold))
+                .font(.title3.monospacedDigit().weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
                 .foregroundStyle(color)
         }
         .frame(maxWidth: .infinity)
@@ -487,7 +493,6 @@ private struct VehicleDashboardView: View {
             LabeledContent("ระยะทางที่เหลือ", value: model.vehicle?.rangeKilometers.map { "\($0) km" } ?? "—")
         }
         .padding(16)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius))
     }
 
     private var controlGrid: some View {
@@ -535,14 +540,23 @@ private struct VehicleDashboardView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
+        .background(alignment: .bottom) {
+            if model.vehicleImageURL != nil {
+                Ellipse()
+                    .fill(LinearGradient(colors: [.clear, .black.opacity(0.55), .clear],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: height * 1.45, height: height * 0.07)
+                    .padding(.bottom, height * 0.04)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { showsStylePicker = true }
         .overlay(alignment: .topTrailing) {
             Button { showsStylePicker = true } label: {
-                Image(systemName: "paintpalette.fill")
+                Image(systemName: "paintpalette")
                     .font(.system(size: 14, weight: .semibold))
                     .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.35), in: Circle())
+                    .background(.white.opacity(0.06), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("เลือกรุ่นและสีรถ")
@@ -561,8 +575,9 @@ private struct VehicleDashboardView: View {
         let scale = diameter / 252
         return ZStack {
             Circle()
-                .fill(AppTheme.surface)
-                .overlay { Circle().stroke(.white.opacity(0.08)) }
+                .fill(LinearGradient(colors: [AppTheme.graphite, AppTheme.surface],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay { Circle().strokeBorder(.white.opacity(0.1), lineWidth: 1) }
 
             wheelDivider(height: 236 * scale).rotationEffect(.degrees(45))
             wheelDivider(height: 236 * scale).rotationEffect(.degrees(-45))
@@ -596,7 +611,7 @@ private struct VehicleDashboardView: View {
                 .frame(width: 68 * scale, height: 68 * scale)
                 .background(.black, in: Circle())
                 .overlay {
-                    Circle().stroke(bluetooth.status.isPositive ? Color.cyan.opacity(0.45) : Color.white.opacity(0.12))
+                    Circle().stroke(bluetooth.status.isPositive ? AppTheme.accent.opacity(0.28) : Color.white.opacity(0.12))
                 }
                 .accessibilityLabel(bluetooth.status.isPositive ? String(localized: "เชื่อมต่อ Bluetooth แล้ว") : String(localized: "ยังไม่เชื่อมต่อ Bluetooth"))
         }
@@ -617,11 +632,11 @@ private struct VehicleDashboardView: View {
                 Image(systemName: VehicleCommand.find.systemImage)
                 Text(VehicleCommand.find.title)
             }
-            .font(.caption.weight(.semibold))
+            .font(.subheadline.weight(.medium))
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
+            .background(AppTheme.graphite, in: RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VehiclePressStyle())
         .sheet(isPresented: $showsFinder) {
             FindVehicleView(bluetooth: bluetooth, parking: parking, vehicleName: model.vehicleTitle)
         }
@@ -667,69 +682,72 @@ private struct VehicleStylePicker: View {
     @EnvironmentObject private var model: ZontesAppModel
     @Environment(\.dismiss) private var dismiss
     @State private var loadError: String?
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 260 : 134), spacing: 12, alignment: .top)]
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
+            ScrollView {
                 if model.motorCatalog.isEmpty {
-                    VStack(spacing: 14) {
-                        if let loadError {
+                    if let loadError {
+                        VStack(spacing: 14) {
                             Text(loadError)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .multilineTextAlignment(.center)
                             Button("ลองอีกครั้ง") { Task { await load() } }
-                        } else {
-                            ForEach(0..<5) { _ in
-                                HStack(spacing: 14) {
-                                    SkeletonBlock().frame(width: 76, height: 58)
-                                    SkeletonBlock().frame(height: 18)
-                                }
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("กำลังโหลดรุ่นรถ")
+                                .buttonStyle(.bordered)
                         }
+                        .padding(24)
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(0..<6) { _ in SkeletonBlock().frame(height: 156) }
+                        }
+                        .padding(16)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("กำลังโหลดรุ่นรถ")
                     }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List {
+                    VStack(alignment: .leading, spacing: 12) {
                         if model.session?.isBluetoothOnly != true {
-                            Section {
-                                Button {
-                                    model.selectStyle(nil)
-                                    dismiss()
-                                } label: {
-                                    HStack {
-                                        Text("ใช้ภาพจากบัญชี ZONTES")
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                        if model.selectedStyle == nil {
-                                            Image(systemName: "checkmark").foregroundStyle(.cyan)
-                                        }
-                                    }
+                            Button {
+                                model.selectStyle(nil)
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Text("ใช้ภาพจากบัญชี ZONTES")
+                                    Spacer()
+                                    selectionMark(model.selectedStyle == nil)
                                 }
-                            } footer: {
-                                Text("เลือกรุ่นและสีรถของคุณ")
+                                .font(.subheadline.weight(.medium))
+                                .padding(14)
+                                .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
                             }
+                            .accessibilityAddTraits(model.selectedStyle == nil ? .isSelected : [])
                         }
-
-                        ForEach(orderedCategories) { category in
-                            Section(category.name) {
-                                ForEach(category.styles) { style in
-                                    Button {
-                                        model.selectStyle(style)
-                                        dismiss()
-                                    } label: {
-                                        styleRow(style)
+                        Text("เลือกรุ่นและสีรถของคุณ")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(orderedCategories) { category in
+                                Section {
+                                    ForEach(category.styles) { style in
+                                        styleButton(style)
                                     }
+                                } header: {
+                                    AppSectionTitle(title: category.name).padding(.top, 8)
                                 }
                             }
                         }
                     }
+                    .buttonStyle(VehiclePressStyle())
+                    .padding(16)
                 }
             }
-            .appListStyle()
+            .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .navigationTitle("รุ่นและสีรถ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -755,22 +773,42 @@ private struct VehicleStylePicker: View {
         return categories
     }
 
-    private func styleRow(_ style: MotorStyle) -> some View {
-        HStack(spacing: 14) {
-            // The catalog's "small" picture is usually the larger download, and this is the
-            // picture the dashboard shows once chosen.
-            VehicleArtwork(url: style.imageURL, maxPixelSize: 240)
-                .frame(width: 76, height: 58)
+    private func selectionMark(_ selected: Bool) -> some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.body)
+            .foregroundStyle(selected ? AppTheme.accent : Color.secondary)
+            .accessibilityHidden(true)
+    }
 
-            Text(style.name)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            if model.selectedStyle?.id == style.id {
-                Image(systemName: "checkmark").foregroundStyle(.cyan)
+    private func styleButton(_ style: MotorStyle) -> some View {
+        let selected = model.selectedStyle?.id == style.id
+        let shape = RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous)
+        return Button {
+            model.selectStyle(style)
+            dismiss()
+        } label: {
+            VStack(spacing: 8) {
+                // The catalog's "small" file is usually the larger download.
+                VehicleArtwork(url: style.imageURL, maxPixelSize: 360)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 104)
+                HStack(alignment: .top, spacing: 6) {
+                    Text(style.name)
+                        .font(.subheadline.weight(.medium))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    selectionMark(selected)
+                }
             }
+            .padding(12)
+            .background(AppTheme.graphite, in: shape)
+            .overlay {
+                if selected { shape.strokeBorder(AppTheme.accent, lineWidth: 2) }
+            }
+            .contentShape(shape)
         }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func load() async {
@@ -840,110 +878,103 @@ private struct WheelButton: View {
             .contentShape(Rectangle())
             .opacity(isEnabled || isWorking ? 1 : 0.4)
         }
-        .buttonStyle(WheelPressStyle())
+        .buttonStyle(VehiclePressStyle())
         .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityValue(isWorking ? "กำลังส่งคำสั่ง" : "")
     }
 }
 
-private struct WheelPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.65 : 1)
-    }
-}
-
 private struct ServiceView: View {
     @EnvironmentObject private var model: ZontesAppModel
-    @ObservedObject var trips: TripRecorder
-    @ObservedObject private var fuel = FuelLog.shared
+    let trips: TripRecorder
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    AppSectionTitle(title: String(localized: "เช็คระยะ"))
-                    NavigationLink { MaintenanceView() } label: {
-                        AppPanel { MaintenanceSummaryRow() }
-                    }
-                    .buttonStyle(.plain)
-
-                    AppSectionTitle(title: String(localized: "การขับขี่"))
-                    AppPanel {
-                        VStack(spacing: 0) {
-                    NavigationLink { TripsView(recorder: trips) } label: {
-                        RideLinkRow(symbol: "point.topleft.down.curvedto.point.bottomright.up", title: String(localized: "ทริป"),
-                                    value: trips.current != nil ? String(localized: "กำลังบันทึก") : (trips.trips.isEmpty ? "" : "\(trips.trips.count)"))
-                    }
-                            Divider().padding(.leading, 40)
-                    NavigationLink { FuelLogView(trips: trips.trips) } label: {
-                        RideLinkRow(symbol: "fuelpump.fill", title: String(localized: "เติมน้ำมัน"),
-                                    value: fuel.statsIncludingTrips(trips.trips).overallKmPerLiter.map { String(format: NSLocalizedString("%.1f กม./ลิตร", comment: ""), $0) } ?? "")
-                    }
+                VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        AppSectionTitle(title: String(localized: "เช็คระยะ"))
+                        NavigationLink { MaintenanceView() } label: {
+                            AppPanel { MaintenanceSummaryRow() }
                         }
-                }
-
-                    AppSectionTitle(title: String(localized: "ข้อมูลรถ"))
-                    AppPanel {
-                        VStack(spacing: 12) {
-                    MetricRow(title: String(localized: "แบตเตอรี่"), value: model.vehicle?.batteryVoltage.map { String(format: "%.1f V", $0) } ?? "--")
-                            Divider()
-                    MetricRow(title: String(localized: "ลมยางหน้า"), value: model.vehicle?.frontTireKPa.map { "\($0) kPa" } ?? "--")
-                            Divider()
-                    MetricRow(title: String(localized: "ลมยางหลัง"), value: model.vehicle?.rearTireKPa.map { "\($0) kPa" } ?? "--")
-                            Divider()
-                    MetricRow(title: String(localized: "ระยะถึงเช็กระยะ"), value: model.vehicle?.maintenanceKilometers.map { "\($0) km" } ?? "--")
-                            Divider()
-                    MetricRow(title: String(localized: "ดาวเทียม"), value: model.vehicle?.satelliteCount.map(String.init) ?? "--")
-                        }
-                }
-                .redacted(reason: model.vehicle == nil && model.isBusy ? .placeholder : [])
-
-                    Button {
-                        Task { await model.refresh() }
-                    } label: {
-                        Label("รีเฟรชข้อมูลรถ", systemImage: "arrow.clockwise")
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        .buttonStyle(VehiclePressStyle())
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(model.isBusy)
+                    RideLinks(recorder: trips)
+                    VStack(alignment: .leading, spacing: 10) {
+                        AppSectionTitle(title: String(localized: "ข้อมูลรถ"))
+                        readings
+                        Button {
+                            Task { await model.refresh() }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if model.isBusy { ProgressView().controlSize(.small) }
+                                else { Image(systemName: "arrow.clockwise") }
+                                Text("รีเฟรชข้อมูลรถ")
+                            }
+                        }
+                        .buttonStyle(VehicleActionStyle(secondary: true))
+                        .disabled(model.isBusy)
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
             }
-            .background(AppTheme.background.ignoresSafeArea())
+            .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .navigationTitle("ดูแลรถ")
         }
     }
-}
 
-private struct RideLinkRow: View {
-    let symbol: String
-    let title: String
-    let value: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            AppRowIcon(symbol: symbol)
-            Text(title)
-            Spacer(minLength: 8)
-            Text(value)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+    private var readings: some View {
+        AppPanel {
+            VStack(spacing: 10) {
+                AppReadingRow(title: String(localized: "แบตเตอรี่"), value: model.vehicle?.batteryVoltage.map { String(format: "%.1f V", $0) } ?? "--")
+                Divider()
+                AppReadingRow(title: String(localized: "ลมยางหน้า"), value: model.vehicle?.frontTireKPa.map { "\($0) kPa" } ?? "--")
+                Divider()
+                AppReadingRow(title: String(localized: "ลมยางหลัง"), value: model.vehicle?.rearTireKPa.map { "\($0) kPa" } ?? "--")
+                Divider()
+                AppReadingRow(title: String(localized: "ระยะถึงเช็กระยะ"), value: model.vehicle?.maintenanceKilometers.map { "\($0) km" } ?? "--")
+                Divider()
+                AppReadingRow(title: String(localized: "ดาวเทียม"), value: model.vehicle?.satelliteCount.map(String.init) ?? "--")
+            }
         }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
+        .redacted(reason: model.vehicle == nil && model.isBusy ? .placeholder : [])
     }
 }
 
-private struct MetricRow: View {
-    let title: String
-    let value: String
+private struct RideLinks: View {
+    @ObservedObject var recorder: TripRecorder
+    @ObservedObject private var fuel = FuelLog.shared
 
     var body: some View {
-        LabeledContent(title, value: value)
+        VStack(alignment: .leading, spacing: 10) {
+            AppSectionTitle(title: String(localized: "การขับขี่"))
+            AppPanel {
+                VStack(spacing: 0) {
+                    NavigationLink { TripsView(recorder: recorder) } label: {
+                        AppLinkRow(title: String(localized: "ทริป"), symbol: "point.topleft.down.curvedto.point.bottomright.up",
+                                   value: recorder.current != nil ? String(localized: "กำลังบันทึก") : (recorder.trips.isEmpty ? "" : "\(recorder.trips.count)"))
+                    }
+                    Divider().padding(.leading, 40)
+                    FuelLink(trips: recorder.trips, fills: fuel.fills).equatable()
+                }
+                .buttonStyle(VehiclePressStyle())
+            }
+        }
+    }
+}
+
+/// GPS changes the current trip frequently. Only saved trips and fills affect this average.
+private struct FuelLink: View, Equatable {
+    let trips: [TripSummary]
+    let fills: [FuelFill]
+
+    var body: some View {
+        let efficiency = FuelStats(fills, trips: trips).overallKmPerLiter
+        NavigationLink { FuelLogView(trips: trips) } label: {
+            AppLinkRow(title: String(localized: "เติมน้ำมัน"), symbol: "fuelpump.fill",
+                       value: efficiency.map { String(format: NSLocalizedString("%.1f กม./ลิตร", comment: ""), $0) } ?? "")
+        }
     }
 }
 
@@ -1031,13 +1062,18 @@ struct LegacyToolsView: View {
 
 struct AppSupportSection: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             AppSectionTitle(title: String(localized: "สนับสนุนแอป"))
             AppPanel {
-                LabeledContent("ธนาคารไทยพาณิชย์ (SCB)") {
+                LabeledContent {
                     Text("507-427320-3")
-                        .monospacedDigit()
+                        .font(.body.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.primary)
                         .textSelection(.enabled)
+                } label: {
+                    Text("ธนาคารไทยพาณิชย์ (SCB)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -1046,9 +1082,9 @@ struct AppSupportSection: View {
 
 private struct AccountView: View {
     @EnvironmentObject private var model: ZontesAppModel
-    @ObservedObject var bluetooth: VehicleBluetoothMonitor
-    @ObservedObject var carPlay: CarPlayDash
-    @ObservedObject var parking: ParkingSpotTracker
+    let bluetooth: VehicleBluetoothMonitor
+    let carPlay: CarPlayDash
+    let parking: ParkingSpotTracker
     @AppStorage(Analytics.enabledKey) private var analyticsEnabled = true
     @AppStorage(VehicleAlerts.leftUnlockedKey) private var leftUnlockedAlert = true
     @AppStorage(VehicleAlerts.lowBatteryKey) private var lowBatteryAlert = true
@@ -1057,51 +1093,25 @@ private struct AccountView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    AppPanel {
-                    HStack(spacing: 14) {
-                        Image(systemName: isBluetoothOnly ? "qrcode" : "person.crop.circle.fill")
-                                .font(.system(size: 36, weight: .medium))
-                            .foregroundStyle(AppTheme.accent)
-                                .frame(width: 52, height: 52)
-                                .background(AppTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(isBluetoothOnly ? String(localized: "เชื่อมด้วย QR Code") : model.session?.account ?? "")
-                                .font(.headline)
-                                    .lineLimit(2)
-                            Text(isBluetoothOnly ? String(localized: "สั่งรถผ่าน Bluetooth ไม่ใช้บัญชี ZONTES") : "ZONTES Smart")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                            Spacer(minLength: 0)
-                    }
-                }
-
+                    profile
                     AppSectionTitle(title: String(localized: "รถที่เชื่อมต่อ"))
-                    AppPanel {
-                        VStack(spacing: 12) {
-                    LabeledContent("ชื่อรถ", value: model.vehicle == nil ? "--" : model.vehicleTitle)
-                            Divider()
-                    LabeledContent("PKE Code", value: masked(model.vehicle?.carCode ?? model.session?.carCode ?? ""))
-                            Divider()
-                    LabeledContent("สิทธิ์", value: model.session?.isOwner == true ? String(localized: "เจ้าของรถ") : String(localized: "ผู้ได้รับอนุญาต"))
-                        }
-                }
-
+                    vehicle
                     AppSectionTitle(title: String(localized: "การตั้งค่า"))
                     AppPanel {
                         VStack(spacing: 0) {
-                    NavigationLink {
-                        ConnectionDiagnosticsView(bluetooth: bluetooth, carPlay: carPlay)
-                    } label: {
-                                accountRow(String(localized: "ตรวจการเชื่อมต่อ"), symbol: "antenna.radiowaves.left.and.right")
-                    }
+                            NavigationLink {
+                                ConnectionDiagnosticsView(bluetooth: bluetooth, carPlay: carPlay)
+                            } label: {
+                                AppLinkRow(title: String(localized: "ตรวจการเชื่อมต่อ"), symbol: "antenna.radiowaves.left.and.right")
+                            }
                             Divider().padding(.leading, 40)
-                    NavigationLink {
-                        DataManagementView(carPlay: carPlay, parking: parking)
-                    } label: {
-                                accountRow(String(localized: "จัดการข้อมูล"), symbol: "externaldrive")
+                            NavigationLink {
+                                DataManagementView(carPlay: carPlay, parking: parking)
+                            } label: {
+                                AppLinkRow(title: String(localized: "จัดการข้อมูล"), symbol: "externaldrive")
                             }
                         }
+                        .buttonStyle(VehiclePressStyle())
                     }
 
                     AppSectionTitle(title: String(localized: "การแจ้งเตือน"))
@@ -1133,17 +1143,18 @@ private struct AccountView: View {
                     AppSectionTitle(title: String(localized: "เกี่ยวกับแอปและข้อมูล"))
                     AppPanel {
                         VStack(spacing: 0) {
-                    ForEach(AppPolicy.allCases) { policy in
-                        NavigationLink {
-                            AppPolicyView(policy: policy)
-                        } label: {
-                                    accountRow(policy.title, symbol: policy.symbol)
-                        }
+                            ForEach(AppPolicy.allCases) { policy in
+                                NavigationLink {
+                                    AppPolicyView(policy: policy)
+                                } label: {
+                                    AppLinkRow(title: policy.title, symbol: policy.symbol)
+                                }
                                 if policy.id != AppPolicy.allCases.last?.id {
                                     Divider().padding(.leading, 40)
                                 }
                             }
-                    }
+                        }
+                        .buttonStyle(VehiclePressStyle())
                     }
 
                     AppSupportSection()
@@ -1159,7 +1170,7 @@ private struct AccountView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
             }
-            .background(AppTheme.background.ignoresSafeArea())
+            .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .navigationTitle("บัญชี")
         }
     }
@@ -1179,17 +1190,48 @@ private struct AccountView: View {
         .tint(AppTheme.accent)
     }
 
-    private func accountRow(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 12) {
-            AppRowIcon(symbol: symbol)
-            Text(title).foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+    private var profile: some View {
+        HStack(spacing: 16) {
+            Image(systemName: isBluetoothOnly ? "qrcode" : "person.crop.circle")
+                .font(.system(size: 30, weight: .regular))
+                .frame(width: 56, height: 56)
+                .background(AppTheme.graphite, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(isBluetoothOnly ? String(localized: "เชื่อมด้วย QR Code") : model.session?.account ?? "")
+                    .font(.title3.weight(.semibold))
+                Text(isBluetoothOnly ? String(localized: "สั่งรถผ่าน Bluetooth ไม่ใช้บัญชี ZONTES") : "ZONTES Smart")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
         }
-        .frame(minHeight: 48)
-        .contentShape(Rectangle())
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var vehicle: some View {
+        AppPanel {
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    if let url = model.vehicleImageURL {
+                        VehicleArtwork(url: url, maxPixelSize: 240)
+                            .frame(width: 88, height: 60)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ชื่อรถ").font(.caption).foregroundStyle(.secondary)
+                        Text(model.vehicle == nil ? "--" : model.vehicleTitle)
+                            .font(.headline)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+                Divider()
+                AppReadingRow(title: "PKE Code", value: masked(model.vehicle?.carCode ?? model.session?.carCode ?? ""))
+                Divider()
+                AppReadingRow(title: String(localized: "สิทธิ์"), value: model.session?.isOwner == true ? String(localized: "เจ้าของรถ") : String(localized: "ผู้ได้รับอนุญาต"))
+            }
+        }
     }
 
     private var isBluetoothOnly: Bool { model.session?.isBluetoothOnly == true }
@@ -1206,11 +1248,12 @@ struct LogView: View {
     var body: some View {
         ScrollView {
             Text(text.isEmpty ? String(localized: "ยังไม่มี log") : text)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(.caption, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
         }
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

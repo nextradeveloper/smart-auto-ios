@@ -113,7 +113,7 @@ struct AppPolicyView: View {
             .frame(maxWidth: .infinity)
         }
         .textSelection(.enabled)
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle(policy.shortTitle)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -137,7 +137,7 @@ struct RidingWarningView: View {
                     HStack(alignment: .top, spacing: 14) {
                         Image(systemName: point.symbol)
                             .font(.title3)
-                            .foregroundStyle(AppTheme.accent)
+                            .foregroundStyle(.secondary)
                             .frame(width: 28)
                             .accessibilityHidden(true)
                         Text(point.text)
@@ -150,19 +150,14 @@ struct RidingWarningView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action: onAccept) {
                     Text("เข้าใจแล้ว")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 52)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppTheme.accent)
-                .foregroundStyle(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .buttonStyle(VehicleActionStyle())
             }
             .frame(maxWidth: 440, alignment: .leading)
             .padding(24)
             .frame(maxWidth: .infinity)
         }
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .interactiveDismissDisabled()
     }
 }
