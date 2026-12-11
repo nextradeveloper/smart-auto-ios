@@ -161,7 +161,7 @@ final class ZontesAppModel: ObservableObject {
     var vehicleStyle: MotorStyle? {
         if let selectedStyle { return selectedStyle }
         guard let file = vehicle?.imageURL?.lastPathComponent else { return nil }
-        return motorCatalog.flatMap { $0.styles }.first { $0.imageURL.lastPathComponent == file }
+        return motorCatalog.flatMap { $0.styles }.first { $0.artworkFile == file }
     }
 
     var modelName: String {
@@ -193,6 +193,17 @@ final class ZontesAppModel: ObservableObject {
         catalogTask = task
         defer { catalogTask = nil }
         motorCatalog = try await task.value
+        refreshSelectedStyle()
+    }
+
+    /// A style saved earlier points at the catalog's own, slower pictures; use the same colour
+    /// from the list just loaded.
+    private func refreshSelectedStyle() {
+        guard let saved = selectedStyle,
+              let current = motorCatalog.flatMap({ $0.styles }).first(where: { $0.itemCode == saved.itemCode }),
+              current != saved
+        else { return }
+        selectStyle(current)
     }
 
     /// nil goes back to the account's artwork.

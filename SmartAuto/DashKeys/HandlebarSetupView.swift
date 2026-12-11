@@ -6,6 +6,7 @@ import UIKit
 struct HandlebarSetupView: View {
     @StateObject private var model: HandlebarKeysSetup
     @Environment(\.dismiss) private var dismiss
+    @State private var surveyModel: DashModel?
 
     init(entry: HandlebarSetupEntry) {
         _model = StateObject(wrappedValue: HandlebarKeysSetup(entry: entry))
@@ -22,9 +23,13 @@ struct HandlebarSetupView: View {
             }
             .frame(height: 44)
 
-            Spacer(minLength: 8)
-            SetupHero(model: model)
-                .frame(height: 220)
+            if model.phase == .chooseModel {
+                Spacer(minLength: 0).frame(maxHeight: 8)
+            } else {
+                Spacer(minLength: 8)
+                SetupHero(model: model)
+                    .frame(height: 220)
+            }
 
             VStack(spacing: 10) {
                 Text(title)
@@ -45,7 +50,7 @@ struct HandlebarSetupView: View {
             detail
                 .padding(.top, 24)
 
-            Spacer(minLength: 16)
+            if model.phase != .chooseModel { Spacer(minLength: 16) }
             buttons
         }
         .padding(.horizontal, 24)
@@ -69,6 +74,7 @@ struct HandlebarSetupView: View {
         .onChange(of: model.presses) { _ in
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
+        .fullScreenCover(item: $surveyModel) { DashSurveyView(model: $0) }
         .preferredColorScheme(.dark)
     }
 
@@ -76,6 +82,8 @@ struct HandlebarSetupView: View {
 
     private var title: String {
         switch model.phase {
+        case .chooseModel: String(localized: "รถของคุณรุ่นไหน")
+        case .notYet: String(localized: "\(model.dashModel?.id ?? "") ยังไม่รองรับ")
         case .intro: String(localized: "ใช้ปุ่มแฮนด์คุม CarPlay")
         case .preparing: String(localized: "กำลังเตรียมจอ")
         case .backedUp: String(localized: "สำรองข้อมูลแล้ว")
@@ -90,6 +98,12 @@ struct HandlebarSetupView: View {
 
     private var message: String {
         switch model.phase {
+        case .chooseModel:
+            String(localized: "ตัวส่งปุ่มทำมาสำหรับจอแต่ละรุ่น เลือกให้ตรงกับรถของคุณ")
+        case .notYet:
+            model.chosenIsCollected
+                ? String(localized: "ทีมได้ข้อมูลจอรุ่นนี้แล้วและกำลังทำตัวติดตั้งให้ ตอนนี้จึงยังไม่ติดตั้งอะไรลงจอ")
+                : String(localized: "ยังไม่มีตัวส่งปุ่มสำหรับจอรุ่นนี้ จึงจะไม่ติดตั้งอะไรลงจอ ช่วยเก็บข้อมูลจอส่งให้ทีม แล้วทีมจะทำให้รุ่นของคุณ")
         case .intro:
             String(localized: "MOD เลื่อนไปรายการถัดไป SET เลือก บน CarPlay ที่ขึ้นจอรถ")
         case .preparing, .installing, .removing:
@@ -127,6 +141,10 @@ struct HandlebarSetupView: View {
     @ViewBuilder
     private var detail: some View {
         switch model.phase {
+        case .chooseModel:
+            DashModelList(selected: model.dashModel, collected: model.collectedModels) { model.choose($0) }
+        case .notYet:
+            EmptyView()
         case .intro:
             VStack(alignment: .leading, spacing: 18) {
                 FactRow(symbol: "externaldrive", title: String(localized: "สำรองข้อมูลก่อนติดตั้ง"),
@@ -164,6 +182,18 @@ struct HandlebarSetupView: View {
     private var buttons: some View {
         VStack(spacing: 4) {
             switch model.phase {
+            case .chooseModel:
+                EmptyView()
+            case .notYet:
+                if model.chosenIsCollected {
+                    Button("ปิด") { dismiss() }
+                        .buttonStyle(SetupButtonStyle())
+                } else {
+                    Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
+                        .buttonStyle(SetupButtonStyle())
+                }
+                Button("เลือกรุ่นอื่น") { model.chooseAgain() }
+                    .buttonStyle(SetupSecondaryButtonStyle())
             case .intro:
                 Button("ดำเนินการต่อ") { model.prepare() }
                     .buttonStyle(SetupButtonStyle())
@@ -203,6 +233,13 @@ private struct SetupHero: View {
     var body: some View {
         ZStack {
             switch model.phase {
+            case .chooseModel:
+                EmptyView()
+            case .notYet:
+                Image(systemName: "wrench.and.screwdriver")
+                    .font(.system(size: 64, weight: .light))
+                    .foregroundStyle(AppTheme.accent)
+                    .transition(.opacity)
             case .intro:
                 HandlebarDemo()
                     .transition(.opacity)
@@ -339,7 +376,7 @@ private struct LiveSwitch: View {
 }
 
 /// Progress of the work, with what is being done in the middle.
-private struct WorkRing: View {
+struct WorkRing: View {
     let progress: Double
     let symbol: String
 
@@ -365,7 +402,7 @@ private struct WorkRing: View {
 }
 
 /// A full ring and a tick that draws itself.
-private struct DoneMark: View {
+struct DoneMark: View {
     @State private var drawn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -399,7 +436,7 @@ private struct Checkmark: Shape {
     }
 }
 
-private struct ProblemMark: View {
+struct ProblemMark: View {
     var body: some View {
         ZStack {
             Circle()
@@ -414,7 +451,7 @@ private struct ProblemMark: View {
 
 // MARK: - Below the picture
 
-private struct FactRow: View {
+struct FactRow: View {
     let symbol: String
     let title: String
     let detail: String
@@ -435,7 +472,7 @@ private struct FactRow: View {
 }
 
 /// What is being done, iOS "setting up" style: waiting, working, done.
-private struct StepList: View {
+struct StepList: View {
     let steps: [HandlebarKeysSetup.Step]
 
     var body: some View {
@@ -508,46 +545,64 @@ private struct BackupCard: View {
     }
 }
 
-/// What each button does, the row of the last press marked.
+/// What each button does, as the rider set it; the row of the last press marked.
 struct ButtonLegend: View {
     var lastKey: HandlebarKey?
     var presses = 0
+    /// Bumped by the settings screen after a change, to read the mapping again.
+    var revision = 0
 
-    private static let rows: [HandlebarKey] = [
-        HandlebarKey(button: .mod, press: .short), HandlebarKey(button: .mod, press: .long),
-        HandlebarKey(button: .set, press: .short), HandlebarKey(button: .set, press: .long),
-        HandlebarKey(button: .ok, press: .short),
-    ]
+    private struct Row: Hashable {
+        let button: HandlebarKey.Button
+        let gesture: HandlebarGesture
+    }
+
+    private var rows: [Row] {
+        HandlebarKey.Button.allCases.flatMap { button in
+            HandlebarGesture.allCases.compactMap { gesture -> Row? in
+                // a gesture left unused is not worth a row, except SET held: say why it is off
+                let action = HandlebarMapping.action(button, gesture)
+                if action == .none && !(button == .set && gesture == .long) { return nil }
+                return Row(button: button, gesture: gesture)
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(Self.rows.enumerated()), id: \.offset) { index, key in
+            ForEach(Array(rows.enumerated()), id: \.element) { index, row in
+                let action = HandlebarMapping.action(row.button, row.gesture)
                 if index > 0 { Divider().padding(.leading, 16) }
                 HStack {
-                    Text(name(key))
+                    Text(Self.name(row.button, row.gesture))
                         .font(.subheadline.weight(.semibold))
                     Spacer()
-                    Text(CarPlayControl.handlebarDescription(key))
+                    Text(action == .none && row.button == .set && row.gesture == .long
+                         ? String(localized: "ไม่ใช้ — จอจะเข้าเมนูตั้งค่า")
+                         : action.title)
                         .font(.subheadline)
-                        .foregroundStyle(CarPlayControl(handlebar: key) == nil ? .secondary : .primary)
+                        .foregroundStyle(action == .none ? .secondary : .primary)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 11)
-                .background(key == lastKey ? AppTheme.accent.opacity(0.16) : .clear)
+                .background(isLast(row) ? AppTheme.accent.opacity(0.16) : .clear)
                 .animation(.easeOut(duration: 0.2), value: presses)
             }
         }
+        .id(revision)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
         .frame(maxWidth: 360)
     }
 
-    private func name(_ key: HandlebarKey) -> String {
-        switch (key.button, key.press) {
-        case (.ok, _): String(localized: "OK (V2)")
-        case (_, .short): String(localized: "\(key.button.rawValue) กดสั้น")
-        case (_, .long): String(localized: "\(key.button.rawValue) กดค้าง")
-        }
+    private func isLast(_ row: Row) -> Bool {
+        guard let lastKey, lastKey.button == row.button else { return false }
+        return lastKey.press == .long ? row.gesture == .long : row.gesture == .short
+    }
+
+    static func name(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> String {
+        let label = button == .ok ? String(localized: "OK (V2)") : button.rawValue
+        return "\(label) \(gesture.title)"
     }
 }
 
@@ -576,5 +631,74 @@ struct SetupSecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(AppTheme.accent)
             .frame(maxWidth: .infinity, minHeight: 44)
             .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+// MARK: - Which bike
+
+/// The Thai line-up, each with its picture; models the installer cannot do yet say so.
+struct DashModelList: View {
+    var selected: DashModel?
+    /// Models whose dash data the team has (DashModel.reportKey).
+    var collected: Set<String>?
+    let choose: (DashModel) -> Void
+    private static let pictures: [String: URL] = Dictionary(
+        ThaiMotorCatalog.bundledCategories().compactMap { category in category.styles.first.map { (category.name, $0.imageURL) } },
+        uniquingKeysWith: { first, _ in first }
+    )
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                ForEach(DashModel.all) { dash in
+                    Button { choose(dash) } label: { row(dash) }
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.bottom, 16)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func row(_ dash: DashModel) -> some View {
+        HStack(spacing: 14) {
+            Group {
+                if let url = Self.pictures[dash.id] {
+                    VehicleArtwork(url: url, maxPixelSize: 240)
+                } else {
+                    Image(systemName: "motorcycle")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 72, height: 60)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("ZONTES \(dash.id)")
+                    .font(.headline)
+                if !dash.supported, collected?.contains(dash.reportKey) == true {
+                    Text("ยังไม่รองรับ · ทีมได้ข้อมูลจอแล้ว กำลังทำ")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if !dash.supported {
+                    Text("ยังไม่รองรับ · ช่วยเก็บข้อมูลจอได้")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if !dash.detail.isEmpty {
+                    Text(dash.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: selected == dash ? "checkmark.circle.fill" : "chevron.right")
+                .foregroundStyle(selected == dash ? AppTheme.accent : .secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }

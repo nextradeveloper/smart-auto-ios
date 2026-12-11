@@ -18,17 +18,70 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertNil(DashKeyMessage(line: ""))
     }
 
-    func testButtonsInCarPlay() {
-        func control(_ button: HandlebarKey.Button, _ press: HandlebarKey.Press) -> CarPlayControl? {
-            CarPlayControl(handlebar: HandlebarKey(button: button, press: press))
+    func testDefaultButtonsInCarPlay() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "HandlebarKeysTests.defaults"))
+        defaults.removePersistentDomain(forName: "HandlebarKeysTests.defaults")
+        func action(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> HandlebarAction {
+            HandlebarMapping.action(button, gesture, defaults: defaults)
         }
-        XCTAssertEqual(control(.mod, .short), .knobNext)
-        XCTAssertEqual(control(.mod, .long), .back)
-        XCTAssertEqual(control(.set, .short), .select)   // how a V1 picks
-        XCTAssertEqual(control(.ok, .short), .select)
-        // SET held opens the dash's own menu and drops the CarPlay picture: never used
-        XCTAssertNil(control(.set, .long))
-        XCTAssertNil(control(.ok, .long))
+        XCTAssertEqual(action(.mod, .short), .next)
+        XCTAssertEqual(action(.mod, .long), .previous)
+        XCTAssertEqual(action(.set, .short), .select)   // how a V1 picks
+        XCTAssertEqual(action(.set, .double), .back)
+        XCTAssertEqual(action(.ok, .short), .select)
+        // SET held opens the dash's own menu and drops the CarPlay picture: off unless chosen
+        XCTAssertEqual(action(.set, .long), .none)
+        XCTAssertFalse(HandlebarMapping.usesDouble(.mod, defaults: defaults))   // MOD answers at once
+        XCTAssertTrue(HandlebarMapping.usesDouble(.set, defaults: defaults))
+
+        HandlebarMapping.set(.home, for: .mod, .long, defaults: defaults)
+        XCTAssertEqual(action(.mod, .long), .home)
+        HandlebarMapping.set(.previous, for: .mod, .long, defaults: defaults)   // the default again
+        XCTAssertNil(defaults.object(forKey: "handlebar.action.mod.long"))
+        XCTAssertEqual(HandlebarAction.previous.control, .knobPrevious)
+        XCTAssertNil(HandlebarAction.none.control)
+    }
+
+    func testDoublePressIsToldFromTwoSingles() {
+        var reader = HandlebarGestureReader()
+        let set = HandlebarKey(button: .set, press: .short), mod = HandlebarKey(button: .mod, press: .short)
+        let usesDouble: (HandlebarKey.Button) -> Bool = { $0 == .set }
+        typealias G = HandlebarGestureReader.Gesture
+
+        // MOD has no double: at once
+        XCTAssertEqual(reader.press(mod, at: 0, usesDouble: usesDouble), [G(button: .mod, gesture: .short)])
+        // SET waits, then is a single press
+        XCTAssertEqual(reader.press(set, at: 1, usesDouble: usesDouble), [])
+        XCTAssertEqual(reader.flush(at: 1.2), [])
+        XCTAssertEqual(reader.flush(at: 1.4), [G(button: .set, gesture: .short)])
+        // two quick SETs: one double
+        XCTAssertEqual(reader.press(set, at: 2, usesDouble: usesDouble), [])
+        XCTAssertEqual(reader.press(set, at: 2.2, usesDouble: usesDouble), [G(button: .set, gesture: .double)])
+        XCTAssertNil(reader.deadline)
+        // SET then MOD: the SET is final at once, before the MOD
+        _ = reader.press(set, at: 3, usesDouble: usesDouble)
+        XCTAssertEqual(reader.press(mod, at: 3.1, usesDouble: usesDouble),
+                       [G(button: .set, gesture: .short), G(button: .mod, gesture: .short)])
+        // too slow for a double: two singles
+        _ = reader.press(set, at: 4, usesDouble: usesDouble)
+        XCTAssertEqual(reader.press(set, at: 4.5, usesDouble: usesDouble), [G(button: .set, gesture: .short)])
+        XCTAssertEqual(reader.flush(at: 5), [G(button: .set, gesture: .short)])
+    }
+
+    func testNothingReachesCarPlayOnTheDashSettingsScreen() {
+        var gate = HandlebarGate()
+        XCTAssertTrue(gate.allows(at: 0))        // zt_keyd 1 never says the page
+        gate.page(1, at: 1)                      // Sport
+        XCTAssertTrue(gate.allows(at: 1))
+        gate.page(14, at: 2)                     // settings, menu 1
+        XCTAssertFalse(gate.allows(at: 2.5))
+        gate.page(18, at: 3)
+        XCTAssertFalse(gate.allows(at: 3))
+        gate.page(4, at: 5)                      // back to the phone page
+        XCTAssertFalse(gate.allows(at: 5.3))     // the press that closed it
+        XCTAssertTrue(gate.allows(at: 6))
+        XCTAssertEqual(DashKeyMessage(line: "MODE 14"), .mode(14))
+        XCTAssertNil(DashKeyMessage(line: "MODE x"))
     }
 
     func testTelnetNegotiationIsRefusedAndStripped() {

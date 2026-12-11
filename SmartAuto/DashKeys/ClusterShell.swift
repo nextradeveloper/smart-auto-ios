@@ -99,7 +99,9 @@ final class ClusterShell {
         tcp.connectionTimeout = 5
         tcp.noDelay = true
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw Failure.unreachable("port") }
-        connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: NWParameters(tls: nil, tcp: tcp))
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.requiredInterfaceType = .wifi   // the dash is only ever on its own Wi-Fi
+        connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
 
         let ready = DispatchSemaphore(value: 0)
         let lock = NSLock()
@@ -211,6 +213,24 @@ final class ClusterShell {
             if result.status == 0, sum == want { return }
         }
         throw Failure.uploadFailed(remote)
+    }
+
+    /// Reads `count` blocks of 64 KiB from a file on the dash, starting at block `block`, as
+    /// base64 through the terminal, checked by MD5. Fewer bytes at the end of the file.
+    func read(_ remote: String, block: Int, count: Int) throws -> Data {
+        if !echoOff {
+            try run("stty -echo")
+            echoOff = true
+        }
+        let dd = "dd if=\(remote) bs=65536 skip=\(block) count=\(count) 2>/dev/null"
+        for _ in 0..<3 {
+            let text = try sh("\(dd) | base64", timeout: 120)
+            let sum = try sh("\(dd) | md5sum", timeout: 60).split(separator: " ").first.map(String.init)
+            if let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters), Self.md5(data) == sum {
+                return data
+            }
+        }
+        throw Failure.commandFailed(String(localized: "อ่านไฟล์จากจอไม่สำเร็จ ลองอีกครั้งใกล้ ๆ รถ"))
     }
 
     static func md5(_ data: Data) -> String {

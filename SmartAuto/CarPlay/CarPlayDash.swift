@@ -97,6 +97,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var transcoder: CarPlayTranscoder?
     /// The handlebar buttons from zt_keyd on the dash, when the rider installed it.
     private var handlebar: DashKeyClient?
+    private let handlebarRouter = HandlebarRouter()
     /// Where the receiver queue sends each access unit.
     private let sink = VideoSink()
     private var statusTimer: Timer?
@@ -307,7 +308,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 self.password = secret
                 UserDefaults.standard.set(joined, forKey: Self.ssidKey)
                 try? WiFiCredentials.save(secret, for: joined)
-                self.wifiMessage = String(localized: "ต่อ \(String(describing: joined)) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ")
+                self.wifiMessage = String(localized: "ต่อ \(String(describing: joined)) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ iOS จะบอกว่า Wi-Fi นี้ไม่มีอินเทอร์เน็ต ซึ่งเป็นปกติ เพลงและแผนที่ยังใช้เน็ตมือถือได้")
                 EventLog.record("CARPLAY", "Joined dash Wi-Fi \(joined); iOS keeps it for next time.")
                 Analytics.signal("carplay.wifiJoined")
                 if !startAfterwards { self.attemptAutoStart() }
@@ -523,6 +524,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         dash = nil
         handlebar?.stop()
         handlebar = nil
+        handlebarRouter.reset()
         keepAlive.stop()
         locationManager.stopUpdatingLocation()
         locationManager.allowsBackgroundLocationUpdates = false
@@ -603,22 +605,31 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         return true
     }
 
-    /// MOD / SET read by zt_keyd (Settings › Handlebar buttons) drive CarPlay's knob. Every press
-    /// is logged, used or not.
+    /// MOD / SET read by zt_keyd (Settings › Handlebar buttons) drive CarPlay as the rider set
+    /// them, except while the dash shows its own settings. Every press is logged, used or not.
     private func startHandlebar() {
         handlebar?.stop()
         handlebar = nil
+        handlebarRouter.reset()
         guard HandlebarKeys.isInstalled else { return }
-        let client = DashKeyClient()
-        client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }
-        client.onMessage = { [weak self] message in
-            guard let self, case let .key(key) = message else { return }
-            guard let control = CarPlayControl(handlebar: key) else {
-                EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue): not used in CarPlay.")
+        let router = handlebarRouter
+        router.onAction = { [weak self] button, gesture, action in
+            guard let self else { return }
+            guard let control = action.control else {
+                EventLog.record("DASH", "Handlebar \(button.rawValue) \(gesture.rawValue): not used in CarPlay.")
                 return
             }
-            EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) -> CarPlay \(control.rawValue)")
+            EventLog.record("DASH", "Handlebar \(button.rawValue) \(gesture.rawValue) -> CarPlay \(control.rawValue)")
             self.receiver.press(control)
+        }
+        router.onIgnored = { key, reason in
+            EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) ignored: \(reason).")
+        }
+        let client = DashKeyClient()
+        client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }
+        client.onMessage = { message in
+            if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
+            router.receive(message)
         }
         client.start()
         handlebar = client

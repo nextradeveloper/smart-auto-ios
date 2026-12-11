@@ -39,12 +39,23 @@ private struct MainShellView: View {
     @StateObject private var carPlay = CarPlayDash()
     @StateObject private var parking = ParkingSpotTracker()
     @AppStorage("ridingWarningAccepted") private var ridingWarningAccepted = 0
+    /// The bike the first-run set-up is open for.
+    @State private var setupPKE: String?
 
     var body: some View {
         TabView(selection: $selection) {
             VehicleDashboardView(bluetooth: bluetooth, parking: parking)
                 .tabItem { TabIcon.vehicle; Text("รถ") }
                 .tag(0)
+                .fullScreenCover(isPresented: Binding(
+                    get: { setupPKE != nil && ridingWarningAccepted >= AppPolicy.ridingWarningVersion },
+                    set: { if !$0 { finishSetup() } }
+                )) {
+                    VehicleSetupView { finishSetup() }
+                        .environmentObject(model)
+                }
+                .onAppear { offerSetup() }
+                .onChange(of: model.vehicle?.carCode) { _ in offerSetup() }
 
             CarPlayTabView(carPlay: carPlay)
                 .tabItem { TabIcon.dash; Text("จอรถ") }
@@ -65,6 +76,22 @@ private struct MainShellView: View {
         )) {
             RidingWarningView { ridingWarningAccepted = AppPolicy.ridingWarningVersion }
         }
+    }
+
+    /// Once per bike, after binding: unless its model and colour are already chosen.
+    private func offerSetup() {
+        guard setupPKE == nil, let pke = model.vehicle?.carCode, !pke.isEmpty, !VehicleSetup.isDone(pke: pke) else { return }
+        if model.selectedStyle != nil {
+            VehicleSetup.markDone(pke: pke)   // chosen before this set-up existed
+        } else {
+            setupPKE = pke
+        }
+    }
+
+    private func finishSetup() {
+        guard let pke = setupPKE else { return }
+        VehicleSetup.markDone(pke: pke)
+        setupPKE = nil
     }
 }
 
@@ -482,6 +509,12 @@ private struct VehicleDashboardView: View {
         ZStack {
             if let url = model.vehicleImageURL {
                 VehicleArtwork(url: url, maxPixelSize: 900)
+                    .overlay {
+                        // only over the picture the layers were drawn for
+                        if let style = model.vehicleStyle, style.imageURL == url || style.artworkFile == url.lastPathComponent {
+                            VehicleLights(style: style, isOn: isLocked == false, maxPixelSize: 900)
+                        }
+                    }
             } else {
                 vehiclePlaceholder
             }
@@ -615,7 +648,7 @@ private struct RoundIconButton: View {
 }
 
 /// The official app shows the model and colour chosen while binding, which only that phone
-/// knows; this lets the owner pick the same artwork from the same catalog.
+/// knows; this lets the owner pick the same artwork from the models sold in Thailand.
 private struct VehicleStylePicker: View {
     @EnvironmentObject private var model: ZontesAppModel
     @Environment(\.dismiss) private var dismiss
@@ -700,7 +733,7 @@ private struct VehicleStylePicker: View {
         var categories = model.motorCatalog
         let current = model.vehicle?.imageURL?.lastPathComponent
         if let current, let index = categories.firstIndex(where: { category in
-            category.styles.contains { $0.imageURL.lastPathComponent == current }
+            category.styles.contains { $0.artworkFile == current }
         }) {
             let match = categories.remove(at: index)
             categories.insert(match, at: 0)
@@ -710,8 +743,8 @@ private struct VehicleStylePicker: View {
 
     private func styleRow(_ style: MotorStyle) -> some View {
         HStack(spacing: 14) {
-            // The catalog's "small" picture is usually the larger download (about 640 KB against
-            // 260 KB), and this is the picture the dashboard shows once chosen.
+            // The catalog's "small" picture is usually the larger download, and this is the
+            // picture the dashboard shows once chosen.
             VehicleArtwork(url: style.imageURL, maxPixelSize: 240)
                 .frame(width: 76, height: 58)
 

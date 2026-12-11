@@ -335,3 +335,19 @@ Zontes project (`tools/zt_keyd/`: `zt_keyd.c`, `S97ztkeyd`, `ztkeyd_setup.sh`, `
 To rebuild the dash files: in the Zontes project run `python tools\emu_launcher.py run`, then
 `python tools\zt_keyd\test_zt_keyd.py` (builds `to_bike\zt_keyd` in the VM and tests it), then copy
 `to_bike\zt_keyd`, `tools\zt_keyd\S97ztkeyd` and `tools\zt_keyd\ztkeyd_setup.sh` into `ztkeyd/`.
+
+## Thai line-up artwork on Supabase (2026-12-11)
+
+The model and colour picker lists only what ZONTES Thailand sells (zontes.co.th), not the official
+catalog's worldwide list. `tools/catalog/thai_lineup.json` names each Thai model and colour and the
+official catalog item whose artwork shows it (matched by eye against zontes.co.th's pictures).
+`tools/catalog/sync_thai_catalog.py` copies every picture of those items (index, small, name,
+top-view, car-light, cornering-lamp, pressure-front/rear-alert, app-component) from sharpon.com to
+the public Supabase bucket `motor-images/<model>/<itemCode>/`, publishes `motor-images/catalog/th.json`,
+and writes the same file to `SmartAuto/Resources/ThaiMotorCatalog.json` for offline use. The app
+reads th.json without a key. Run it with `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in the
+environment after changing the line-up. A picture loads in about 0.4 s from Supabase, against
+about 3 s from sharpon.com.
+
+Thai colours with no catalog artwork, left out: 368G ETC Glacier Blue, 368E ETC Flashing Blue,
+368K Pearl White, 350E Dark Grey and Ruby Red, and all three two-tone 368D colours.

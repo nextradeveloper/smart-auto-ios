@@ -96,6 +96,10 @@ enum DashWiFi {
         }
         configuration.joinOnce = false
         let label = ssid ?? String(localized: "Wi-Fi ของรถ (\(String(describing: ssidPrefix))…)")
+        // How long each stage takes, for the ride log: iOS's join, the network's name showing,
+        // the dash's DHCP address. The bike's Wi-Fi has no internet, and iOS checks for it.
+        let began = Date()
+        func elapsed() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 NEHotspotConfigurationManager.shared.apply(configuration) { error in
@@ -111,17 +115,26 @@ enum DashWiFi {
             default: throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
             }
         }
+        EventLog.record("CARPLAY", "Wi-Fi join: iOS accepted the network after \(elapsed()).")
         // apply reports success even when the password is wrong or the dash is off: check that the
         // phone really is on the network before going on.
         var current: String?
-        for _ in 0..<30 {
+        var sawName = false
+        for _ in 0..<60 {
             current = await currentSSID()
-            if let current, matches(current, target: ssid),
-               ReceiverConfiguration.wifiIPv4Address() != nil {
-                return current
+            if let current, matches(current, target: ssid) {
+                if !sawName {
+                    sawName = true
+                    EventLog.record("CARPLAY", "Wi-Fi join: on \(current) after \(elapsed()); waiting for its address.")
+                }
+                if ReceiverConfiguration.wifiIPv4Address() != nil {
+                    EventLog.record("CARPLAY", "Wi-Fi join: address from the dash after \(elapsed()).")
+                    return current
+                }
             }
-            try await Task.sleep(nanoseconds: 500_000_000)
+            try await Task.sleep(nanoseconds: 250_000_000)
         }
+        EventLog.record("CARPLAY", "Wi-Fi join: gave up after \(elapsed()) (\(current ?? "no Wi-Fi")).")
         if let current, matches(current, target: ssid) {
             throw ZontesError.message(String(localized: "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)"))
         }
@@ -141,7 +154,9 @@ enum DashWiFi {
     static func gatewayIsDash(timeout: TimeInterval = 2) async -> Bool {
         guard let host = DashLocator.wifiGatewayGuess(),
               let port = NWEndpoint.Port(rawValue: AppConstants.easyConnPort) else { return false }
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .wifi
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: parameters)
         let queue = DispatchQueue(label: "smartauto.dashcheck")
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             // Every callback below runs on `queue`, so `answered` needs no lock.

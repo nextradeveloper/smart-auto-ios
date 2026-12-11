@@ -6,6 +6,7 @@ struct HandlebarKeysView: View {
     @State private var flow: HandlebarSetupEntry?
     @State private var confirmRemove = false
     @StateObject private var monitor = HandlebarKeysMonitor()
+    @State private var mappingRevision = 0
 
     var body: some View {
         List {
@@ -22,14 +23,24 @@ struct HandlebarKeysView: View {
             }
 
             if installed {
+                if monitor.needsUpdate {
+                    Section {
+                        Button("อัปเดตตัวส่งปุ่มบนจอ") { flow = .setup }
+                    } footer: {
+                        Text("รุ่นใหม่บอกแอปได้ว่าจออยู่หน้าตั้งค่าหรือไม่ ปุ่มจะได้ไม่สั่ง CarPlay ระหว่างนั้น")
+                    }
+                }
                 Section {
-                    ButtonLegend()
+                    ButtonLegend(revision: mappingRevision)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 } header: {
                     Text("ใน CarPlay")
-                } footer: {
-                    Text("ไปหน้าหลักของ CarPlay ได้โดยกด MOD จนถึงไอคอนใน Dock แล้วกด SET")
+                }
+                Section {
+                    NavigationLink("ตั้งหน้าที่ของปุ่ม") {
+                        HandlebarMappingView { mappingRevision += 1 }
+                    }
                 }
                 Section {
                     Button("ทดสอบปุ่ม") { flow = .test }
@@ -47,6 +58,10 @@ struct HandlebarKeysView: View {
         .navigationTitle("ปุ่มแฮนด์")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { monitor.watch(installed) }
+        .task {
+            // a dash report collected without internet goes out now
+            if !DashReports.pending().isEmpty { await DashReports.sendPending() }
+        }
         .onDisappear { monitor.watch(false) }
         .fullScreenCover(item: $flow, onDismiss: {
             installed = HandlebarKeys.isInstalled
@@ -103,6 +118,8 @@ private struct StatusLine: View {
 @MainActor
 final class HandlebarKeysMonitor: ObservableObject {
     @Published private(set) var link: DashKeyClient.Link = .offline
+    /// The dash runs an older zt_keyd than the app carries.
+    @Published private(set) var needsUpdate = false
     private var client: DashKeyClient?
 
     nonisolated init() {}
@@ -114,6 +131,9 @@ final class HandlebarKeysMonitor: ObservableObject {
         guard on else { return }
         let client = DashKeyClient()
         client.onLink = { [weak self] in self?.link = $0 }
+        client.onMessage = { [weak self] message in
+            if case let .hello(version) = message { self?.needsUpdate = version < DashKeyClient.currentVersion }
+        }
         client.start()
         self.client = client
     }

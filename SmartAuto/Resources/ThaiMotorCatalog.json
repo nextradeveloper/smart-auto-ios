@@ -1,0 +1,468 @@
+{
+ "version": 1,
+ "updated": "2026-12-11",
+ "imageBase": "https://hhoccgagqcqzxxajncqw.supabase.co/storage/v1/object/public/motor-images/",
+ "models": [
+  {
+   "id": "368G",
+   "name": "368G",
+   "series": "368G",
+   "styles": [
+    {
+     "itemCode": "7645476-000101",
+     "name": "Extra Black",
+     "nameTH": "ดำ",
+     "catalogName": "368G Black",
+     "year": 2024,
+     "sourceIndexFile": "1721898821016-0784.png",
+     "images": {
+      "index": "368G/7645476-000101/index.png",
+      "small": "368G/7645476-000101/small.png",
+      "name": "368G/7645476-000101/name.png",
+      "top-view": "368G/7645476-000101/top-view.png",
+      "car-light": "368G/7645476-000101/car-light.png",
+      "cornering-lamp": "368G/7645476-000101/cornering-lamp.png",
+      "pressure-front-alert": "368G/7645476-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "368G/7645476-000101/pressure-rear-alert.png",
+      "app-component": "368G/7645476-000101/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7644776-000401",
+     "name": "Light Grey",
+     "nameTH": "เทา",
+     "catalogName": "368G Gray",
+     "year": 2024,
+     "sourceIndexFile": "1721899221896-1019.png",
+     "images": {
+      "index": "368G/7644776-000401/index.png",
+      "small": "368G/7644776-000401/small.png",
+      "name": "368G/7644776-000401/name.png",
+      "top-view": "368G/7644776-000401/top-view.png",
+      "car-light": "368G/7644776-000401/car-light.png",
+      "cornering-lamp": "368G/7644776-000401/cornering-lamp.png",
+      "pressure-front-alert": "368G/7644776-000401/pressure-front-alert.png",
+      "pressure-rear-alert": "368G/7644776-000401/pressure-rear-alert.png",
+      "app-component": "368G/7644776-000401/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7645276-000101",
+     "name": "Stone Green",
+     "nameTH": "เขียว",
+     "catalogName": "368G Gold Stone Green",
+     "year": 2024,
+     "sourceIndexFile": "1721899151490-4028.png",
+     "images": {
+      "index": "368G/7645276-000101/index.png",
+      "small": "368G/7645276-000101/small.png",
+      "name": "368G/7645276-000101/name.png",
+      "top-view": "368G/7645276-000101/top-view.png",
+      "car-light": "368G/7645276-000101/car-light.png",
+      "cornering-lamp": "368G/7645276-000101/cornering-lamp.png",
+      "pressure-front-alert": "368G/7645276-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "368G/7645276-000101/pressure-rear-alert.png",
+      "app-component": "368G/7645276-000101/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7645776-000301",
+     "name": "Ginger Desert Brown",
+     "nameTH": "น้ำตาล",
+     "catalogName": "368G Brown（ETC）",
+     "year": 2026,
+     "sourceIndexFile": "1757032552972-3730.png",
+     "images": {
+      "index": "368G/7645776-000301/index.png",
+      "small": "368G/7645776-000301/small.png",
+      "name": "368G/7645776-000301/name.png",
+      "top-view": "368G/7645776-000301/top-view.png",
+      "car-light": "368G/7645776-000301/car-light.png",
+      "cornering-lamp": "368G/7645776-000301/cornering-lamp.png",
+      "pressure-front-alert": "368G/7645776-000301/pressure-front-alert.png",
+      "pressure-rear-alert": "368G/7645776-000301/pressure-rear-alert.png",
+      "app-component": "368G/7645776-000301/app-component.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "368G-ETC",
+   "name": "368G ETC (2026)",
+   "series": "368G",
+   "styles": [
+    {
+     "itemCode": "7645476-001501",
+     "name": "Extra Black",
+     "nameTH": "ดำ",
+     "catalogName": "368G Black（ETC）",
+     "year": 2026,
+     "sourceIndexFile": "1757032198973-0048.png",
+     "images": {
+      "index": "368G-ETC/7645476-001501/index.png",
+      "small": "368G-ETC/7645476-001501/small.png",
+      "name": "368G-ETC/7645476-001501/name.png",
+      "top-view": "368G-ETC/7645476-001501/top-view.png",
+      "car-light": "368G-ETC/7645476-001501/car-light.png",
+      "cornering-lamp": "368G-ETC/7645476-001501/cornering-lamp.png",
+      "pressure-front-alert": "368G-ETC/7645476-001501/pressure-front-alert.png",
+      "pressure-rear-alert": "368G-ETC/7645476-001501/pressure-rear-alert.png",
+      "app-component": "368G-ETC/7645476-001501/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7644776-002301",
+     "name": "Light Grey",
+     "nameTH": "เทา",
+     "catalogName": "368G Gray（ETC）",
+     "year": 2026,
+     "sourceIndexFile": "1757032168935-1295.png",
+     "images": {
+      "index": "368G-ETC/7644776-002301/index.png",
+      "small": "368G-ETC/7644776-002301/small.png",
+      "name": "368G-ETC/7644776-002301/name.png",
+      "top-view": "368G-ETC/7644776-002301/top-view.png",
+      "car-light": "368G-ETC/7644776-002301/car-light.png",
+      "cornering-lamp": "368G-ETC/7644776-002301/cornering-lamp.png",
+      "pressure-front-alert": "368G-ETC/7644776-002301/pressure-front-alert.png",
+      "pressure-rear-alert": "368G-ETC/7644776-002301/pressure-rear-alert.png",
+      "app-component": "368G-ETC/7644776-002301/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7645276-001701",
+     "name": "Stone Green",
+     "nameTH": "เขียว",
+     "catalogName": "368G Green（ETC）",
+     "year": 2026,
+     "sourceIndexFile": "1757032130916-5045.png",
+     "images": {
+      "index": "368G-ETC/7645276-001701/index.png",
+      "small": "368G-ETC/7645276-001701/small.png",
+      "name": "368G-ETC/7645276-001701/name.png",
+      "top-view": "368G-ETC/7645276-001701/top-view.png",
+      "car-light": "368G-ETC/7645276-001701/car-light.png",
+      "cornering-lamp": "368G-ETC/7645276-001701/cornering-lamp.png",
+      "pressure-front-alert": "368G-ETC/7645276-001701/pressure-front-alert.png",
+      "pressure-rear-alert": "368G-ETC/7645276-001701/pressure-rear-alert.png",
+      "app-component": "368G-ETC/7645276-001701/app-component.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "368E-ETC",
+   "name": "368E ETC",
+   "series": "368E",
+   "styles": [
+    {
+     "itemCode": "7642276-000202",
+     "name": "Extra Black",
+     "nameTH": "ดำ",
+     "catalogName": "ZT368T-E Black (Euro V+/ETC)",
+     "year": null,
+     "sourceIndexFile": "607cdaad6ecd456097e236000306ea0e.png",
+     "images": {
+      "index": "368E-ETC/7642276-000202/index.png",
+      "small": "368E-ETC/7642276-000202/small.png",
+      "name": "368E-ETC/7642276-000202/name.png",
+      "top-view": "368E-ETC/7642276-000202/top-view.png",
+      "car-light": "368E-ETC/7642276-000202/car-light.png",
+      "cornering-lamp": "368E-ETC/7642276-000202/cornering-lamp.png",
+      "pressure-front-alert": "368E-ETC/7642276-000202/pressure-front-alert.png",
+      "pressure-rear-alert": "368E-ETC/7642276-000202/pressure-rear-alert.png",
+      "app-component": "368E-ETC/7642276-000202/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7646376-000302",
+     "name": "Light Grey",
+     "nameTH": "เทา",
+     "catalogName": "ZT368T-E Mech grey (Euro V+/ETC)",
+     "year": null,
+     "sourceIndexFile": "0609f9fce9d64bc0b976dd45b0658876.png",
+     "images": {
+      "index": "368E-ETC/7646376-000302/index.png",
+      "small": "368E-ETC/7646376-000302/small.png",
+      "name": "368E-ETC/7646376-000302/name.png",
+      "top-view": "368E-ETC/7646376-000302/top-view.png",
+      "car-light": "368E-ETC/7646376-000302/car-light.png",
+      "cornering-lamp": "368E-ETC/7646376-000302/cornering-lamp.png",
+      "pressure-front-alert": "368E-ETC/7646376-000302/pressure-front-alert.png",
+      "pressure-rear-alert": "368E-ETC/7646376-000302/pressure-rear-alert.png",
+      "app-component": "368E-ETC/7646376-000302/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7642676-000101",
+     "name": "Pearl White",
+     "nameTH": "ขาวมุก",
+     "catalogName": "368E Pearl White",
+     "year": 2024,
+     "sourceIndexFile": "1714095462230-0306.png",
+     "images": {
+      "index": "368E-ETC/7642676-000101/index.png",
+      "small": "368E-ETC/7642676-000101/small.png",
+      "name": "368E-ETC/7642676-000101/name.png",
+      "top-view": "368E-ETC/7642676-000101/top-view.png",
+      "car-light": "368E-ETC/7642676-000101/car-light.png",
+      "cornering-lamp": "368E-ETC/7642676-000101/cornering-lamp.png",
+      "pressure-front-alert": "368E-ETC/7642676-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "368E-ETC/7642676-000101/pressure-rear-alert.png",
+      "app-component": "368E-ETC/7642676-000101/app-component.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "368K",
+   "name": "368K",
+   "series": "368K",
+   "styles": [
+    {
+     "itemCode": "7641376-000501",
+     "name": "Extra Black",
+     "nameTH": "ดำ",
+     "catalogName": "368K Black（ETC）",
+     "year": 2026,
+     "sourceIndexFile": "1760078940623-2424.png",
+     "images": {
+      "index": "368K/7641376-000501/index.png",
+      "small": "368K/7641376-000501/small.png",
+      "name": "368K/7641376-000501/name.png",
+      "top-view": "368K/7641376-000501/top-view.png",
+      "car-light": "368K/7641376-000501/car-light.png",
+      "cornering-lamp": "368K/7641376-000501/cornering-lamp.png",
+      "pressure-front-alert": "368K/7641376-000501/pressure-front-alert.png",
+      "pressure-rear-alert": "368K/7641376-000501/pressure-rear-alert.png",
+      "app-component": "368K/7641376-000501/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7644876-000501",
+     "name": "Light Grey",
+     "nameTH": "เทา",
+     "catalogName": "368K Gray（ETC）",
+     "year": 2026,
+     "sourceIndexFile": "1760078875097-9239.png",
+     "images": {
+      "index": "368K/7644876-000501/index.png",
+      "small": "368K/7644876-000501/small.png",
+      "name": "368K/7644876-000501/name.png",
+      "top-view": "368K/7644876-000501/top-view.png",
+      "car-light": "368K/7644876-000501/car-light.png",
+      "cornering-lamp": "368K/7644876-000501/cornering-lamp.png",
+      "pressure-front-alert": "368K/7644876-000501/pressure-front-alert.png",
+      "pressure-rear-alert": "368K/7644876-000501/pressure-rear-alert.png",
+      "app-component": "368K/7644876-000501/app-component.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "368D",
+   "name": "368D",
+   "series": "368D",
+   "styles": []
+  },
+  {
+   "id": "703F",
+   "name": "703F",
+   "series": "703F",
+   "styles": [
+    {
+     "itemCode": "7680875-003202",
+     "name": "Extra Black",
+     "nameTH": "ดำ",
+     "catalogName": "ZT703-F Black grey (Euro V+/21-inch protection bar + bracket/BRM/ETC) A3",
+     "year": 2026,
+     "sourceIndexFile": "41333ef08caa40169000055e29fbcfd3.png",
+     "images": {
+      "index": "703F/7680875-003202/index.png",
+      "small": "703F/7680875-003202/small.png",
+      "name": "703F/7680875-003202/name.png",
+      "top-view": "703F/7680875-003202/top-view.png",
+      "car-light": "703F/7680875-003202/car-light.png",
+      "cornering-lamp": "703F/7680875-003202/cornering-lamp.png",
+      "pressure-front-alert": "703F/7680875-003202/pressure-front-alert.png",
+      "pressure-rear-alert": "703F/7680875-003202/pressure-rear-alert.png",
+      "app-component": "703F/7680875-003202/app-component.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "350E",
+   "name": "350E",
+   "series": "350E",
+   "styles": [
+    {
+     "itemCode": "7642071-000101",
+     "name": "Extra Black",
+     "nameTH": "ดำ",
+     "catalogName": "350E matte black",
+     "year": 2022,
+     "sourceIndexFile": "1705636632611-9411.png",
+     "images": {
+      "index": "350E/7642071-000101/index.png",
+      "small": "350E/7642071-000101/small.png",
+      "name": "350E/7642071-000101/name.png",
+      "top-view": "350E/7642071-000101/top-view.png",
+      "car-light": "350E/7642071-000101/car-light.png",
+      "cornering-lamp": "350E/7642071-000101/cornering-lamp.png",
+      "pressure-front-alert": "350E/7642071-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "350E/7642071-000101/pressure-rear-alert.png",
+      "app-component": "350E/7642071-000101/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7644071-000101",
+     "name": "Light Grey",
+     "nameTH": "เทา",
+     "catalogName": "350E bright silver",
+     "year": 2023,
+     "sourceIndexFile": "1705636426051-8920.png",
+     "images": {
+      "index": "350E/7644071-000101/index.png",
+      "small": "350E/7644071-000101/small.png",
+      "name": "350E/7644071-000101/name.png",
+      "top-view": "350E/7644071-000101/top-view.png",
+      "car-light": "350E/7644071-000101/car-light.png",
+      "cornering-lamp": "350E/7644071-000101/cornering-lamp.png",
+      "pressure-front-alert": "350E/7644071-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "350E/7644071-000101/pressure-rear-alert.png",
+      "app-component": "350E/7644071-000101/app-component.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "350D",
+   "name": "350D",
+   "series": "350D",
+   "styles": [
+    {
+     "itemCode": "7640371-000801",
+     "name": "Extra Black",
+     "nameTH": "ดำ",
+     "catalogName": "350D Matte black",
+     "year": 2023,
+     "sourceIndexFile": "2023-350D-Matte-Blacknew.png",
+     "images": {
+      "index": "350D/7640371-000801/index.png",
+      "small": "350D/7640371-000801/small.png",
+      "name": "350D/7640371-000801/name.png",
+      "top-view": "350D/7640371-000801/top-view.png",
+      "car-light": "350D/7640371-000801/car-light.png",
+      "cornering-lamp": "350D/7640371-000801/cornering-lamp.png",
+      "pressure-front-alert": "350D/7640371-000801/pressure-front-alert.png",
+      "pressure-rear-alert": "350D/7640371-000801/pressure-rear-alert.png",
+      "app-component": "350D/7640371-000801/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7640471-000701",
+     "name": "Light Grey",
+     "nameTH": "เทา",
+     "catalogName": "350D Bright silver",
+     "year": 2023,
+     "sourceIndexFile": "2023-350D-Liang-Yinnew.png",
+     "images": {
+      "index": "350D/7640471-000701/index.png",
+      "small": "350D/7640471-000701/small.png",
+      "name": "350D/7640471-000701/name.png",
+      "top-view": "350D/7640471-000701/top-view.png",
+      "car-light": "350D/7640471-000701/car-light.png",
+      "cornering-lamp": "350D/7640471-000701/cornering-lamp.png",
+      "pressure-front-alert": "350D/7640471-000701/pressure-front-alert.png",
+      "pressure-rear-alert": "350D/7640471-000701/pressure-rear-alert.png",
+      "app-component": "350D/7640471-000701/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7644171-000101",
+     "name": "Green Turquoise",
+     "nameTH": "เขียวเทอร์ควอยซ์",
+     "catalogName": "350D Dark blue",
+     "year": 2023,
+     "sourceIndexFile": "2023-350D-qingzhu-blue.png",
+     "images": {
+      "index": "350D/7644171-000101/index.png",
+      "small": "350D/7644171-000101/small.png",
+      "name": "350D/7644171-000101/name.png",
+      "top-view": "350D/7644171-000101/top-view.png",
+      "car-light": "350D/7644171-000101/car-light.png",
+      "cornering-lamp": "350D/7644171-000101/cornering-lamp.png",
+      "pressure-front-alert": "350D/7644171-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "350D/7644171-000101/pressure-rear-alert.png",
+      "app-component": "350D/7644171-000101/app-component.png"
+     }
+    }
+   ]
+  },
+  {
+   "id": "150X",
+   "name": "150X",
+   "series": "150X",
+   "styles": [
+    {
+     "itemCode": "7600977-000302",
+     "name": "Shadow Black",
+     "nameTH": "ดำ",
+     "catalogName": "X150 Matte black (Euro IV/Thailand/CKD)",
+     "year": 2026,
+     "sourceIndexFile": "c76cdbd5716c4e12ababb4ceca3e44ad.png",
+     "images": {
+      "index": "150X/7600977-000302/index.png",
+      "small": "150X/7600977-000302/small.png",
+      "name": "150X/7600977-000302/name.png",
+      "top-view": "150X/7600977-000302/top-view.png",
+      "car-light": "150X/7600977-000302/car-light.png",
+      "cornering-lamp": "150X/7600977-000302/cornering-lamp.png",
+      "pressure-front-alert": "150X/7600977-000302/pressure-front-alert.png",
+      "pressure-rear-alert": "150X/7600977-000302/pressure-rear-alert.png",
+      "app-component": "150X/7600977-000302/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7600877-000402",
+     "name": "Metal Green",
+     "nameTH": "เขียว",
+     "catalogName": "X150 Matte green (Euro IV/Thailand/CKD)",
+     "year": 2026,
+     "sourceIndexFile": "837c43b4b0124511b0214a8181ad0562.png",
+     "images": {
+      "index": "150X/7600877-000402/index.png",
+      "small": "150X/7600877-000402/small.png",
+      "name": "150X/7600877-000402/name.png",
+      "top-view": "150X/7600877-000402/top-view.png",
+      "car-light": "150X/7600877-000402/car-light.png",
+      "cornering-lamp": "150X/7600877-000402/cornering-lamp.png",
+      "pressure-front-alert": "150X/7600877-000402/pressure-front-alert.png",
+      "pressure-rear-alert": "150X/7600877-000402/pressure-rear-alert.png",
+      "app-component": "150X/7600877-000402/app-component.png"
+     }
+    },
+    {
+     "itemCode": "7600877-000302",
+     "name": "Ginger Desert Brown",
+     "nameTH": "น้ำตาล",
+     "catalogName": "X150 Matte brown (Euro IV/Thailand/CKD)",
+     "year": 2026,
+     "sourceIndexFile": "458ab3ab004641abbc551e9ee6f90865.png",
+     "images": {
+      "index": "150X/7600877-000302/index.png",
+      "small": "150X/7600877-000302/small.png",
+      "name": "150X/7600877-000302/name.png",
+      "top-view": "150X/7600877-000302/top-view.png",
+      "car-light": "150X/7600877-000302/car-light.png",
+      "cornering-lamp": "150X/7600877-000302/cornering-lamp.png",
+      "pressure-front-alert": "150X/7600877-000302/pressure-front-alert.png",
+      "pressure-rear-alert": "150X/7600877-000302/pressure-rear-alert.png",
+      "app-component": "150X/7600877-000302/app-component.png"
+     }
+    }
+   ]
+  }
+ ]
+}

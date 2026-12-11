@@ -128,3 +128,66 @@ struct VehicleArtwork: View {
         }
     }
 }
+
+/// The catalog's light layers (car-light, cornering-lamp) drawn over the same colour's main
+/// picture while the bike is unlocked. They share its canvas, so scaled to fit the same frame
+/// they land on the lamps. A colour can also carry a whole lit picture, `index-lit`, which
+/// fades in over the main one instead.
+struct VehicleLights: View {
+    let style: MotorStyle
+    let isOn: Bool
+    let maxPixelSize: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var flash = false
+
+    private var layers: [URL] {
+        guard let images = style.images else { return [] }
+        if let lit = images["index-lit"] { return [lit] }
+        return ["car-light", "cornering-lamp"].compactMap { images[$0] }
+    }
+
+    private var isWholePicture: Bool { style.images?["index-lit"] != nil }
+
+    var body: some View {
+        ZStack {
+            ForEach(layers, id: \.self) { url in
+                VehicleLightLayer(url: url, maxPixelSize: maxPixelSize, glows: !isWholePicture)
+            }
+        }
+        .opacity(isOn ? 1 : 0)
+        .brightness(flash ? 0.35 : 0)
+        .animation(.easeOut(duration: isOn ? 0.45 : 0.8), value: isOn)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: isOn) { on in
+            // a short blink as the lamps come on, the way the bike greets its rider
+            guard on, !reduceMotion else { return }
+            withAnimation(.easeOut(duration: 0.12)) { flash = true }
+            withAnimation(.easeIn(duration: 0.5).delay(0.12)) { flash = false }
+        }
+    }
+}
+
+/// One light layer: nothing until it has loaded, then the lamp with a soft bloom around it.
+private struct VehicleLightLayer: View {
+    let url: URL
+    let maxPixelSize: Int
+    let glows: Bool
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                if glows {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .blur(radius: 6)
+                        .blendMode(.plusLighter)
+                }
+                Image(uiImage: image).resizable().scaledToFit()
+            }
+        }
+        .task(id: url) {
+            image = try? await VehicleArtworkStore.shared.image(url: url, maxPixelSize: maxPixelSize)
+        }
+    }
+}

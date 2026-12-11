@@ -106,58 +106,13 @@ final class ZontesAPI {
         )
     }
 
-    /// Model and colour artwork offered by the official app's bind screen. The official app
-    /// asks with the model-family code from the PKE's QR label; the service groups those codes
-    /// by tens, and 001, 010 and 020 cover every family it lists.
+    /// The models and colours sold in Thailand, with the official catalog's artwork.
     func motorCatalog() async throws -> [MotorCategory] {
-        async let gSeries = try? motorCategories(code: "020")
-        async let large = try? motorCategories(code: "001")
-        async let scooters = try? motorCategories(code: "010")
-        let groups = [await gSeries, await large, await scooters].compactMap { $0 }
-        guard !groups.isEmpty else {
+        do {
+            return try await ThaiMotorCatalog.load(session: session)
+        } catch {
             throw ZontesError.message(String(localized: "โหลดรายการรุ่นรถไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"))
         }
-        var seen = Set<String>()
-        return groups.flatMap { $0 }.filter { seen.insert($0.name).inserted }
-    }
-
-    private func motorCategories(code: String) async throws -> [MotorCategory] {
-        let url = URL(string: "https://tayo.zontesmotor.com/zontespkeapp/api/GX/PKE/MotorImg/getMotorType/\(code)")!
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
-              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              optionalInt(json, "code") == 200
-        else { throw ZontesError.invalidResponse }
-
-        return array(json["data"]).compactMap { dictionary($0) }.compactMap { category -> MotorCategory? in
-            let name = string(category, "categoryType").trimmingCharacters(in: .whitespacesAndNewlines)
-            let base = string(category, "imagePath")
-            var seen = Set<String>()
-            let styles = array(category["gxpkeMotorImgs"]).compactMap { dictionary($0) }.compactMap { item -> MotorStyle? in
-                let itemCode = string(item, "itemCode")
-                guard !itemCode.isEmpty, seen.insert(itemCode).inserted,
-                      let image = catalogImageURL(base: base, name: string(item, "indexImg"))
-                else { return nil }
-                let title = string(item, "enItemName", fallback: string(item, "itemName"))
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                return MotorStyle(
-                    itemCode: itemCode,
-                    name: title.isEmpty ? itemCode : title,
-                    category: name,
-                    imageURL: image,
-                    thumbnailURL: catalogImageURL(base: base, name: string(item, "smallImg"))
-                )
-            }
-            return name.isEmpty || styles.isEmpty ? nil : MotorCategory(name: name, styles: styles)
-        }
-    }
-
-    private func catalogImageURL(base: String, name: String) -> URL? {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return nil }
-        if let absolute = URL(string: name), absolute.scheme != nil { return absolute }
-        let cleanBase = base.isEmpty ? "https://www.sharpon.com/Tayoimg/GX/Box/MotorPic" : base
-        return URL(string: cleanBase.hasSuffix("/") ? cleanBase + name : cleanBase + "/" + name)
     }
 
     private func post(_ path: String, form: [String: String]) async throws -> [String: Any] {

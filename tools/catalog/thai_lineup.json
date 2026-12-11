@@ -1,0 +1,52 @@
+{
+ "source": "Models and colours from zontes.co.th (ZONTES Thailand, Dynamic Motor), read 2026-12-11. itemCode is the official catalog item whose artwork shows that colour, matched by eye against zontes.co.th's own pictures. A colour with itemCode null is sold here but the catalog has no artwork for it, so the app leaves it out.",
+ "models": [
+  {"id": "368G", "name": "368G", "series": "368G", "colors": [
+   {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7645476-000101"},
+   {"name": "Light Grey", "nameTH": "เทา", "itemCode": "7644776-000401"},
+   {"name": "Stone Green", "nameTH": "เขียว", "itemCode": "7645276-000101"},
+   {"name": "Ginger Desert Brown", "nameTH": "น้ำตาล", "itemCode": "7645776-000301"}
+  ]},
+  {"id": "368G-ETC", "name": "368G ETC (2026)", "series": "368G", "colors": [
+   {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7645476-001501"},
+   {"name": "Light Grey", "nameTH": "เทา", "itemCode": "7644776-002301"},
+   {"name": "Stone Green", "nameTH": "เขียว", "itemCode": "7645276-001701"},
+   {"name": "Glacier Blue", "nameTH": "ฟ้า", "itemCode": null}
+  ]},
+  {"id": "368E-ETC", "name": "368E ETC", "series": "368E", "colors": [
+   {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7642276-000202"},
+   {"name": "Light Grey", "nameTH": "เทา", "itemCode": "7646376-000302"},
+   {"name": "Pearl White", "nameTH": "ขาวมุก", "itemCode": "7642676-000101"},
+   {"name": "Flashing Blue", "nameTH": "น้ำเงิน", "itemCode": null}
+  ]},
+  {"id": "368K", "name": "368K", "series": "368K", "colors": [
+   {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7641376-000501"},
+   {"name": "Light Grey", "nameTH": "เทา", "itemCode": "7644876-000501"},
+   {"name": "Pearl White", "nameTH": "ขาวมุก", "itemCode": null}
+  ]},
+  {"id": "368D", "name": "368D", "series": "368D", "colors": [
+   {"name": "Extra Black Gloss – Ruby Red Gloss", "nameTH": "ดำ-แดง", "itemCode": null},
+   {"name": "Ginger Desert Brown – Orange Vivid", "nameTH": "น้ำตาล-ส้ม", "itemCode": null},
+   {"name": "Dark Bright Grey Gloss – Purple Flipflop", "nameTH": "เทา-ม่วง", "itemCode": null}
+  ]},
+  {"id": "703F", "name": "703F", "series": "703F", "colors": [
+   {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7680875-003202"}
+  ]},
+  {"id": "350E", "name": "350E", "series": "350E", "colors": [
+   {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7642071-000101"},
+   {"name": "Light Grey", "nameTH": "เทา", "itemCode": "7644071-000101"},
+   {"name": "Dark Grey", "nameTH": "เทาเข้ม", "itemCode": null},
+   {"name": "Ruby Red", "nameTH": "แดง", "itemCode": null}
+  ]},
+  {"id": "350D", "name": "350D", "series": "350D", "colors": [
+   {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7640371-000801"},
+   {"name": "Light Grey", "nameTH": "เทา", "itemCode": "7640471-000701"},
+   {"name": "Green Turquoise", "nameTH": "เขียวเทอร์ควอยซ์", "itemCode": "7644171-000101"}
+  ]},
+  {"id": "150X", "name": "150X", "series": "150X", "colors": [
+   {"name": "Shadow Black", "nameTH": "ดำ", "itemCode": "7600977-000302"},
+   {"name": "Metal Green", "nameTH": "เขียว", "itemCode": "7600877-000402"},
+   {"name": "Ginger Desert Brown", "nameTH": "น้ำตาล", "itemCode": "7600877-000302"}
+  ]}
+ ]
+}

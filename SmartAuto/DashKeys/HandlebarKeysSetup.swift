@@ -45,6 +45,8 @@ enum HandlebarSetupEntry: String, Identifiable {
 @MainActor
 final class HandlebarKeysSetup: ObservableObject {
     enum Phase: Hashable {
+        case chooseModel   // which bike: only a tested dash gets the installer
+        case notYet        // a model zt_keyd has not been made for: offer to collect its dash's data
         case intro
         case preparing     // connect, upload to /tmp, check the model, back up
         case backedUp      // nothing changed yet; waiting for "install"
@@ -83,6 +85,9 @@ final class HandlebarKeysSetup: ObservableObject {
     @Published private(set) var link: DashKeyClient.Link = .offline
     @Published private(set) var lastKey: HandlebarKey?
     @Published private(set) var presses = 0   // changes with every press, for the animation
+    @Published private(set) var dashModel: DashModel? = DashModel.saved
+    /// Models whose dash report the team has (DashModel.reportKey); nil until known.
+    @Published private(set) var collectedModels: Set<String>?
 
     let entry: HandlebarSetupEntry
     private var shell: ClusterShell?
@@ -103,7 +108,15 @@ final class HandlebarKeysSetup: ObservableObject {
 
     func start() {
         switch entry {
-        case .setup: phase = .intro
+        // an update of what is installed needs no new choice
+        case .setup:
+            phase = HandlebarKeys.isInstalled ? .intro : .chooseModel
+            if phase == .chooseModel {
+                Task { [weak self] in
+                    let collected = try? await DashReports.collected()
+                    self?.collectedModels = collected
+                }
+            }
         case .test: showButtonTest()
         case .remove: remove()
         }
@@ -123,6 +136,20 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     func tryAgain() { retry?() }
+
+    func choose(_ model: DashModel) {
+        dashModel = model
+        DashModel.saved = model
+        phase = model.supported ? .intro : .notYet
+    }
+
+    func chooseAgain() { phase = .chooseModel }
+
+    /// The team has a report of the chosen model's dash already.
+    var chosenIsCollected: Bool {
+        guard let dashModel, let collectedModels else { return false }
+        return collectedModels.contains(dashModel.reportKey)
+    }
 
     // MARK: Setup
 
@@ -318,7 +345,7 @@ final class HandlebarKeysSetup: ObservableObject {
 
     // MARK: Helpers (off the main thread)
 
-    private nonisolated static func offMain<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+    nonisolated static func offMain<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result { try body() })
@@ -328,7 +355,7 @@ final class HandlebarKeysSetup: ObservableObject {
 
     /// A telnet shell on the dash, and only on a Zontes dash: on the home Wi-Fi the guessed
     /// address is the router, which must never get these files.
-    private nonisolated static func connectToDash() throws -> ClusterShell {
+    nonisolated static func connectToDash() throws -> ClusterShell {
         let shell = try ClusterShell(host: HandlebarKeys.dashHost)
         let isDash = (try? shell.run("test -e /usr/bin/Launcher || pidof Launcher > /dev/null", timeout: 10).status) == 0
         guard isDash else {

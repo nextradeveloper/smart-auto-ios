@@ -24,7 +24,7 @@ enum HandlebarKeys {
 }
 
 struct HandlebarKey: Equatable {
-    enum Button: String { case mod = "MOD", set = "SET", ok = "OK" }
+    enum Button: String, CaseIterable { case mod = "MOD", set = "SET", ok = "OK" }
     enum Press: String { case short = "SHORT", long = "LONG" }
 
     let button: Button
@@ -45,6 +45,8 @@ enum DashKeyMessage: Equatable {
     case status(DashKeyStatus)
     case key(HandlebarKey)
     case raw(UInt8)
+    /// The page the dash shows, byte 20 of the MCU's frame (zt_keyd 2 and later).
+    case mode(Int)
     case alive
 
     init?(line: String) {
@@ -63,6 +65,9 @@ enum DashKeyMessage: Equatable {
         case ("RAW", 2):
             guard let value = UInt8(words[1], radix: 16) else { return nil }
             self = .raw(value)
+        case ("MODE", 2):
+            guard let mode = Int(words[1]), (0 ... 255).contains(mode) else { return nil }
+            self = .mode(mode)
         case ("ALIVE", 1):
             self = .alive
         default:
@@ -79,6 +84,10 @@ final class DashKeyClient {
         case connecting
         case connected(DashKeyStatus?)
     }
+
+    /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
+    /// settings screen offers the update.
+    static let currentVersion = 2
 
     var onLink: ((Link) -> Void)?
     var onMessage: ((DashKeyMessage) -> Void)?
@@ -136,7 +145,9 @@ final class DashKeyClient {
         let tcp = NWProtocolTCP.Options()
         tcp.connectionTimeout = 4
         tcp.noDelay = true
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: NWParameters(tls: nil, tcp: tcp))
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.requiredInterfaceType = .wifi   // never try the dash's address over cellular
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
         self.connection = connection
         buffer.removeAll()
         lastHeard = Date()

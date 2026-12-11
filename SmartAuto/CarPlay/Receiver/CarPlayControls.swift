@@ -61,34 +61,6 @@ extension CarPlayControl {
         default: return nil
         }
     }
-
-    /// What a handlebar button read by zt_keyd on the dash does in CarPlay. SET (V1) or OK (V2)
-    /// picks; MOD steps to the next item, held it goes back. SET held is left out on purpose: the
-    /// dash then opens its own settings menu and drops the CarPlay picture (field test, build 125).
-    /// The CarPlay home button is reached by stepping to it in the dock.
-    init?(handlebar key: HandlebarKey) {
-        switch (key.button, key.press) {
-        case (.mod, .short): self = .knobNext
-        case (.mod, .long): self = .back
-        case (.set, .short), (.ok, .short): self = .select
-        case (.set, .long), (.ok, .long): return nil
-        }
-    }
-
-    /// What the button test and the settings screen say a handlebar button does.
-    static func handlebarDescription(_ key: HandlebarKey) -> String {
-        if let control = CarPlayControl(handlebar: key) {
-            switch control {
-            case .knobNext: return String(localized: "รายการถัดไป")
-            case .back: return String(localized: "ย้อนกลับ")
-            case .select: return String(localized: "เลือก")
-            default: return control.title
-            }
-        }
-        return key.button == .set
-            ? String(localized: "ไม่ใช้ — จอจะเข้าเมนูตั้งค่า")
-            : String(localized: "ไม่ใช้")
-    }
 }
 
 /// A finger in normalized display coordinates (0…1). `id` is unique per source while held.

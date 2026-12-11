@@ -37,15 +37,24 @@ struct VehicleSnapshot: Equatable {
     let location: VehicleLocation?
 }
 
-/// One model and colour from the artwork catalog behind the official app's bind screen.
+/// One model and colour sold in Thailand, with the official catalog's artwork for it.
 struct MotorStyle: Identifiable, Equatable, Codable {
     let itemCode: String
     let name: String
     let category: String
     let imageURL: URL
     let thumbnailURL: URL?
+    /// The official catalog's file name for `imageURL`, which the account's own artwork uses.
+    /// Styles saved by earlier versions point at the catalog itself and leave it out.
+    var sourceFile: String?
+    /// Every picture the catalog has for this colour, by name: index, small, name, top-view,
+    /// car-light, cornering-lamp, pressure-front-alert, pressure-rear-alert, app-component.
+    var images: [String: URL]?
 
     var id: String { itemCode }
+
+    /// The catalog file name to compare with the account's artwork.
+    var artworkFile: String { sourceFile ?? imageURL.lastPathComponent }
 }
 
 struct MotorCategory: Identifiable, Equatable {
