@@ -158,7 +158,7 @@ private struct ServiceHero: View {
     }
 
     private var distanceText: String {
-        guard let remaining = status.remainingKm else { return "-- กม." }
+        guard let remaining = status.remainingKm else { return String(localized: "-- กม.") }
         if remaining > 0 { return String(localized: "อีก \(remaining.formatted()) กม.") }
         if remaining == 0 { return String(localized: "ถึงกำหนด") }
         return String(localized: "เลย \((-remaining).formatted()) กม.")

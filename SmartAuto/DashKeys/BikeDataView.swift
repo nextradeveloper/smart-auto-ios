@@ -575,7 +575,7 @@ private struct OdometerTile: View {
                 Text("ทริป")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text(trip.map { String(format: "%.1f กม.", $0) } ?? "--")
+                Text(trip.map { String(format: NSLocalizedString("%.1f กม.", comment: ""), $0) } ?? "--")
                     .font(.headline.monospacedDigit())
             }
         }
@@ -693,7 +693,7 @@ struct BikeDataStrip: View {
             let rear = TyreStatus(kPa: reading.rear?.kPa, target: targetRear)
             Button(action: open) {
                 HStack(spacing: 12) {
-                    Label(reading.odometerKm.map { "\(Int($0).formatted()) กม." } ?? "--", systemImage: "speedometer")
+                    Label(reading.odometerKm.map { String(localized: "\(Int($0).formatted()) กม.") } ?? "--", systemImage: "speedometer")
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .lineLimit(1)
                     Spacer(minLength: 4)
