@@ -99,40 +99,40 @@ struct HandlebarSetupView: View {
     private var message: String {
         switch model.phase {
         case .chooseModel:
-            String(localized: "ตัวส่งปุ่มทำมาสำหรับจอแต่ละรุ่น เลือกให้ตรงกับรถของคุณ")
+            String(localized: "เลือกให้ตรงกับรถของคุณ")
         case .notYet:
             model.chosenIsCollected
-                ? String(localized: "ทีมได้ข้อมูลจอรุ่นนี้แล้วและกำลังทำตัวติดตั้งให้ ตอนนี้จึงยังไม่ติดตั้งอะไรลงจอ")
-                : String(localized: "ยังไม่มีตัวส่งปุ่มสำหรับจอรุ่นนี้ จึงจะไม่ติดตั้งอะไรลงจอ ช่วยเก็บข้อมูลจอส่งให้ทีม แล้วทีมจะทำให้รุ่นของคุณ")
+                ? String(localized: "ทีมกำลังทำให้รุ่นนี้")
+                : String(localized: "ส่งข้อมูลจอให้ทีม เพื่อให้รองรับรุ่นของคุณ")
         case .intro:
-            String(localized: "MOD เลื่อนไปรายการถัดไป SET เลือก บน CarPlay ที่ขึ้นจอรถ")
+            String(localized: "MOD เลื่อน · SET เลือก")
         case .preparing, .installing, .removing:
-            String(localized: "เปิดกุญแจค้างไว้และถือ iPhone ไว้ใกล้รถ")
+            String(localized: "เปิดกุญแจค้างไว้")
         case .backedUp:
-            String(localized: "บันทึกสภาพจอก่อนติดตั้งไว้แล้ว ตอนนี้ยังไม่มีอะไรเปลี่ยนบนจอ")
+            String(localized: "ยังไม่มีอะไรเปลี่ยนบนจอ")
         case .tryIt:
             tryItMessage
         case .unsupported:
-            String(localized: "ซอฟต์แวร์ในจอนี้ไม่ตรงกับที่ทดสอบไว้ จึงไม่ได้ติดตั้งอะไรลงจอ")
+            String(localized: "ซอฟต์แวร์จอไม่ตรงกับที่รองรับ ไม่ได้ติดตั้ง")
         case let .failed(reason):
             reason
         case .removed:
             model.notes.isEmpty
-                ? String(localized: "ลบตัวส่งปุ่มออกจากจอแล้ว ธีมและไฟล์ระบบตรงกับตอนก่อนติดตั้ง")
-                : String(localized: "ลบตัวส่งปุ่มออกจากจอแล้ว มีไฟล์ระบบที่ต่างจากตอนสำรอง ซึ่งไม่ได้เกิดจากตัวส่งปุ่ม")
+                ? String(localized: "จอกลับเป็นเหมือนเดิม")
+                : String(localized: "ถอนแล้ว ไฟล์ด้านล่างเปลี่ยนไปก่อนหน้านี้")
         }
     }
 
     private var tryItMessage: String {
         switch model.link {
         case .connected(.ready):
-            return String(localized: "ปุ่มที่กดจะสว่างขึ้นที่นี่")
+            return String(localized: "กดปุ่มที่แฮนด์")
         case .connected(.unsupported):
-            return String(localized: "จอไม่ได้อ่านปุ่มอยู่ ซอฟต์แวร์จออาจถูกอัปเดต")
+            return String(localized: "ซอฟต์แวร์จอไม่รองรับ")
         case .connected:
-            return String(localized: "รอหน้าปัดเปิดเสร็จ")
+            return String(localized: "รอหน้าปัดเปิด")
         case .connecting, .offline:
-            return String(localized: "กำลังต่อกับจอ ต้องต่อ Wi-Fi ของรถอยู่")
+            return String(localized: "กำลังต่อกับจอ")
         }
     }
 
@@ -148,11 +148,11 @@ struct HandlebarSetupView: View {
         case .intro:
             VStack(alignment: .leading, spacing: 18) {
                 FactRow(symbol: "externaldrive", title: String(localized: "สำรองข้อมูลก่อนติดตั้ง"),
-                        detail: String(localized: "เก็บไว้ทั้งในจอและในแอป"))
+                        detail: String(localized: "ในจอและในแอป"))
                 FactRow(symbol: "paintpalette", title: String(localized: "ธีมจอเดิมอยู่ครบ"),
-                        detail: String(localized: "เพิ่มไฟล์เล็ก ๆ 2 ไฟล์ ไม่แก้ไฟล์ของจอ"))
+                        detail: String(localized: "ไม่แก้ไฟล์ของจอ"))
                 FactRow(symbol: "arrow.uturn.backward", title: String(localized: "คืนค่าเดิมได้ทุกเมื่อ"),
-                        detail: String(localized: "จากหน้าปุ่มแฮนด์ในแอป"))
+                        detail: String(localized: "ในหน้าปุ่มแฮนด์"))
             }
             .frame(maxWidth: 340, alignment: .leading)
         case .preparing, .installing, .removing:
@@ -197,7 +197,7 @@ struct HandlebarSetupView: View {
             case .intro:
                 Button("ดำเนินการต่อ") { model.prepare() }
                     .buttonStyle(SetupButtonStyle())
-                Text("ต่อ Wi-Fi ของรถก่อนเริ่ม ใช้เวลาไม่ถึงนาที")
+                Text("ต่อ Wi-Fi รถก่อนเริ่ม")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.top, 8)
@@ -677,11 +677,11 @@ struct DashModelList: View {
                 Text("ZONTES \(dash.id)")
                     .font(.headline)
                 if !dash.supported, collected?.contains(dash.reportKey) == true {
-                    Text("ยังไม่รองรับ · ทีมได้ข้อมูลจอแล้ว กำลังทำ")
+                    Text("กำลังทำ")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else if !dash.supported {
-                    Text("ยังไม่รองรับ · ช่วยเก็บข้อมูลจอได้")
+                    Text("ยังไม่รองรับ")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else if !dash.detail.isEmpty {

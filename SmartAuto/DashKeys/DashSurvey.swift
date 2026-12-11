@@ -444,15 +444,15 @@ struct DashSurveyView: View {
     private var message: String {
         switch survey.phase {
         case .intro:
-            String(localized: "ข้อมูลนี้ช่วยให้ทีมทำตัวติดตั้งปุ่มแฮนด์สำหรับรุ่นของคุณ")
+            String(localized: "ช่วยให้ทีมรองรับรุ่นของคุณ")
         case .working:
-            String(localized: "เปิดกุญแจค้างไว้และถือ iPhone ไว้ใกล้รถ ใช้เวลาไม่กี่นาที")
+            String(localized: "เปิดกุญแจค้างไว้")
         case .sent:
-            String(localized: "ทีมได้ข้อมูลจอ \(survey.model.id) แล้ว จะแจ้งในแอปเมื่อติดตั้งปุ่มแฮนด์ได้")
+            String(localized: "จะแจ้งเมื่อรองรับแล้ว")
         case .alreadyHave:
-            String(localized: "มีผู้ใช้ \(survey.model.id) ส่งข้อมูลจอมาแล้ว ไม่ต้องเก็บซ้ำ ทีมกำลังทำตัวติดตั้งให้รุ่นนี้")
+            String(localized: "ทีมกำลังทำให้รุ่นนี้")
         case .kept:
-            String(localized: "ยังส่งไม่ได้เพราะไม่มีอินเทอร์เน็ต ลองส่งอีกครั้ง หรือออกจาก Wi-Fi ของรถก่อน แอปจะส่งให้เองเมื่อเปิดหน้าปุ่มแฮนด์")
+            String(localized: "ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
         case let .failed(reason):
             reason
         }
@@ -464,11 +464,11 @@ struct DashSurveyView: View {
         case .intro:
             VStack(alignment: .leading, spacing: 18) {
                 FactRow(symbol: "eye", title: String(localized: "อ่านอย่างเดียว"),
-                        detail: String(localized: "ไม่ติดตั้งหรือเปลี่ยนอะไรบนจอ"))
+                        detail: String(localized: "ไม่เปลี่ยนอะไรบนจอ"))
                 FactRow(symbol: "cpu", title: String(localized: "ข้อมูลระบบและโปรแกรมหน้าปัด"),
-                        detail: String(localized: "ไม่รวมรูปธีม ไม่อ่านรหัส Wi-Fi หรือข้อมูลการผูกรถ"))
+                        detail: String(localized: "ไม่รวมรูปธีมและรหัส Wi-Fi"))
                 FactRow(symbol: "person.fill.checkmark", title: String(localized: "รุ่นละคันเดียว"),
-                        detail: String(localized: "ส่งตรงถึงทีม ถ้ามีคนส่งรุ่นนี้แล้วจะไม่เก็บซ้ำ"))
+                        detail: String(localized: "ส่งตรงถึงทีม"))
             }
             .frame(maxWidth: 340, alignment: .leading)
         case .working, .failed, .kept:

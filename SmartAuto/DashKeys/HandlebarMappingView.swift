@@ -33,8 +33,6 @@ struct HandlebarMappingView: View {
                     changed()
                 }
                 .disabled(HandlebarMapping.isDefault)
-            } footer: {
-                Text("ระหว่างที่จอแสดงหน้าตั้งค่าของรถ ปุ่มจะไม่สั่ง CarPlay")
             }
         }
         .id(revision)
@@ -46,9 +44,9 @@ struct HandlebarMappingView: View {
     @ViewBuilder
     private func footer(_ button: HandlebarKey.Button) -> some View {
         let notes = [
-            button == .set ? String(localized: "กด SET ค้าง จอจะเข้าเมนูตั้งค่าของรถเอง จึงไม่ควรใช้กดค้าง") : nil,
+            button == .set ? String(localized: "SET ค้าง = เมนูตั้งค่าของรถ") : nil,
             HandlebarMapping.usesDouble(button)
-                ? String(localized: "เมื่อใช้กดสองครั้ง แอปต้องรอ 0.35 วินาทีหลังกดครั้งเดียวเพื่อดูว่าจะมีครั้งที่สองไหม") : nil,
+                ? String(localized: "ใช้กดสองครั้ง กดครั้งเดียวจะช้าลงเล็กน้อย") : nil,
         ].compactMap { $0 }
         if !notes.isEmpty {
             Text(notes.joined(separator: " "))

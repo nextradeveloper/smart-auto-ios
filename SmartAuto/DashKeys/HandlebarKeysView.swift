@@ -25,9 +25,9 @@ struct HandlebarKeysView: View {
             if installed {
                 if monitor.needsUpdate {
                     Section {
-                        Button("อัปเดตตัวส่งปุ่มและข้อมูลบนจอ") { flow = .setup }
+                        Button("อัปเดตตัวส่งบนจอ") { flow = .setup }
                     } footer: {
-                        Text("รุ่นใหม่ส่งเลขไมล์ ลมยาง และข้อมูลรถจากจอมาที่แอป และบอกได้ว่าจออยู่หน้าตั้งค่า ปุ่มจะได้ไม่สั่ง CarPlay ระหว่างนั้น")
+                        Text("เพิ่มเลขไมล์ ลมยาง และไฟเตือน")
                     }
                 }
                 Section {
@@ -50,7 +50,7 @@ struct HandlebarKeysView: View {
                 Section {
                     Button("ตั้งค่า") { flow = .setup }
                 } footer: {
-                    Text("จอรุ่นนี้ไม่ส่งปุ่ม MOD/SET ออกมาเอง แอปจะติดตั้งตัวส่งปุ่มขนาดเล็กลงจอ ซึ่งอ่านปุ่มอย่างเดียว ไม่แก้ไฟล์ของจอหรือธีม สำรองข้อมูลก่อนทุกครั้งและถอนออกได้")
+                    Text("อ่านอย่างเดียว ไม่แตะธีม ถอนออกได้")
                 }
             }
         }
@@ -97,10 +97,10 @@ private struct StatusLine: View {
     private var text: String {
         guard installed else { return String(localized: "ยังไม่ได้ติดตั้ง") }
         switch link {
-        case .connected(.ready): return String(localized: "จออ่านปุ่มอยู่ พร้อมใช้กับ CarPlay")
-        case .connected(.unsupported): return String(localized: "จออ่านปุ่มไม่ได้ ซอฟต์แวร์จออาจถูกอัปเดต")
-        case .connected: return String(localized: "รอหน้าปัดเปิดเสร็จ")
-        case .connecting, .offline: return String(localized: "ติดตั้งแล้ว ใช้ได้เมื่อต่อ Wi-Fi ของรถ")
+        case .connected(.ready): return String(localized: "พร้อมใช้")
+        case .connected(.unsupported): return String(localized: "ซอฟต์แวร์จอไม่รองรับ")
+        case .connected: return String(localized: "รอหน้าปัดเปิด")
+        case .connecting, .offline: return String(localized: "ติดตั้งแล้ว · ต่อ Wi-Fi รถเพื่อใช้")
         }
     }
 

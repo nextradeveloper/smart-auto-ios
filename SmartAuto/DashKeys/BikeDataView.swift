@@ -44,30 +44,22 @@ struct BikeDataView: View {
     // MARK: Sections
 
     private var setupCard: some View {
-        AppPanel {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    AppRowIcon(symbol: "antenna.radiowaves.left.and.right")
-                    Text(installed ? "อัปเดตตัวส่งข้อมูลบนจอ" : "อ่านข้อมูลจากจอรถ")
-                        .font(.headline)
-                }
-                Text(installed
-                     ? "ตัวส่งปุ่มบนจอเป็นรุ่นเก่า ยังไม่ส่งข้อมูลบางอย่าง เช่น ไฟเตือน อัปเดตครั้งเดียวในหน้าปุ่มแฮนด์ (ต่อ Wi-Fi รถและเปิดกุญแจไว้)"
-                     : "ลมยาง เลขไมล์ และข้อมูลอื่นอ่านจากจอผ่านตัวส่งขนาดเล็กตัวเดียวกับปุ่มแฮนด์ อ่านอย่างเดียว ไม่แก้ไฟล์ของจอหรือธีม และถอนออกได้")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                NavigationLink {
-                    HandlebarKeysView()
-                } label: {
-                    Text(installed ? "ไปอัปเดต" : "ติดตั้ง")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+        HStack(spacing: 12) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .foregroundStyle(AppTheme.accent)
+            Text(installed ? "อัปเดตตัวส่งบนจอ" : "ติดตั้งตัวส่งบนจอ")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            NavigationLink {
+                HandlebarKeysView()
+            } label: {
+                Text(installed ? "อัปเดต" : "ติดตั้ง")
+                    .font(.subheadline.weight(.semibold))
             }
+            .buttonStyle(.bordered)
         }
+        .padding(14)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
     }
 
     private var metrics: some View {
@@ -100,7 +92,7 @@ struct BikeDataView: View {
     private var targets: some View {
         AppPanel {
             VStack(alignment: .leading, spacing: 14) {
-                AppSectionTitle(title: String(localized: "ลมยางที่แนะนำ"))
+                AppSectionTitle(title: String(localized: "ลมยางมาตรฐาน"))
                 Picker("หน่วย", selection: $unitRaw) {
                     ForEach(PressureUnit.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -108,12 +100,8 @@ struct BikeDataView: View {
                 TargetStepper(title: TyrePosition.front.title, kPa: $targetFront, unit: unit)
                 Divider()
                 TargetStepper(title: TyrePosition.rear.title, kPa: $targetRear, unit: unit)
-                Text("ค่าเริ่มต้นตามคู่มือ 368G: หน้าและหลัง 230 kPa (33 psi) วัดตอนยางเย็น รุ่นอื่นดูที่คู่มือหรือป้ายที่ตัวรถ แอปเตือนเมื่อลมต่ำกว่า 90% หรือสูงกว่า 120% ของค่านี้")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if targetFront != TyrePosition.manualKPa || targetRear != TyrePosition.manualKPa {
-                    Button("คืนค่าตามคู่มือ") {
+                    Button("คืนค่าตามคู่มือ (33 psi)") {
                         targetFront = TyrePosition.manualKPa
                         targetRear = TyrePosition.manualKPa
                     }
@@ -191,11 +179,10 @@ private struct SourceLine: View {
     private var text: String {
         if isLive { return String(localized: "สดจากจอรถ") }
         if let updated = store.updated {
-            let ago = RelativeDateTimeFormatter().localizedString(for: updated, relativeTo: now)
-            return String(localized: "ค่าล่าสุดจากจอ \(ago) · ต่อ Wi-Fi รถเพื่ออัปเดต")
+            return String(localized: "อัปเดต \(RelativeDateTimeFormatter().localizedString(for: updated, relativeTo: now))")
         }
-        if !installed || needsUpdate { return String(localized: "ยังไม่มีข้อมูลจากจอ") }
-        return String(localized: "ต่อ Wi-Fi ของรถและเปิดกุญแจ เพื่ออ่านข้อมูลจากจอ")
+        if !installed || needsUpdate { return String(localized: "ยังไม่มีข้อมูล") }
+        return String(localized: "ต่อ Wi-Fi รถเพื่ออ่านข้อมูล")
     }
 }
 
@@ -367,11 +354,8 @@ private struct TyreCallout: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             Text(status.title)
-                .font(.caption2.weight(.bold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(status.colour)
-                .background(status.colour.opacity(0.15), in: Capsule())
             if let reading, Date().timeIntervalSince(reading.seen) > 3600 {
                 Text(RelativeDateTimeFormatter().localizedString(for: reading.seen, relativeTo: Date()))
                     .font(.caption2)
@@ -431,7 +415,7 @@ private struct WarningLightsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
-                Text("ไฟเตือนบนจอ").font(.headline)
+                Text("ไฟเตือน").font(.headline)
                 Spacer(minLength: 8)
                 if let mode = reading?.ridingMode { ModeChip(mode: mode) }
             }
@@ -441,10 +425,6 @@ private struct WarningLightsPanel: View {
                     LightTile(light: light, on: reading?.isOn(light))
                 }
             }
-            Text("ไฟ ABS และ TCS ติดตอนเปิดกุญแจแล้วดับเมื่อรถวิ่งเกิน 5 กม./ชม. ไฟ TCS ติดค้างเมื่อปิดระบบ TCS")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
@@ -455,19 +435,18 @@ private struct WarningLightsPanel: View {
         if let reading, reading.lights != nil {
             let warnings = reading.warnings
             if warnings.isEmpty {
-                Label("ไม่มีไฟเตือน", systemImage: "checkmark.circle.fill")
+                Label("ปกติ", systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.green)
             } else {
-                Label(String(localized: "มีไฟเตือน \(String(describing: warnings.count)) ดวง: \(warnings.map(\.title).joined(separator: ", "))"),
+                Label(String(localized: "ไฟเตือน \(String(describing: warnings.count)) ดวง"),
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(warnings.contains { $0.severity == .critical } ? Color.red : Color.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else {
-            Label(reading == nil ? String(localized: "ต่อ Wi-Fi ของรถเพื่อดูไฟเตือน") : String(localized: "อัปเดตตัวส่งบนจอเพื่อดูไฟเตือน"),
-                  systemImage: "info.circle")
+            Text(reading == nil ? String(localized: "ยังไม่มีข้อมูล") : String(localized: "อัปเดตตัวส่งบนจอเพื่อดูไฟเตือน"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
