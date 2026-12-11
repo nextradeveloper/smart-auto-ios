@@ -84,7 +84,7 @@ struct HandlebarSetupView: View {
         switch model.phase {
         case .chooseModel: String(localized: "รถของคุณรุ่นไหน")
         case .notYet: String(localized: "\(model.dashModel?.id ?? "") ยังไม่รองรับ")
-        case .intro: String(localized: "ใช้ปุ่มแฮนด์คุม CarPlay")
+        case .intro: String(localized: "ใช้ปุ่มแฮนด์คุม CarPlay (BETA)")
         case .preparing: String(localized: "กำลังเตรียมจอ")
         case .backedUp: String(localized: "สำรองข้อมูลแล้ว")
         case .installing: String(localized: "กำลังติดตั้ง")
