@@ -32,12 +32,9 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     static let passthroughKey = "carplay.passthrough"
-    static let audioKey = "carplay.audio"
     static let ssidKey = "carplay.ssid"
     /// The dash's video area [width, height] as it last asked for it.
     static let dashAreaKey = "carplay.dashArea"
-    static let pipKey = "carplay.pictureInPicture"
-    static let defaultPiP = false
     static let rhdKey = "carplay.rightHandDrive"
     static let bottomBarKey = "carplay.bottomStatusBar"
     /// Day/night: 0 = follow the phone, 1 = day, 2 = night.
@@ -89,7 +86,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let receiver = NativeReceiver()
     private let probe = SameDeviceProbe()
     private let keepAlive = BackgroundKeepAlive()
-    private lazy var pictureInPicture = CarPlayPictureInPicture(surface: surface)
     private let locationManager = CLLocationManager()
     private let identityProvider: MFiIdentityProvider
     private var identity: AccessoryIdentity?
@@ -144,13 +140,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             EventLog.record("CARPLAY", "Vehicle button tapped on the CarPlay home screen.")
             self?.exitFullscreenRequests += 1
         }
-        pictureInPicture.onLog = { EventLog.record("CARPLAY", $0) }
-        pictureInPicture.onStopped = { [weak self] in
-            // Back from PiP while still in the background without silent audio: stop cleanly.
-            guard let self, self.isRunning, UIApplication.shared.applicationState == .background,
-                  !self.keepAlive.isRunning else { return }
-            self.stop()
-        }
 
         let center = NotificationCenter.default
         observers = [
@@ -158,13 +147,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 Task { @MainActor in self?.appActive = true; self?.becameActive() }
             },
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self else { return }
-                    self.appActive = false
-                    if self.isRunning, UserDefaults.standard.object(forKey: Self.pipKey) as? Bool ?? Self.defaultPiP {
-                        self.pictureInPicture.awaitAutomaticStart()
-                    }
-                }
+                Task { @MainActor in self?.appActive = false }
             },
         ]
         loadIdentityFromKeychain()
@@ -425,7 +408,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                                             fallbackWidth: profile.fallbackWidth, fallbackHeight: profile.fallbackHeight)
         config.width = sizes.carPlay.width
         config.height = sizes.carPlay.height
-        config.audioEnabled = defaults.object(forKey: Self.audioKey) as? Bool ?? true
+        // CarPlay audio stays with the phone (helmet Bluetooth keeps playing): the dash has no speaker.
+        config.audioEnabled = false
         config.rightHandDrive = defaults.bool(forKey: Self.rhdKey)
         config.bottomStatusBar = defaults.bool(forKey: Self.bottomBarKey)
         if CarPlayVehicleButton.isEnabled {
@@ -471,7 +455,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             self.probe.start(configuration: live, identity: identity)
         }
         applyAppearance(systemDark: UITraitCollection.current.userInterfaceStyle == .dark)
-        pictureInPicture.setAutomatic(defaults.object(forKey: Self.pipKey) as? Bool ?? Self.defaultPiP)
         receiver.start(configuration: config, identity: identity)
         statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.framesSent = self?.dash?.framesPushed ?? 0 }
@@ -522,7 +505,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         sink.set(dash: nil, transcoder: nil)
         probe.stop()
         receiver.stop()
-        pictureInPicture.stop()
         transcoder?.stop()
         transcoder = nil
         dash?.stop()
@@ -543,13 +525,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func press(_ control: CarPlayControl) {
         receiver.press(control)
-    }
-
-    /// Start system Picture in Picture now (the control-bar button), so CarPlay keeps showing when
-    /// the rider leaves the full-screen view. Does nothing if the device has no PiP.
-    @discardableResult
-    func startPictureInPicture() -> Bool {
-        pictureInPicture.start()
     }
 
     // MARK: Dash
@@ -664,12 +639,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func show(_ data: Data, codec: VideoCodec) {
         guard isRunning else { return }
-        // In the background nothing is on screen unless PiP is carrying the picture; otherwise skip
-        // the decoding work (the dash is fed separately and keeps going).
-        guard appActive || pictureInPicture.canKeepSessionInBackground else { return }
+        // In the background nothing is on screen: skip the decoding work (the dash is fed
+        // separately and keeps going).
+        guard appActive else { return }
         do {
             try surface.enqueue(accessUnit: data, codec: codec)
-            pictureInPicture.sourceMayBeReady()
             if case .starting = phase {
                 phase = .running
                 EventLog.record("CARPLAY", "CarPlay picture on the phone.")
@@ -686,7 +660,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             else { attemptAutoStart() }
             return
         }
-        pictureInPicture.returnedToForeground()
         surface.resumeAfterBackground(skippedFrames: true)
         receiver.requestKeyFrame(reason: "app back in front")
     }

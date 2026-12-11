@@ -12,7 +12,7 @@ import AVFoundation
 /// It uses `AVAudioPlayer` rather than a second
 /// `AVAudioEngine`: an extra engine that restarted on configuration changes stalled every CarPlay
 /// audio stream SETUP for ~8 s and broke the connection. It never changes an audio session
-/// category that CarPlay audio or PiP has already chosen.
+/// category that CarPlay audio has already chosen.
 ///
 /// The shared audio session is the weak point: when the last CarPlay audio stream ends (a
 /// navigation prompt, paused music) `CarPlayAudio` used to deactivate the session, which also

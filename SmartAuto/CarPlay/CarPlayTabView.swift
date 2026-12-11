@@ -10,8 +10,6 @@ struct CarPlayTabView: View {
     @State private var showsCarPlay = false
     @State private var showsWiFiScanner = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
-    @AppStorage(CarPlayDash.audioKey) private var audio = true
-    @AppStorage(CarPlayDash.pipKey) private var pictureInPicture = CarPlayDash.defaultPiP
     @AppStorage(CarPlayDash.rhdKey) private var rightHandDrive = false
     @AppStorage(CarPlayDash.bottomBarKey) private var bottomStatusBar = false
     @AppStorage(CarPlayVehicleButton.enabledKey) private var vehicleButton = true
@@ -180,8 +178,6 @@ struct CarPlayTabView: View {
         AppPanel {
             VStack(alignment: .leading, spacing: 14) {
                 AppSectionTitle(title: String(localized: "การส่งภาพ"))
-                Toggle("เสียงผ่าน CarPlay", isOn: $audio)
-                Divider()
                 Toggle("ส่งภาพ CarPlay ตรง ไม่แปลง", isOn: $passthrough)
                 Text(passthrough
                      ? String(localized: "เบาเครื่องกว่า แต่จอรถบางรุ่นอาจไม่แสดงภาพ ถ้าจอดำให้ปิดตัวเลือกนี้")
@@ -203,10 +199,6 @@ struct CarPlayTabView: View {
                     Text("กลางคืน").tag(2)
                 }
                 .pickerStyle(.segmented)
-                Divider()
-                Toggle("ภาพต่อเนื่อง (PiP) ตอนล็อกจอ", isOn: $pictureInPicture)
-                Text("คง CarPlay ไว้บนหน้าล็อกเครื่องเมื่อออกจากหน้า CarPlay")
-                    .font(.footnote).foregroundStyle(.secondary)
                 Divider()
                 Toggle("ปุ่มรถบนหน้า CarPlay", isOn: $vehicleButton)
                 Text("ปุ่มไอคอนรถบนหน้าแรกของ CarPlay แตะเพื่อกลับออกจากหน้า CarPlay (มีผลเมื่อเริ่มใหม่)")
@@ -408,12 +400,11 @@ private struct CarPlayScreen: View {
         .onChange(of: carPlay.exitFullscreenRequests) { _ in dismiss() }
     }
 
-    /// The control panel along the side, like CarWithin's bar: exit and PiP on top, then the CarPlay
+    /// The control panel along the side, like CarWithin's bar: exit on top, then the CarPlay
     /// knob and media/phone keys. The dash mirrors the picture; these keys act for both.
     private var controlBar: some View {
         VStack(spacing: 12) {
             iconButton("chevron.down", tint: Color(white: 0.26)) { dismiss() }
-            iconButton("pip.enter", tint: Color(white: 0.26)) { carPlay.startPictureInPicture() }
             Divider().frame(width: 28).overlay(Color.white.opacity(0.2))
             control(.home)
             control(.back)
