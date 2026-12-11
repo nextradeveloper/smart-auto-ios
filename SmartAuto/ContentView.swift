@@ -142,6 +142,8 @@ private struct VehicleDashboardView: View {
     @State private var pendingCommand: VehicleCommand?
     /// Reading the official app's share QR code, which carries the Bluetooth password.
     @State private var scansShareCode = false
+    /// Tyres and the rest from the dash.
+    @State private var showsBikeData = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(bluetooth: VehicleBluetoothMonitor, parking: ParkingSpotTracker) {
@@ -168,6 +170,17 @@ private struct VehicleDashboardView: View {
         .sheet(isPresented: $showsStylePicker) {
             VehicleStylePicker()
                 .environmentObject(model)
+        }
+        .sheet(isPresented: $showsBikeData) {
+            NavigationStack {
+                BikeDataView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("เสร็จ") { showsBikeData = false }
+                        }
+                    }
+            }
+            .environmentObject(model)
         }
         .onAppear { configureBluetooth() }
         .onChange(of: model.vehicle?.carCode) { _ in configureBluetooth() }
@@ -238,6 +251,7 @@ private struct VehicleDashboardView: View {
                 connectionStrip
                 vehicleImage(height: artworkHeight)
                 if dynamicTypeSize.isAccessibilitySize { accessibleStatus } else { statusBar(compact: compact) }
+                BikeDataStrip { showsBikeData = true }
                 if dynamicTypeSize.isAccessibilitySize { controlGrid } else { controlWheel(diameter: compact ? 210 : 236) }
                 searchButton
                 if !compact { lastUpdate }
@@ -1074,12 +1088,6 @@ private struct AccountView: View {
                         ConnectionDiagnosticsView(bluetooth: bluetooth, carPlay: carPlay)
                     } label: {
                                 accountRow(String(localized: "ตรวจการเชื่อมต่อ"), symbol: "antenna.radiowaves.left.and.right")
-                    }
-                            Divider().padding(.leading, 40)
-                    NavigationLink {
-                        HandlebarKeysView()
-                    } label: {
-                                accountRow(String(localized: "ปุ่มแฮนด์คุม CarPlay (BETA)"), symbol: "dpad")
                     }
                             Divider().padding(.leading, 40)
                     NavigationLink {

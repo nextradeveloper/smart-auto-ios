@@ -25,9 +25,9 @@ struct HandlebarKeysView: View {
             if installed {
                 if monitor.needsUpdate {
                     Section {
-                        Button("อัปเดตตัวส่งปุ่มบนจอ") { flow = .setup }
+                        Button("อัปเดตตัวส่งปุ่มและข้อมูลบนจอ") { flow = .setup }
                     } footer: {
-                        Text("รุ่นใหม่บอกแอปได้ว่าจออยู่หน้าตั้งค่าหรือไม่ ปุ่มจะได้ไม่สั่ง CarPlay ระหว่างนั้น")
+                        Text("รุ่นใหม่ส่งเลขไมล์ ลมยาง และข้อมูลรถจากจอมาที่แอป และบอกได้ว่าจออยู่หน้าตั้งค่า ปุ่มจะได้ไม่สั่ง CarPlay ระหว่างนั้น")
                     }
                 }
                 Section {
@@ -130,9 +130,11 @@ final class HandlebarKeysMonitor: ObservableObject {
         link = .offline
         guard on else { return }
         let client = DashKeyClient()
+        let feed = BikeDataFeed()
         client.onLink = { [weak self] in self?.link = $0 }
         client.onMessage = { [weak self] message in
             if case let .hello(version) = message { self?.needsUpdate = version < DashKeyClient.currentVersion }
+            feed.receive(message)
         }
         client.start()
         self.client = client

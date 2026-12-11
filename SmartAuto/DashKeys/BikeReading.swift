@@ -1,0 +1,215 @@
+import Foundation
+
+/// What the dash knows of the bike, from zt_keyd 3's DATA line (Zontes project:
+/// tools/zt_keyd/zt_keyd.c and analysis/reports/MCU_SERIAL_PROTOCOL.md). Raw values as the MCU
+/// sends them, turned into units here; a value the line leaves out stays nil.
+struct BikeReading: Codable, Equatable {
+    var odometerKm: Double?
+    var tripKm: Double?
+    var rangeKm: Int?
+    /// Fuel gauge bars 1–8; 0 is the fuel warning.
+    var fuelBars: Int?
+    /// Coolant gauge bars 1–8; 7 is warm, 8 is overheating.
+    var coolantBars: Int?
+    var batteryVolts: Double?
+    /// The dash shows miles (the values here stay in km).
+    var dashInMiles: Bool?
+    /// The dash's "distance before maintenance".
+    var serviceKm: Int?
+    var altitude: Int?
+    /// The tyre sensors report only after the bike has passed 30 km/h; until then these are nil.
+    var front: TyreReading?
+    var rear: TyreReading?
+
+    static let fuelBarCount = 8
+    static let coolantBarCount = 8
+
+    init() {}
+
+    /// From the fields of one DATA line: `odo=123456 trip=4295 tpf=230 ...`.
+    init(fields: [String: String], at date: Date = Date()) {
+        func int(_ key: String) -> Int? { fields[key].flatMap { Int($0) } }
+        if let odo = int("odo"), odo > 0 { odometerKm = Double(odo) / 10 }
+        if let trip = int("trip") { tripKm = Double(trip) / 10 }
+        rangeKm = int("range")
+        if let fuel = int("fuel"), (0 ... Self.fuelBarCount).contains(fuel) { fuelBars = fuel }
+        if let temp = int("temp"), (1 ... Self.coolantBarCount).contains(temp) { coolantBars = temp }
+        if let volt = int("volt"), volt > 0 { batteryVolts = Double(volt) / 10 }
+        dashInMiles = int("miles").map { $0 != 0 }
+        if let service = int("svc"), service > 0 { serviceKm = service }
+        altitude = int("alt")
+        if let kPa = int("tpf"), let raw = int("ttf") { front = TyreReading(kPa: kPa, celsius: raw - 50, seen: date) }
+        if let kPa = int("tpr"), let raw = int("ttr") { rear = TyreReading(kPa: kPa, celsius: raw - 50, seen: date) }
+    }
+
+    /// A newer reading on top of this one. Tyre values the new one lacks (sensors asleep after
+    /// a stop) are kept, with the time they were last seen.
+    func merged(with new: BikeReading) -> BikeReading {
+        var result = new
+        if result.front == nil { result.front = front }
+        if result.rear == nil { result.rear = rear }
+        return result
+    }
+
+    var hasTyres: Bool { front != nil || rear != nil }
+}
+
+struct TyreReading: Codable, Equatable {
+    var kPa: Int
+    var celsius: Int
+    var seen: Date
+}
+
+enum TyrePosition: String, CaseIterable, Identifiable {
+    case front, rear
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .front: String(localized: "ยางหน้า")
+        case .rear: String(localized: "ยางหลัง")
+        }
+    }
+
+    /// The 368G owner's manual (6-34): 230 kPa (33 psi) front and rear, cold.
+    static let manualKPa = 230
+}
+
+enum TyreStatus: Equatable {
+    case waiting, normal, low, veryLow, high
+
+    /// Against the recommended cold pressure: under 90 % is low, under 80 % very low, over
+    /// 120 % high (a hot tyre reads about a tenth above its cold pressure).
+    init(kPa: Int?, target: Int) {
+        guard let kPa, target > 0 else { self = .waiting; return }
+        let ratio = Double(kPa) / Double(target)
+        if ratio < 0.8 { self = .veryLow }
+        else if ratio < 0.9 { self = .low }
+        else if ratio > 1.2 { self = .high }
+        else { self = .normal }
+    }
+
+    var title: String {
+        switch self {
+        case .waiting: String(localized: "รอเซนเซอร์")
+        case .normal: String(localized: "ปกติ")
+        case .low: String(localized: "ลมอ่อน")
+        case .veryLow: String(localized: "ลมอ่อนมาก")
+        case .high: String(localized: "ลมเกิน")
+        }
+    }
+
+    var needsAttention: Bool { self == .low || self == .veryLow || self == .high }
+}
+
+enum PressureUnit: String, CaseIterable, Identifiable {
+    case psi, bar, kPa
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .psi: "psi"
+        case .bar: "bar"
+        case .kPa: "kPa"
+        }
+    }
+
+    func value(_ kPa: Int) -> Double {
+        switch self {
+        case .psi: Double(kPa) / 6.894757
+        case .bar: Double(kPa) / 100
+        case .kPa: Double(kPa)
+        }
+    }
+
+    func format(_ kPa: Int) -> String {
+        switch self {
+        case .psi: String(format: "%.1f", value(kPa))
+        case .bar: String(format: "%.2f", value(kPa))
+        case .kPa: String(kPa)
+        }
+    }
+}
+
+/// The last reading from the dash, kept between launches: fed by CarPlay's connection to the
+/// dash and by the screens that listen to it.
+@MainActor
+final class BikeDataStore: ObservableObject {
+    /// Views read it from their property initialisers, which are not on the main actor.
+    nonisolated static let shared = BikeDataStore()
+
+    @Published private(set) var reading: BikeReading?
+    /// When the last DATA line came.
+    @Published private(set) var updated: Date?
+    /// When a zt_keyd that sends DATA was last heard from (it says ALIVE every 5 s).
+    @Published private(set) var heard: Date?
+
+    nonisolated private static let key = "dashBikeReading"
+    private struct Saved: Codable {
+        var reading: BikeReading
+        var updated: Date
+    }
+
+    private let defaults: UserDefaults
+
+    nonisolated init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        _reading = Published(initialValue: saved?.reading)
+        _updated = Published(initialValue: saved?.updated)
+    }
+
+    /// Live while the dash is connected: DATA comes only when a value changes, ALIVE every 5 s.
+    func isLive(at now: Date = Date()) -> Bool {
+        guard let heard else { return false }
+        return now.timeIntervalSince(heard) < 12
+    }
+
+    func markHeard(at date: Date = Date()) {
+        heard = date
+    }
+
+    func record(_ fields: [String: String], at date: Date = Date()) {
+        let new = BikeReading(fields: fields, at: date)
+        let merged = reading.map { $0.merged(with: new) } ?? new
+        reading = merged
+        updated = date
+        heard = date
+        if let data = try? JSONEncoder().encode(Saved(reading: merged, updated: date)) {
+            defaults.set(data, forKey: Self.key)
+        }
+    }
+
+    /// The odometer, if the dash gave it within `age` seconds.
+    func recentOdometer(within age: TimeInterval, now: Date = Date()) -> Double? {
+        guard let updated, now.timeIntervalSince(updated) <= age else { return nil }
+        return reading?.odometerKm
+    }
+}
+
+/// Passes what one connection to zt_keyd says about the bike to BikeDataStore. Only a zt_keyd
+/// that sends DATA (version 3 on) counts as live.
+@MainActor
+final class BikeDataFeed {
+    private(set) var version: Int?
+    private let store: BikeDataStore
+
+    init(store: BikeDataStore = .shared) {
+        self.store = store
+    }
+
+    var sendsData: Bool { (version ?? 0) >= BikeDataFeed.firstVersion }
+    static let firstVersion = 3
+
+    func receive(_ message: DashKeyMessage) {
+        switch message {
+        case let .hello(version):
+            self.version = version
+            if sendsData { store.markHeard() }
+        case let .data(fields):
+            store.record(fields)
+        default:
+            if sendsData { store.markHeard() }
+        }
+    }
+}

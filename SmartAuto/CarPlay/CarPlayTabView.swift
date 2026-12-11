@@ -23,6 +23,7 @@ struct CarPlayTabView: View {
                 VStack(spacing: 20) {
                     statusPanel
                     setupPanel
+                    dashExtrasPanel
                     AppSupportSection()
                     optionsPanel
                     displayPanel
@@ -154,6 +155,23 @@ struct CarPlayTabView: View {
                 }
                 .font(.subheadline)
                 .disabled(carPlay.isRunning || carPlay.isJoiningWiFi)
+            }
+        }
+    }
+
+    /// What the small program on the dash adds: the handlebar buttons in CarPlay, and the
+    /// odometer, tyres and the rest read from the dash.
+    private var dashExtrasPanel: some View {
+        AppPanel {
+            VStack(alignment: .leading, spacing: 0) {
+                AppSectionTitle(title: String(localized: "ปุ่มแฮนด์และข้อมูลรถ")).padding(.bottom, 8)
+                NavigationLink { HandlebarKeysView() } label: {
+                    toolRow(String(localized: "ปุ่มแฮนด์คุม CarPlay (BETA)"), symbol: "dpad")
+                }
+                Divider().padding(.leading, 40)
+                NavigationLink { BikeDataView() } label: {
+                    toolRow(String(localized: "ลมยางและข้อมูลรถ"), symbol: "gauge")
+                }
             }
         }
     }

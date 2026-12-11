@@ -47,6 +47,8 @@ enum DashKeyMessage: Equatable {
     case raw(UInt8)
     /// The page the dash shows, byte 20 of the MCU's frame (zt_keyd 2 and later).
     case mode(Int)
+    /// What the dash shows of the bike, `name=value` raw (zt_keyd 3 and later): BikeReading.
+    case data([String: String])
     case alive
 
     init?(line: String) {
@@ -70,6 +72,14 @@ enum DashKeyMessage: Equatable {
             self = .mode(mode)
         case ("ALIVE", 1):
             self = .alive
+        case ("DATA", 2...):
+            var fields: [String: String] = [:]
+            for word in words.dropFirst() {
+                let pair = word.split(separator: "=", maxSplits: 1).map(String.init)
+                guard pair.count == 2, !pair[0].isEmpty else { return nil }
+                fields[pair[0]] = pair[1]
+            }
+            self = .data(fields)
         default:
             return nil
         }
@@ -87,7 +97,7 @@ final class DashKeyClient {
 
     /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
     /// settings screen offers the update.
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     var onLink: ((Link) -> Void)?
     var onMessage: ((DashKeyMessage) -> Void)?

@@ -82,6 +82,8 @@ struct FuelEntryView: View {
     @State private var liters = ""
     @State private var total = ""
     @State private var odometer = ""
+    /// The odometer was filled in from the dash.
+    @State private var fromDash = false
     @State private var full = true
     @State private var fuel = FuelFill.fuels[0]
     @State private var station = ""
@@ -121,7 +123,9 @@ struct FuelEntryView: View {
                 Section {
                     numberField(String(localized: "เลขไมล์ (กม.)"), text: $odometer, field: .odometer, decimals: false)
                 } footer: {
-                    if let last = log.lastOdometer, fill == nil {
+                    if fromDash {
+                        Text("เลขไมล์จากจอรถ · ใส่ตอนเติมเต็มถังเพื่อคำนวณ กม./ลิตร")
+                    } else if let last = log.lastOdometer, fill == nil {
                         Text(String(localized: "ครั้งก่อน \(String(describing: Int(last))) กม. · ใส่ตอนเติมเต็มถังเพื่อคำนวณ กม./ลิตร"))
                     } else {
                         Text("ใส่ตอนเติมเต็มถังเพื่อคำนวณ กม./ลิตร")
@@ -181,6 +185,11 @@ struct FuelEntryView: View {
             brand = fill.shownBrand
             date = fill.date
             return
+        }
+        // the dash's odometer, read in the last half hour (CarPlay or the tyre page on the bike's Wi-Fi)
+        if let odo = BikeDataStore.shared.recentOdometer(within: 30 * 60) {
+            odometer = String(Int(odo))
+            fromDash = true
         }
         fuel = log.lastFuel
         focused = .liters

@@ -626,9 +626,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) ignored: \(reason).")
         }
         let client = DashKeyClient()
+        let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection
         client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }
         client.onMessage = { message in
             if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
+            feed.receive(message)
             router.receive(message)
         }
         client.start()
