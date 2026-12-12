@@ -23,19 +23,53 @@ struct DashModel: Identifiable, Hashable {
         DashModel(id: "150X", detail: "", supported: false),
     ]
 
-    private static let savedKey = "dashModel"
-
-    /// The model the rider said they ride, in the first-run set-up or the installer.
-    static var saved: DashModel? {
-        get { UserDefaults.standard.string(forKey: savedKey).flatMap { id in all.first { $0.id == id } } }
-        set { UserDefaults.standard.set(newValue?.id, forKey: savedKey) }
-    }
-
     /// The model whose colour the rider picked, by the Thai line-up the colour belongs to.
     static func model(of style: MotorStyle?, in catalog: [MotorCategory]) -> DashModel? {
         guard let style,
               let category = catalog.first(where: { $0.styles.contains { $0.itemCode == style.itemCode } })
         else { return nil }
         return all.first { $0.id == category.name }
+    }
+}
+
+/// The checksum identifies the Launcher file, including any theme. It never grants install access.
+struct DashVariant: Equatable {
+    static let checksumCommand = "md5sum /usr/bin/Launcher"
+    let model: DashModel
+    let checksum: String
+
+    init?(model: DashModel, checksum: String) {
+        guard checksum.utf8.count == 32, checksum.utf8.allSatisfy({
+            (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
+        }) else { return nil }
+        self.model = model
+        self.checksum = checksum.lowercased()
+    }
+
+    init?(model: DashModel, output: String) {
+        for line in output.split(whereSeparator: { $0.isNewline }) {
+            let words = line.split(whereSeparator: { $0.isWhitespace })
+            if words.count == 2, words[1] == "/usr/bin/Launcher",
+               let variant = Self(model: model, checksum: String(words[0])) {
+                self = variant
+                return
+            }
+        }
+        return nil
+    }
+
+    var reportKey: String { "\(model.reportKey)-fw-\(checksum)" }
+}
+
+/// The last definitive result for a particular sender build. A new install always checks again.
+enum DashCompatibility: String, Codable {
+    case compatible, unsupported
+
+    init?(verdict: String) {
+        switch verdict {
+        case "OK check": self = .compatible
+        case "FAIL unsupported": self = .unsupported
+        default: return nil
+        }
     }
 }

@@ -67,4 +67,39 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertEqual(pending.first { $0.file.lastPathComponent == plain.lastPathComponent }?.model.id, "368G")
         XCTAssertEqual(pending.first { $0.file.lastPathComponent == etc.lastPathComponent }?.model.id, "368G ETC (2026)")
     }
+
+    func testCompatibilityComesFromLastVerdictOnly() throws {
+        let model = try XCTUnwrap(DashModel.all.first { $0.id == "368G" })
+        let hash = "0123456789ABCDEF0123456789ABCDEF"
+        let output = "md5sum /usr/bin/Launcher\n\(hash)  /usr/bin/Launcher\nFAIL unsupported\n"
+        let variant = try XCTUnwrap(DashVariant(model: model, output: output))
+        XCTAssertEqual(variant.reportKey, "368G-fw-" + hash.lowercased())
+        XCTAssertEqual(DashCompatibility(verdict: HandlebarKeysSetup.verdict(output)), .unsupported)
+        XCTAssertEqual(DashCompatibility(verdict: "OK check"), .compatible)
+        XCTAssertNil(DashCompatibility(verdict: "FAIL starting"))
+        XCTAssertNil(DashCompatibility(verdict: "OK install"))
+        XCTAssertNil(DashVariant(model: model, output: "\(hash)  /other"))
+        XCTAssertNil(DashVariant(model: model, output: "err  /usr/bin/Launcher"))
+        XCTAssertNil(DashVariant(model: model, checksum: String(repeating: "g", count: 32)))
+    }
+
+    func testOfflineReportRetainsExactModelAndLauncherAcrossRetries() throws {
+        var keys = Set<String>()
+        for model in DashModel.all {
+            for digit in ["0", "a"] {
+                let variant = try XCTUnwrap(DashVariant(model: model, checksum: String(repeating: digit, count: 32)))
+                XCTAssertTrue(keys.insert(variant.reportKey).inserted)
+                XCTAssertNotEqual(variant.reportKey, model.reportKey)
+                let file = DashReports.folder.appendingPathComponent("dash-\(variant.reportKey)-20261213-215500.zip")
+                let report = try XCTUnwrap(DashReports.Report(file: file))
+                XCTAssertEqual(report.model, model)
+                XCTAssertEqual(report.key, variant.reportKey)
+                XCTAssertNotNil((report.key + ".zip").range(of: #"^[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.zip$"#, options: .regularExpression))
+            }
+        }
+        for name in ["dash-368G-fw-x-20261213-215500.zip", "dash-unknown-20261213-215500.zip",
+                     "dash-368G-20261213-invalid.zip", "dash-368G-20261213-215500.txt"] {
+            XCTAssertNil(DashReports.Report(file: DashReports.folder.appendingPathComponent(name)))
+        }
+    }
 }

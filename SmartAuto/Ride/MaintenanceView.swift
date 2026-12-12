@@ -6,8 +6,8 @@ struct MaintenanceView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @ObservedObject private var store = BikeDataStore.shared
     @ObservedObject private var log = MaintenanceLog.shared
-    @StateObject private var live = BikeDataLive()
-    @State private var installed = HandlebarKeys.isInstalled
+    @StateObject private var live = HandlebarKeysMonitor()
+    private var installed: Bool { store.profile.installed }
     @State private var recording = false
 
     private var odometer: Double? { store.reading?.odometerKm }
@@ -19,7 +19,7 @@ struct MaintenanceView: View {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     ServiceHero(status: status, odometer: odometer, live: store.isLive(at: context.date))
                 }
-                if !installed || live.needsUpdate || odometer == nil { requirement }
+                if !installed || store.profile.needsUpdate || odometer == nil { requirement }
                 Button {
                     recording = true
                 } label: {
@@ -55,11 +55,7 @@ struct MaintenanceView: View {
             RecordServiceSheet(log: log, suggested: status.number, odometer: odometer,
                                likely: Set(log.intervals(odometer: odometer).filter { $0.isDue || $0.isSoon }.map(\.interval.id)))
         }
-        .onAppear {
-            installed = HandlebarKeys.isInstalled
-            live.watch(installed)
-        }
-        .onDisappear { live.watch(false) }
+        .task(id: store.generation) { await live.watch() }
     }
 
     /// The schedule is the 368G's; say so when the bike is another model.
@@ -72,7 +68,7 @@ struct MaintenanceView: View {
 
     @ViewBuilder
     private var requirement: some View {
-        if !installed || live.needsUpdate {
+        if !installed || store.profile.needsUpdate {
             HStack(spacing: 12) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .foregroundStyle(AppTheme.accent)

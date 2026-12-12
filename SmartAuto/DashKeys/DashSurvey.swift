@@ -97,7 +97,7 @@ private extension Data {
 
 /// Collects what is needed to make the handlebar buttons work on another model, read-only:
 /// the dash's system details and its dashboard program without the theme, packed into one
-/// file and sent to our Supabase, one report per model. Nothing on the dash is written or changed.
+/// file and sent to our Supabase, one per model and Launcher version.
 @MainActor
 final class DashSurvey: ObservableObject {
     enum Phase: Equatable {
@@ -105,7 +105,7 @@ final class DashSurvey: ObservableObject {
         case working
         /// In Supabase: the team has this model's dash now.
         case sent
-        /// Another rider's report of this model is in already; nothing was read.
+        /// An identical model and Launcher report is already on file.
         case alreadyHave
         /// Collected, but the phone had no internet: kept, and sent later from Settings.
         case kept
@@ -125,21 +125,10 @@ final class DashSurvey: ObservableObject {
         self.model = model
     }
 
-    /// Read-only commands; their output goes into the report as it is. Nothing that holds the
-    /// owner's Wi-Fi password or the bike's binding code is read.
-    private static let commands: [String] = [
-        "uname -a",
-        "cat /proc/cpuinfo | head -n 24",
-        "head -n 3 /proc/meminfo",
+    /// Limit diagnostic metadata to OS and software versions.
+    private nonisolated static let commands: [String] = [
         "cat /etc/issue /etc/os-release /etc/version 2>/dev/null",
         "busybox 2>&1 | head -n 2",
-        "ls -l /usr/bin/Launcher; md5sum /usr/bin/Launcher",
-        "for p in $(pidof Launcher); do ls -l /proc/$p/exe; tr '\\0' ' ' < /proc/$p/cmdline; echo; grep -c . /proc/$p/maps; done",
-        "ls -l /etc/init.d/; cat /etc/init.d/rcS",
-        "mount; df",
-        "ls -l /usr/bin /usr/lib | head -n 200",
-        "ls -l /data | head -n 80",
-        "ls /dev | grep -E 'tty|fb|input' | tr '\\n' ' '",
     ]
 
     func start() {
@@ -158,17 +147,35 @@ final class DashSurvey: ObservableObject {
             .init(id: "send", title: String(localized: "ส่งให้ทีม Smart Auto")),
         ]
         let model = model
+        let generation = BikeDataStore.shared.generation
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                // one report per model: do not read a dash the team has already
-                if let have = try? await DashReports.collected(), have.contains(model.reportKey) {
-                    self.phase = .alreadyHave
-                    return
-                }
                 let shell = try await self.step("connect") { try HandlebarKeysSetup.connectToDash() }
                 defer { shell.close() }
                 self.progress = 0.05
+                let variant = try await self.step("info") {
+                    let output = try shell.run(DashVariant.checksumCommand, timeout: 60).output
+                    guard let variant = DashVariant(model: model, output: output) else {
+                        throw SetupError(String(localized: "อ่านเวอร์ชันซอฟต์แวร์จอไม่ได้ ลองอีกครั้ง"))
+                    }
+                    return variant
+                }
+                guard generation == BikeDataStore.shared.generation else { throw CancellationError() }
+                BikeDataStore.shared.remember(variant)
+                let check = BikeDataStore.shared.compatibility(of: variant)?.rawValue ?? "unknown"
+                EventLog.record("DASH_SETUP", "survey model=\(model.reportKey) launcher=\(variant.checksum.prefix(12)) check=\(check)")
+                if let pending = DashReports.pending().first(where: { $0.key == variant.reportKey }) {
+                    self.packed = pending.file
+                    self.send(pending.file)
+                    return
+                }
+                let have = try? await DashReports.collected()
+                try Task.checkCancellation()
+                if have?.contains(variant.reportKey) == true {
+                    self.phase = .alreadyHave
+                    return
+                }
                 let info = try await self.step("info") { try Self.systemInfo(shell) }
                 self.progress = 0.12
                 let program = try await self.step("program") {
@@ -176,7 +183,9 @@ final class DashSurvey: ObservableObject {
                         Task { @MainActor [weak self] in self?.progress = 0.12 + 0.8 * fraction }
                     }
                 }
-                let file = try await self.step("pack") { try Self.pack(model: model, info: info, program: program) }
+                let file = try await self.step("pack") {
+                    try Self.pack(variant: variant, check: check, info: info, program: program)
+                }
                 shell.close()   // the dash is done with; sending may need the phone off its Wi-Fi
                 self.packed = file
                 self.progress = 0.95
@@ -303,13 +312,13 @@ final class DashSurvey: ObservableObject {
         return Program(pieces: plan, bytes: out, note: "ok")
     }
 
-    /// Documents/DashReports/<model>-<time>.zip, holding info.txt, launcher.json and
+    /// Documents/DashReports/dash-<variant>-<time>.zip, holding info.txt, launcher.json and
     /// launcher.parts (the copied ranges, one after another).
-    private nonisolated static func pack(model: DashModel, info: String, program: Program) throws -> URL {
+    private nonisolated static func pack(variant: DashVariant, check: String, info: String, program: Program) throws -> URL {
         let stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX")
         stamp.dateFormat = "yyyyMMdd-HHmmss"
-        let name = "dash-\(model.reportKey)-\(stamp.string(from: Date()))"
+        let name = "dash-\(variant.reportKey)-\(stamp.string(from: Date()))"
         let reports = DashReports.folder
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
@@ -319,7 +328,8 @@ final class DashSurvey: ObservableObject {
 
         let app = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        try ("model \(model.id)\napp \(app) (\(build))\n\n" + info)
+        let details = "launcherMD5 \(variant.checksum)\nsender \(DashKeyClient.currentVersion)\nlastCheck \(check)"
+        try ("model \(variant.model.id)\napp \(app) (\(build))\n\(details)\n\n" + info)
             .write(to: folder.appendingPathComponent("info.txt"), atomically: true, encoding: .utf8)
         var manifest: [String: Any] = ["path": "/usr/bin/Launcher", "note": program.note]
         if let pieces = program.pieces {
@@ -436,7 +446,7 @@ struct DashSurveyView: View {
         case .intro: String(localized: "ช่วยเก็บข้อมูลจอ \(survey.model.id)")
         case .working: String(localized: "กำลังอ่านข้อมูลจอ")
         case .sent: String(localized: "ส่งข้อมูลแล้ว ขอบคุณ")
-        case .alreadyHave: String(localized: "ได้ข้อมูลรุ่นนี้แล้ว")
+        case .alreadyHave: String(localized: "มีข้อมูลจอเวอร์ชันนี้แล้ว")
         case .kept: String(localized: "เก็บข้อมูลไว้ในเครื่องแล้ว")
         case .failed: String(localized: "ไม่สำเร็จ")
         }
@@ -449,11 +459,11 @@ struct DashSurveyView: View {
         case .working:
             String(localized: "เปิดกุญแจค้างไว้")
         case .sent:
-            String(localized: "จะแจ้งเมื่อรองรับแล้ว")
+            String(localized: "ทีมได้รับข้อมูลสำหรับตรวจสอบแล้ว")
         case .alreadyHave:
-            String(localized: "ทีมกำลังทำให้รุ่นนี้")
+            String(localized: "ไม่ต้องส่งข้อมูลซ้ำ")
         case .kept:
-            String(localized: "ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
+            String(localized: "เมื่อมีอินเทอร์เน็ต เปิดหน้าปุ่มแฮนด์อีกครั้งเพื่อส่งข้อมูล")
         case let .failed(reason):
             reason
         }
@@ -468,8 +478,8 @@ struct DashSurveyView: View {
                         detail: String(localized: "ไม่เปลี่ยนอะไรบนจอ"))
                 FactRow(symbol: "cpu", title: String(localized: "ข้อมูลระบบและโปรแกรมหน้าปัด"),
                         detail: String(localized: "ไม่รวมรูปธีมและรหัส Wi-Fi"))
-                FactRow(symbol: "person.fill.checkmark", title: String(localized: "รุ่นละคันเดียว"),
-                        detail: String(localized: "ส่งตรงถึงทีม"))
+                FactRow(symbol: "person.fill.checkmark", title: String(localized: "ส่งครั้งเดียวต่อรุ่นและเวอร์ชันจอ"),
+                        detail: String(localized: "ถ้าออฟไลน์ แอปจะเก็บไว้ส่งภายหลัง"))
             }
             .frame(maxWidth: 340, alignment: .leading)
         case .working, .failed, .kept:
@@ -484,7 +494,7 @@ struct DashSurveyView: View {
         VStack(spacing: 4) {
             switch survey.phase {
             case .intro:
-                Button("เริ่มเก็บข้อมูล") { survey.start() }
+                Button("เก็บและส่งให้ทีม Smart Auto") { survey.start() }
                     .buttonStyle(VehicleActionStyle())
                 Text("ต่อ Wi-Fi ของรถก่อนเริ่ม")
                     .font(.footnote)

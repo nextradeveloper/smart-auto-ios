@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What the dash knows of the bike, from zt_keyd 3's DATA line (Zontes project:
@@ -218,7 +219,26 @@ final class BikeDataStore: ObservableObject {
     /// When a zt_keyd that sends DATA was last heard from (it says ALIVE every 5 s).
     @Published private(set) var heard: Date?
 
-    nonisolated private static let key = "dashBikeReading"
+    /// Never associate the old phone-wide cache with a bike on a guess.
+    @Published private(set) var generation = UUID()
+    @Published private(set) var profile = Profile()
+    private var vehicle: String?
+    private var liveSource: UUID?
+
+    struct Profile: Codable, Equatable {
+        var modelID: String?
+        var installed = false
+        var senderVersion: Int?
+        var launcher: String?
+
+        var model: DashModel? { DashModel.all.first { $0.id == modelID } }
+        var variant: DashVariant? {
+            guard let model, let launcher else { return nil }
+            return DashVariant(model: model, checksum: launcher)
+        }
+        var needsUpdate: Bool { senderVersion.map { $0 < DashKeyClient.currentVersion } ?? false }
+    }
+
     private struct Saved: Codable {
         var reading: BikeReading
         var updated: Date
@@ -228,9 +248,65 @@ final class BikeDataStore: ObservableObject {
 
     nonisolated init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
-        _reading = Published(initialValue: saved?.reading)
-        _updated = Published(initialValue: saved?.updated)
+    }
+
+    func selectVehicle(_ code: String?) {
+        let code = code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        let next = code.isEmpty ? nil : SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
+        guard next != vehicle else { return }
+        vehicle = next
+        generation = UUID()
+        liveSource = nil
+        heard = nil
+        let saved = next.flatMap { defaults.data(forKey: "dashBikeReading." + $0) }
+            .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        reading = saved?.reading
+        updated = saved?.updated
+        profile = next.flatMap { defaults.data(forKey: "dashProfile." + $0) }
+            .flatMap { try? JSONDecoder().decode(Profile.self, from: $0) } ?? Profile()
+    }
+
+    private func saveProfile(_ next: Profile) {
+        guard profile != next else { return }
+        profile = next
+        if let vehicle, let data = try? JSONEncoder().encode(next) {
+            defaults.set(data, forKey: "dashProfile." + vehicle)
+        }
+    }
+
+    func chooseModel(_ model: DashModel) {
+        guard model.id != profile.modelID else { return }
+        var next = profile
+        next.modelID = model.id
+        next.launcher = nil
+        saveProfile(next)
+    }
+
+    func setInstalled(_ installed: Bool, version: Int? = nil) {
+        var next = profile
+        next.installed = installed
+        next.senderVersion = installed ? version : nil
+        if !installed {
+            liveSource = nil
+            heard = nil
+            generation = UUID()
+        }
+        saveProfile(next)
+    }
+
+    /// Share only check results between matching software variants, never vehicle data.
+    func remember(_ variant: DashVariant, result: DashCompatibility? = nil) {
+        guard profile.modelID == variant.model.id else { return }
+        if let result {
+            defaults.set(result.rawValue, forKey: "dashCheck.\(DashKeyClient.currentVersion).\(variant.reportKey)")
+        }
+        var next = profile
+        next.launcher = variant.checksum
+        saveProfile(next)
+    }
+
+    func compatibility(of variant: DashVariant, sender: Int = DashKeyClient.currentVersion) -> DashCompatibility? {
+        defaults.string(forKey: "dashCheck.\(sender).\(variant.reportKey)").flatMap(DashCompatibility.init(rawValue:))
     }
 
     /// Live while the dash is connected: DATA comes only when a value changes, ALIVE every 5 s.
@@ -239,19 +315,29 @@ final class BikeDataStore: ObservableObject {
         return now.timeIntervalSince(heard) < 12
     }
 
-    func markHeard(at date: Date = Date()) {
+    func markHeard(from source: UUID, at date: Date = Date()) {
+        liveSource = source
         heard = date
     }
 
-    func record(_ fields: [String: String], at date: Date = Date()) {
+    func disconnected(_ source: UUID) {
+        guard liveSource == source else { return }
+        liveSource = nil
+        heard = nil
+    }
+
+    @discardableResult
+    func record(_ fields: [String: String], at date: Date = Date(), source: UUID = UUID()) -> Bool {
         let new = BikeReading(fields: fields, at: date)
+        guard new != BikeReading() else { return false }
         let merged = reading.map { $0.merged(with: new) } ?? new
         reading = merged
         updated = date
-        heard = date
-        if let data = try? JSONEncoder().encode(Saved(reading: merged, updated: date)) {
-            defaults.set(data, forKey: Self.key)
+        markHeard(from: source, at: date)
+        if let vehicle, let data = try? JSONEncoder().encode(Saved(reading: merged, updated: date)) {
+            defaults.set(data, forKey: "dashBikeReading." + vehicle)
         }
+        return true
     }
 
     /// The odometer, if the dash gave it within `age` seconds.
@@ -267,23 +353,46 @@ final class BikeDataStore: ObservableObject {
 final class BikeDataFeed {
     private(set) var version: Int?
     private let store: BikeDataStore
+    private let generation: UUID
+    private let source = UUID()
+    private var ready = false
+    private var receivedData = false
 
     init(store: BikeDataStore = .shared) {
         self.store = store
+        generation = store.generation
     }
 
-    var sendsData: Bool { (version ?? 0) >= BikeDataFeed.firstVersion }
-    static let firstVersion = 3
+    var isCurrent: Bool { generation == store.generation }
+
+    func disconnect() {
+        version = nil
+        ready = false
+        receivedData = false
+        store.disconnected(source)
+    }
 
     func receive(_ message: DashKeyMessage) {
+        guard isCurrent else { return }
         switch message {
         case let .hello(version):
+            disconnect()
+            guard (1...DashKeyClient.currentVersion).contains(version) else { return }
             self.version = version
-            if sendsData { store.markHeard() }
+        case let .status(status):
+            guard let version else { return }
+            ready = status == .ready
+            if ready {
+                store.setInstalled(true, version: version)
+            } else {
+                receivedData = false
+                store.disconnected(source)
+            }
         case let .data(fields):
-            store.record(fields)
+            guard ready, (version ?? 0) >= 3 else { return }
+            if store.record(fields, source: source) { receivedData = true }
         default:
-            if sendsData { store.markHeard() }
+            if receivedData { store.markHeard(from: source) }
         }
     }
 }

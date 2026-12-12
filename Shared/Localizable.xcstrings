@@ -1,6 +1,286 @@
 {
   "sourceLanguage": "th",
   "strings": {
+    "ยังไม่รองรับซอฟต์แวร์จอเวอร์ชันนี้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This dash software version is not supported yet"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຍັງບໍ່ຮອງຮັບຊອບແວໜ້າປັດເວີຊັນນີ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi perisian paparan ini belum disokong"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持此版本的仪表软件"
+          }
+        }
+      }
+    },
+    "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was installed. You can send a dash report for review."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຍັງບໍ່ໄດ້ຕິດຕັ້ງ ທ່ານສົ່ງຂໍ້ມູນໜ້າປັດໃຫ້ທີມກວດສອບໄດ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada pemasangan dibuat. Anda boleh menghantar laporan paparan untuk semakan."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未安装。您可以发送仪表报告供团队检查。"
+          }
+        }
+      }
+    },
+    "อ่านเวอร์ชันซอฟต์แวร์จอไม่ได้ ลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t identify the dash software. Try again."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ອ່ານເວີຊັນຊອບແວໜ້າປັດບໍ່ໄດ້ ລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi perisian paparan tidak dapat dibaca. Cuba lagi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取仪表软件版本，请重试。"
+          }
+        }
+      }
+    },
+    "มีข้อมูลจอเวอร์ชันนี้แล้ว": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "We already have a report for this version"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ມີຂໍ້ມູນໜ້າປັດເວີຊັນນີ້ແລ້ວ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporan untuk versi ini telah diterima"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收到此版本的仪表报告"
+          }
+        }
+      }
+    },
+    "ทีมได้รับข้อมูลสำหรับตรวจสอบแล้ว": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The team received your report for review."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ທີມໄດ້ຮັບຂໍ້ມູນເພື່ອກວດສອບແລ້ວ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasukan telah menerima laporan anda untuk semakan."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "团队已收到您的报告，将进行检查。"
+          }
+        }
+      }
+    },
+    "ไม่ต้องส่งข้อมูลซ้ำ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No need to send it again."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບໍ່ຕ້ອງສົ່ງຂໍ້ມູນຊ້ຳ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak perlu menghantarnya lagi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无需重复发送。"
+          }
+        }
+      }
+    },
+    "เมื่อมีอินเทอร์เน็ต เปิดหน้าปุ่มแฮนด์อีกครั้งเพื่อส่งข้อมูล": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen Handlebar Buttons when online to send the report."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເມື່ອມີອິນເຕີເນັດ ໃຫ້ເປີດໜ້າປຸ່ມແຮນອີກຄັ້ງເພື່ອສົ່ງຂໍ້ມູນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka semula Butang Hendal apabila dalam talian untuk menghantar laporan."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "联网后重新打开车把按键页面即可发送报告。"
+          }
+        }
+      }
+    },
+    "ส่งครั้งเดียวต่อรุ่นและเวอร์ชันจอ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One report per model and dash version"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສົ່ງຄັ້ງດຽວຕໍ່ຮຸ່ນລົດແລະເວີຊັນໜ້າປັດ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satu laporan bagi setiap model dan versi paparan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每个车型的每个仪表版本只需发送一次"
+          }
+        }
+      }
+    },
+    "ถ้าออฟไลน์ แอปจะเก็บไว้ส่งภายหลัง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If offline, the app saves it to send later."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຖ້າອອບລາຍ ແອັບຈະເກັບໄວ້ສົ່ງພາຍຫຼັງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika di luar talian, aplikasi menyimpannya untuk dihantar kemudian."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线时将保存报告，稍后发送。"
+          }
+        }
+      }
+    },
+    "เก็บและส่งให้ทีม Smart Auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collect and send to Smart Auto"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເກັບແລະສົ່ງໃຫ້ທີມ Smart Auto"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kumpul dan hantar kepada Smart Auto"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收集并发送给 Smart Auto 团队"
+          }
+        }
+      }
+    },
     "ตำแหน่งแถบเมนู CarPlay": {
       "localizations": {
         "en": {

@@ -1,11 +1,10 @@
--- Dash data for building the handlebar-button installer on more models: one report per model.
+-- Dash compatibility reports are unique by model and Launcher checksum.
 -- Run once in Supabase › SQL Editor. The private bucket `dash-reports` is made by the app's
 -- tools (or create it: private, 40 MB limit, application/zip only).
 --
--- The app (publishable key, role anon) may only add a new file named <model>.zip. It cannot
--- read, list, replace or delete one, so the first report of a model is kept and every later
--- upload of that model fails as a duplicate. To ask for a model again, delete its file in
--- Storage › dash-reports.
+-- Current clients upload <model>-fw-<checksum>.zip. Older clients use <model>.zip.
+-- Both names fit the original insert policy. An anonymous client can add a file once.
+-- It cannot read, replace or delete a report. The RPC below returns names only.
 
 drop policy if exists "dash reports: add one per model" on storage.objects;
 create policy "dash reports: add one per model"
@@ -15,7 +14,7 @@ with check (
   and name ~ '^[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.zip$'
 );
 
--- Which models are in already, so the app does not ask riders for those. Names only.
+-- Keep the original RPC for older clients. New clients check the full versioned key.
 create or replace function public.dash_report_models()
 returns setof text
 language sql

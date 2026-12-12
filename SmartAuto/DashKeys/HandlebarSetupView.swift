@@ -90,7 +90,7 @@ struct HandlebarSetupView: View {
         case .backedUp: String(localized: "สำรองข้อมูลแล้ว")
         case .installing: String(localized: "กำลังติดตั้ง")
         case .tryIt: String(localized: "ลองกดปุ่มที่แฮนด์")
-        case .unsupported: String(localized: "จอรุ่นนี้ยังไม่รองรับ")
+        case .unsupported: String(localized: "ยังไม่รองรับซอฟต์แวร์จอเวอร์ชันนี้")
         case .failed: String(localized: "ไม่สำเร็จ")
         case .removing: String(localized: "กำลังคืนค่าเดิม")
         case .removed: String(localized: "คืนค่าเดิมแล้ว")
@@ -102,9 +102,7 @@ struct HandlebarSetupView: View {
         case .chooseModel:
             String(localized: "เลือกให้ตรงกับรถของคุณ")
         case .notYet:
-            model.chosenIsCollected
-                ? String(localized: "ทีมกำลังทำให้รุ่นนี้")
-                : String(localized: "ส่งข้อมูลจอให้ทีม เพื่อให้รองรับรุ่นของคุณ")
+            String(localized: "ส่งข้อมูลจอให้ทีม เพื่อให้รองรับรุ่นของคุณ")
         case .intro:
             String(localized: "MOD เลื่อน · SET เลือก")
         case .preparing, .installing, .removing:
@@ -114,7 +112,7 @@ struct HandlebarSetupView: View {
         case .tryIt:
             tryItMessage
         case .unsupported:
-            String(localized: "ซอฟต์แวร์จอไม่ตรงกับที่รองรับ ไม่ได้ติดตั้ง")
+            String(localized: "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
         case let .failed(reason):
             reason
         case .removed:
@@ -143,7 +141,13 @@ struct HandlebarSetupView: View {
     private var detail: some View {
         switch model.phase {
         case .chooseModel:
-            DashModelList(selected: model.dashModel, collected: model.collectedModels) { model.choose($0) }
+            DashModelList(selected: model.dashModel) { model.choose($0) }
+        case .unsupported:
+            if let variant = model.variant {
+                Text(verbatim: "\(variant.model.id) · Launcher \(variant.checksum.prefix(12))")
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+            }
         case .notYet:
             EmptyView()
         case .intro:
@@ -186,13 +190,8 @@ struct HandlebarSetupView: View {
             case .chooseModel:
                 EmptyView()
             case .notYet:
-                if model.chosenIsCollected {
-                    Button("ปิด") { dismiss() }
-                        .buttonStyle(VehicleActionStyle())
-                } else {
-                    Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
-                        .buttonStyle(VehicleActionStyle())
-                }
+                Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
+                    .buttonStyle(VehicleActionStyle())
                 Button("เลือกรุ่นอื่น") { model.chooseAgain() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .intro:
@@ -213,8 +212,10 @@ struct HandlebarSetupView: View {
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             case .unsupported:
-                Button("ปิด") { dismiss() }
+                Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
                     .buttonStyle(VehicleActionStyle())
+                Button("ปิด") { dismiss() }
+                    .buttonStyle(SetupSecondaryButtonStyle())
             case .failed:
                 Button("ลองอีกครั้ง") { model.tryAgain() }
                     .buttonStyle(VehicleActionStyle())
@@ -627,8 +628,6 @@ struct SetupSecondaryButtonStyle: ButtonStyle {
 /// The Thai line-up, each with its picture; models the installer cannot do yet say so.
 struct DashModelList: View {
     var selected: DashModel?
-    /// Models whose dash data the team has (DashModel.reportKey).
-    var collected: Set<String>?
     let choose: (DashModel) -> Void
     private static let pictures: [String: URL] = Dictionary(
         ThaiMotorCatalog.bundledCategories().compactMap { category in category.styles.first.map { (category.name, $0.imageURL) } },
@@ -664,11 +663,7 @@ struct DashModelList: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("ZONTES \(dash.id)")
                     .font(.headline)
-                if !dash.supported, collected?.contains(dash.reportKey) == true {
-                    Text("กำลังทำ")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else if !dash.supported {
+                if !dash.supported {
                     Text("ยังไม่รองรับ")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

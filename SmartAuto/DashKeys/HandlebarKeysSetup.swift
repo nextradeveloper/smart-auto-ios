@@ -85,13 +85,14 @@ final class HandlebarKeysSetup: ObservableObject {
     @Published private(set) var link: DashKeyClient.Link = .offline
     @Published private(set) var lastKey: HandlebarKey?
     @Published private(set) var presses = 0   // changes with every press, for the animation
-    @Published private(set) var dashModel: DashModel? = DashModel.saved
-    /// Models whose dash report the team has (DashModel.reportKey); nil until known.
-    @Published private(set) var collectedModels: Set<String>?
+    @Published private(set) var dashModel: DashModel?
+    @Published private(set) var variant: DashVariant?
+    private var vehicleGeneration: UUID?
 
     let entry: HandlebarSetupEntry
     private var shell: ClusterShell?
     private var keys: DashKeyClient?
+    private var keyFeed: BikeDataFeed?
     private var retry: (() -> Void)?
 
     nonisolated init(entry: HandlebarSetupEntry) {
@@ -107,16 +108,13 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     func start() {
+        if vehicleGeneration != nil { return } // Returning from the report sheet.
+        let store = BikeDataStore.shared
+        vehicleGeneration = store.generation
+        dashModel = store.profile.model
         switch entry {
-        // an update of what is installed needs no new choice
         case .setup:
-            phase = HandlebarKeys.isInstalled ? .intro : .chooseModel
-            if phase == .chooseModel {
-                Task { [weak self] in
-                    let collected = try? await DashReports.collected()
-                    self?.collectedModels = collected
-                }
-            }
+            phase = store.profile.installed && dashModel?.supported == true ? .intro : .chooseModel
         case .test: showButtonTest()
         case .remove: remove()
         }
@@ -126,6 +124,9 @@ final class HandlebarKeysSetup: ObservableObject {
     func close() {
         keys?.stop()
         keys = nil
+        keyFeed?.disconnect()
+        keyFeed = nil
+        link = .offline
         guard let shell else { return }
         self.shell = nil
         let installed = phase == .tryIt
@@ -139,21 +140,23 @@ final class HandlebarKeysSetup: ObservableObject {
 
     func choose(_ model: DashModel) {
         dashModel = model
-        DashModel.saved = model
+        BikeDataStore.shared.chooseModel(model)
         phase = model.supported ? .intro : .notYet
     }
 
     func chooseAgain() { phase = .chooseModel }
 
-    /// The team has a report of the chosen model's dash already.
-    var chosenIsCollected: Bool {
-        guard let dashModel, let collectedModels else { return false }
-        return collectedModels.contains(dashModel.reportKey)
+    private func log(_ event: String) {
+        let checksum = variant.map { String($0.checksum.prefix(12)) } ?? "unknown"
+        EventLog.record("DASH_SETUP", "model=\(dashModel?.reportKey ?? "unknown") launcher=\(checksum) sender=\(DashKeyClient.currentVersion) \(event)")
     }
 
     // MARK: Setup
 
     func prepare() {
+        guard let model = dashModel, model.supported else { phase = .chooseModel; return }
+        variant = nil
+        backup = nil
         retry = { [weak self] in self?.prepare() }
         phase = .preparing
         progress = 0
@@ -174,17 +177,28 @@ final class HandlebarKeysSetup: ObservableObject {
                         Task { @MainActor [weak self] in self?.progress = 0.08 + 0.67 * fraction }
                     }
                 }
-                let check = try await perform("check") { try shell.run("sh \(DashPaths.script) check", timeout: 60).output }
-                switch Self.verdict(check) {
+                let check = try await perform("check") {
+                    try shell.run("\(DashVariant.checksumCommand); sh \(DashPaths.script) check", timeout: 120).output
+                }
+                let verdict = Self.verdict(check)
+                let result = DashCompatibility(verdict: verdict)
+                variant = DashVariant(model: model, output: check)
+                if let variant, vehicleGeneration == BikeDataStore.shared.generation {
+                    BikeDataStore.shared.remember(variant, result: result)
+                }
+                let outcome = result?.rawValue ?? (verdict == "FAIL starting" ? "starting" : "failed")
+                log("check=\(outcome)")
+                switch verdict {
                 case "OK check":
                     break
                 case "FAIL unsupported":
+                    close()
                     phase = .unsupported
                     return
                 case "FAIL starting":
                     throw SetupError(String(localized: "หน้าปัดยังเปิดไม่เสร็จ รอสักครู่แล้วลองอีกครั้ง"))
                 default:
-                    throw SetupError(String(localized: "ตรวจรุ่นจอไม่สำเร็จ (\(Self.verdict(check)))"))
+                    throw SetupError(String(localized: "ตรวจรุ่นจอไม่สำเร็จ (\(verdict))"))
                 }
                 progress = 0.85
                 let record = try await perform("backup") { try shell.run("sh \(DashPaths.script) backup", timeout: 120).output }
@@ -199,6 +213,7 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     func install() {
+        guard phase == .backedUp, backup != nil, vehicleGeneration == BikeDataStore.shared.generation else { return }
         guard let shell else { return prepare() }
         retry = { [weak self] in self?.prepare() }
         phase = .installing
@@ -213,10 +228,13 @@ final class HandlebarKeysSetup: ObservableObject {
                 let out = try await perform("install") { try shell.run("sh \(DashPaths.script) install", timeout: 120).output }
                 guard Self.verdict(out) == "OK install" else { throw SetupError(Self.reason(out)) }
                 installed = true
-                HandlebarKeys.isInstalled = true
+                if vehicleGeneration == BikeDataStore.shared.generation {
+                    BikeDataStore.shared.setInstalled(true)
+                }
                 progress = 0.5
                 mark("verify", .running)
                 try await waitUntilReading(seconds: 20)
+                log("install=ready")
                 mark("verify", .done)
                 progress = 1
                 try? await Task.sleep(nanoseconds: 600_000_000)   // let the ring finish
@@ -230,7 +248,11 @@ final class HandlebarKeysSetup: ObservableObject {
                     if let payload { try shell.put(payload.setupScript, to: DashPaths.script) }
                     return Self.verdict(try shell.run("sh \(DashPaths.script) remove", timeout: 60).output) == "OK remove"
                 }) ?? false
-                if removed { HandlebarKeys.isInstalled = false }
+                if removed, vehicleGeneration == BikeDataStore.shared.generation {
+                    BikeDataStore.shared.setInstalled(false)
+                    vehicleGeneration = BikeDataStore.shared.generation
+                }
+                log("rollback=\(removed ? "removed" : "failed")")
                 let reason = error.localizedDescription
                 fail(SetupError(removed
                     ? String(localized: "\(reason) จึงถอนออกและคืนค่าเดิมให้แล้ว")
@@ -249,9 +271,17 @@ final class HandlebarKeysSetup: ObservableObject {
     private func listen() {
         guard keys == nil else { return }
         let client = DashKeyClient()
-        client.onLink = { [weak self] in self?.link = $0 }
-        client.onMessage = { [weak self] message in
-            guard let self, case let .key(key) = message else { return }
+        let feed = BikeDataFeed()
+        keyFeed = feed
+        client.onLink = { [weak self, weak client] link in
+            guard let self, let client, self.keys === client else { return }
+            if link == .offline { feed.disconnect() }
+            self.link = link
+        }
+        client.onMessage = { [weak self, weak client] message in
+            guard let self, let client, self.keys === client else { return }
+            if self.vehicleGeneration == BikeDataStore.shared.generation { feed.receive(message) }
+            guard case let .key(key) = message else { return }
             lastKey = key
             presses += 1
         }
@@ -307,7 +337,10 @@ final class HandlebarKeysSetup: ObservableObject {
                 guard status.contains("binary none"), status.contains("init none"), status.contains("running no") else {
                     throw SetupError(String(localized: "ยังมีไฟล์ของตัวส่งปุ่มเหลือบนจอ ลองอีกครั้ง"))
                 }
-                HandlebarKeys.isInstalled = false
+                if vehicleGeneration == BikeDataStore.shared.generation {
+                    BikeDataStore.shared.setInstalled(false)
+                }
+                log("remove=verified")
                 progress = 1
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 phase = .removed
@@ -337,6 +370,8 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     private func fail(_ error: Error) {
+        let stage = steps.first { $0.state == .running || $0.state == .failed } ?? activeStep
+        log("failed=\(stage?.id ?? "prepare")")
         for index in steps.indices where steps[index].state == .running {
             steps[index].state = .failed
         }

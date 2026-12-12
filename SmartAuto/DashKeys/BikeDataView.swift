@@ -7,11 +7,11 @@ struct BikeDataView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var model: ZontesAppModel
     @ObservedObject private var store = BikeDataStore.shared
-    @StateObject private var live = BikeDataLive()
+    @StateObject private var live = HandlebarKeysMonitor()
     @AppStorage("tyreUnit") private var unitRaw = PressureUnit.psi.rawValue
     @AppStorage("tyreTargetFront") private var targetFront = TyrePosition.manualKPa
     @AppStorage("tyreTargetRear") private var targetRear = TyrePosition.manualKPa
-    @State private var installed = HandlebarKeys.isInstalled
+    private var installed: Bool { store.profile.installed }
 
     private var unit: PressureUnit { PressureUnit(rawValue: unitRaw) ?? .psi }
 
@@ -19,12 +19,12 @@ struct BikeDataView: View {
         ScrollView {
             VStack(spacing: 18) {
                 TimelineView(.periodic(from: .now, by: 5)) { context in
-                    SourceLine(store: store, installed: installed, needsUpdate: live.needsUpdate, now: context.date)
+                    SourceLine(store: store, installed: installed, needsUpdate: store.profile.needsUpdate, now: context.date)
                 }
                 TyreStage(style: model.vehicleStyle,
                           front: store.reading?.front, rear: store.reading?.rear,
                           targetFront: targetFront, targetRear: targetRear, unit: unit)
-                if !installed || live.needsUpdate { setupCard }
+                if !installed || store.profile.needsUpdate || live.link == .connected(.unsupported) { setupCard }
                 WarningLightsPanel(reading: store.reading)
                 metrics
                 targets
@@ -35,11 +35,7 @@ struct BikeDataView: View {
         .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("ลมยางและข้อมูลรถ")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            installed = HandlebarKeys.isInstalled
-            live.watch(installed)
-        }
-        .onDisappear { live.watch(false) }
+        .task(id: store.generation) { await live.watch() }
     }
 
     // MARK: Sections
@@ -128,29 +124,6 @@ struct BikeDataView: View {
         if volts >= 12.4 { return .green }
         if volts >= 12.0 { return .orange }
         return .red
-    }
-}
-
-/// Listens to the dash while the page is open, unless CarPlay already does.
-@MainActor
-final class BikeDataLive: ObservableObject {
-    @Published private(set) var needsUpdate = false
-    private var client: DashKeyClient?
-
-    nonisolated init() {}
-
-    func watch(_ on: Bool) {
-        client?.stop()
-        client = nil
-        guard on else { return }
-        let client = DashKeyClient()
-        let feed = BikeDataFeed()
-        client.onMessage = { [weak self] message in
-            if case let .hello(version) = message { self?.needsUpdate = version < DashKeyClient.currentVersion }
-            feed.receive(message)
-        }
-        client.start()
-        self.client = client
     }
 }
 

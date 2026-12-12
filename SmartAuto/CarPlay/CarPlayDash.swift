@@ -93,6 +93,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var transcoder: CarPlayTranscoder?
     /// The handlebar buttons from zt_keyd on the dash, when the rider installed it.
     private var handlebar: DashKeyClient?
+    private var handlebarFeed: BikeDataFeed?
     private let handlebarRouter = HandlebarRouter()
     /// Where the receiver queue sends each access unit.
     private let sink = VideoSink()
@@ -525,9 +526,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         transcoder = nil
         dash?.stop()
         dash = nil
-        handlebar?.stop()
-        handlebar = nil
-        handlebarRouter.reset()
+        stopHandlebar()
         keepAlive.stop()
         locationManager.stopUpdatingLocation()
         locationManager.allowsBackgroundLocationUpdates = false
@@ -580,6 +579,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                     UserDefaults.standard.set([width, height], forKey: Self.dashAreaKey)
                     transcoder.resize(width: width, height: height)
                 case .linkUp:
+                    self.startHandlebar()
                     self.updateStatus()
                     fallthrough
                 case .streamStart, .needKeyFrame:
@@ -593,17 +593,20 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         self.dash = dash
         sink.set(dash: dash, transcoder: transcoder)
         dash.start()
-        startHandlebar()
         return true
     }
 
-    /// MOD / SET read by zt_keyd (Settings › Handlebar buttons) drive CarPlay as the rider set
-    /// them, except while the dash shows its own settings. Every press is logged, used or not.
-    private func startHandlebar() {
+    private func stopHandlebar() {
         handlebar?.stop()
         handlebar = nil
+        handlebarFeed?.disconnect()
+        handlebarFeed = nil
         handlebarRouter.reset()
-        guard HandlebarKeys.isInstalled else { return }
+    }
+
+    /// Discover an existing sender only after EasyConn has confirmed the dash.
+    private func startHandlebar() {
+        guard handlebar == nil else { return }
         let router = handlebarRouter
         router.onAction = { [weak self] button, gesture, action in
             guard let self else { return }
@@ -619,14 +622,23 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         let client = DashKeyClient()
         let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection
-        client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }
-        client.onMessage = { message in
+        client.onLink = { [weak self, weak client] link in
+            guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
+            if link == .offline {
+                feed.disconnect()
+                router.reset()
+            }
+            EventLog.record("DASH", "Handlebar buttons: \(link)")
+        }
+        client.onMessage = { [weak self, weak client] message in
+            guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
             if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
             feed.receive(message)
             router.receive(message)
         }
         client.start()
         handlebar = client
+        handlebarFeed = feed
     }
 
     /// A handlebar key the dash forwarded (MOD / SET on the 368G) drives CarPlay's knob. Every key
@@ -645,6 +657,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if state != dashState { EventLog.record("STATE", "\(state.rawValue): \(text)") }
         dashState = state
         dashMessage = text
+        if state == .reconnecting { stopHandlebar() }
         if state == .reconnecting, recovery.linkLost() {
             transcoder?.setDashConnected(false)
             // A second power-off during negotiation must not let the probe's timeout end the ride.

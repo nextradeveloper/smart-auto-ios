@@ -7,13 +7,6 @@ import Network
 /// them on TCP 7790.
 enum HandlebarKeys {
     static let port: UInt16 = 7790
-    private static let installedKey = "handlebarKeysInstalled"
-
-    /// Set by the installer; CarPlay listens for the buttons only then.
-    static var isInstalled: Bool {
-        get { UserDefaults.standard.bool(forKey: installedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: installedKey) }
-    }
 
     /// The dash, found the way the CarPlay screen finds it.
     static var dashHost: String {
@@ -86,6 +79,28 @@ enum DashKeyMessage: Equatable {
     }
 }
 
+/// Require a recognised greeting and a ready sender on every TCP connection.
+struct DashSenderSession {
+    private(set) var version: Int?
+    private(set) var ready = false
+
+    mutating func accept(_ message: DashKeyMessage) -> Bool {
+        switch message {
+        case let .hello(version):
+            ready = false
+            self.version = (1...DashKeyClient.currentVersion).contains(version) ? version : nil
+            return self.version != nil
+        case let .status(status):
+            guard version != nil else { return false }
+            ready = status == .ready
+            return true
+        case .data: return ready && (version ?? 0) >= 3
+        case .mode: return ready && (version ?? 0) >= 2
+        default: return ready
+        }
+    }
+}
+
 /// Stays connected to zt_keyd while CarPlay or the button test needs it, reconnecting by itself.
 /// Callbacks come on the main queue.
 final class DashKeyClient {
@@ -107,6 +122,8 @@ final class DashKeyClient {
     private let queue = DispatchQueue(label: "smartauto.dash-keys")
     private var connection: NWConnection?
     private var buffer = Data()
+    private var session = DashSenderSession()
+    private let reconnect: Bool
     private var running = false
     private var lastHeard = Date()
     private var link: Link?
@@ -116,9 +133,10 @@ final class DashKeyClient {
     private static let silence: TimeInterval = 12
     private static let retryDelay: TimeInterval = 3
 
-    init(host: String = HandlebarKeys.dashHost, port: UInt16 = HandlebarKeys.port) {
+    init(host: String = HandlebarKeys.dashHost, port: UInt16 = HandlebarKeys.port, reconnect: Bool = true) {
         self.host = host
         self.port = port
+        self.reconnect = reconnect
     }
 
     deinit {
@@ -159,6 +177,7 @@ final class DashKeyClient {
         parameters.requiredInterfaceType = .wifi   // never try the dash's address over cellular
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
         self.connection = connection
+        session = DashSenderSession()
         buffer.removeAll()
         lastHeard = Date()
         connection.stateUpdateHandler = { [weak self, weak connection] state in
@@ -196,7 +215,7 @@ final class DashKeyClient {
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
             buffer.removeSubrange(buffer.startIndex...newline)
-            guard let message = DashKeyMessage(line: line) else { continue }
+            guard let message = DashKeyMessage(line: line), session.accept(message) else { continue }
             switch message {
             case .hello: report(.connected(nil))
             case let .status(status): report(.connected(status))
@@ -218,6 +237,7 @@ final class DashKeyClient {
         connection.cancel()
         self.connection = nil
         report(.offline)
+        guard reconnect else { return }
         queue.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in self?.connect() }
     }
 

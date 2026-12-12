@@ -323,8 +323,22 @@ Zontes project (`tools/zt_keyd/`: `zt_keyd.c`, `S97ztkeyd`, `ztkeyd_setup.sh`, `
   saved in the app's Documents/DashBackups); `remove` deletes the two files and compares the init
   scripts with the backup. A failed install or a dash that does not report `ready` within 20 s is
   rolled back.
-- **Protocol.** TCP 7790, text lines from the dash: `ZTKEYD 1`, `STATUS ready|waiting|searching|
-  unsupported`, `KEY MOD|SET|OK SHORT|LONG`, `RAW <hex>`, `ALIVE` every 5 s.
+- **Discovery.** CarPlay listens after EasyConn links. The buttons, bike data and service
+  screens also listen on the bike's Wi-Fi. Each TCP 7790 connection needs a known
+  `ZTKEYD` greeting (versions 1–4) and `STATUS ready` before the app adopts the sender.
+  Versions 1–2 provide buttons, 3 adds readings and 4 adds warning fields. Only an actual
+  reading starts live mode. A heartbeat can extend it while the same sender stays ready.
+- **Offline data.** The selected bike's normalized PKE code is hashed locally to scope the
+  model, last Launcher checksum, sender version, installation state and readings. Old global
+  readings have no vehicle identity and stay unused. A different selection invalidates old feeds.
+- **Compatibility.** Every install still requires a fresh check and backup. Its log records
+  the model, short Launcher checksum, bundled sender version and outcome. The checksum identifies
+  the complete Launcher file, so a theme change can generate a new key. Check results are cached
+  by model, checksum and sender version for diagnostics only.
+- **Reports.** After the rider opts in, the app checks for a matching queued or uploaded
+  report. It keeps unsent reports in Documents/DashReports for retry from Handlebar Buttons.
+  Storage uses `<model>-fw-<checksum>.zip`. Legacy `<model>.zip` files still work and do
+  not block new versions. No report service is needed for install or normal use.
 - **In CarPlay** (`CarPlayControl(handlebar:)`): MOD short = next item, MOD long = back, SET short
   (V1) or OK (V2) = select. SET long is not used: it opens the dash's settings menu and drops the
   CarPlay link (field test, build 125).

@@ -69,6 +69,9 @@ private struct MainShellView: View {
                 .tabItem { TabIcon.account; Text("บัญชี") }
                 .tag(3)
         }
+        .onChange(of: model.vehicle?.carCode ?? model.session?.carCode) { _ in
+            carPlay.stop()
+        }
         .tint(AppTheme.accent)
         .fullScreenCover(isPresented: Binding(
             get: { ridingWarningAccepted < AppPolicy.ridingWarningVersion },

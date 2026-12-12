@@ -15,13 +15,13 @@ enum SupabaseProject {
     }
 }
 
-/// Dash reports in Supabase Storage (bucket dash-reports): one per model, the first one sent.
+/// Dash reports in Supabase Storage (bucket dash-reports): one per model and Launcher file.
 /// A report that could not be sent (the phone had no internet on the bike's Wi-Fi) waits in
 /// Documents/DashReports until it is.
 enum DashReports {
     enum Outcome: Equatable {
         case sent
-        /// Another rider's report of this model got there first.
+        /// Another rider's report of this variant got there first.
         case alreadyHave
     }
 
@@ -30,7 +30,7 @@ enum DashReports {
             .appendingPathComponent("DashReports", isDirectory: true)
     }
 
-    /// The models a report is in for, by `DashModel.reportKey`.
+    /// Both legacy model keys and exact variant keys. Only an exact match is a duplicate.
     static func collected() async throws -> Set<String> {
         var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -43,42 +43,79 @@ enum DashReports {
         return Set(names)
     }
 
+    struct Report {
+        let file: URL
+        let model: DashModel
+        let key: String
+
+        /// Keep pre-upgrade reports deliverable without assigning them a guessed version.
+        init?(file: URL) {
+            guard file.pathExtension == "zip" else { return nil }
+            let name = file.deletingPathExtension().lastPathComponent
+            guard name.hasPrefix("dash-"), name.count > 21,
+                  String(name.suffix(16)).range(of: #"^-[0-9]{8}-[0-9]{6}$"#, options: .regularExpression) != nil
+            else { return nil }
+            let parts = String(name.dropFirst(5).dropLast(16)).components(separatedBy: "-fw-")
+            guard let model = DashModel.all.first(where: { $0.reportKey == parts[0] }) else { return nil }
+            if parts.count == 1 {
+                key = model.reportKey
+            } else if parts.count == 2, let variant = DashVariant(model: model, checksum: parts[1]) {
+                key = variant.reportKey
+            } else { return nil }
+            self.model = model
+            self.file = file
+        }
+    }
+
+    /// Settings and the survey may retry the same file at the same time.
+    private actor Uploads {
+        var active: [String: Task<Outcome, Error>] = [:]
+        func send(_ report: Report) async throws -> Outcome {
+            if let task = active[report.key] { return try await task.value }
+            let task = Task { try await DashReports.transfer(report) }
+            active[report.key] = task
+            defer { active[report.key] = nil }
+            return try await task.value
+        }
+    }
+
+    private static let uploads = Uploads()
+
     static func upload(_ file: URL, model: DashModel) async throws -> Outcome {
-        var request = SupabaseProject.request("storage/v1/object/dash-reports/\(model.reportKey).zip", method: "POST")
+        guard let report = Report(file: file), report.model == model else { throw URLError(.badURL) }
+        return try await uploads.send(report)
+    }
+
+    private static func transfer(_ report: Report) async throws -> Outcome {
+        var request = SupabaseProject.request("storage/v1/object/dash-reports/\(report.key).zip", method: "POST")
         request.setValue("application/zip", forHTTPHeaderField: "Content-Type")
         request.setValue("false", forHTTPHeaderField: "x-upsert")
         request.timeoutInterval = 180
-        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
+        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: report.file)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         if (200 ... 299).contains(http.statusCode) { return .sent }
         // Storage answers a taken name with "Duplicate" (409, sometimes inside a 400)
         let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         let error = "\(body["error"] ?? "") \(body["statusCode"] ?? "") \(body["message"] ?? "")"
-        if http.statusCode == 409 || error.contains("Duplicate") || error.contains("409") || error.contains("already exists") {
+        if [400, 409].contains(http.statusCode) && (error.contains("Duplicate") || error.contains("already exists")) {
             return .alreadyHave
         }
         throw SetupError(String(localized: "ส่งข้อมูลไม่สำเร็จ (\(http.statusCode))"))
     }
 
     /// Reports kept on the phone that have not gone out yet, with the model each is for.
-    static func pending() -> [(file: URL, model: DashModel)] {
+    static func pending() -> [Report] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        // dash-<reportKey>-yyyyMMdd-HHmmss.zip
-        return files.filter { $0.pathExtension == "zip" }.compactMap { file in
-            let name = file.deletingPathExtension().lastPathComponent
-            guard name.hasPrefix("dash-"), name.count > 5 + 16 else { return nil }
-            let key = String(name.dropFirst(5).dropLast(16))
-            return DashModel.all.first { $0.reportKey == key }.map { (file, $0) }
-        }
+        return files.compactMap(Report.init(file:))
     }
 
-    /// Sends what waits; a report Supabase already has for that model is dropped too.
+    /// Remove a queued file only after a confirmed upload or duplicate.
     @discardableResult
     static func sendPending() async -> Int {
         var sent = 0
-        for (file, model) in pending() {
-            guard let outcome = try? await upload(file, model: model) else { continue }
-            try? FileManager.default.removeItem(at: file)
+        for report in pending() {
+            guard let outcome = try? await uploads.send(report) else { continue }
+            try? FileManager.default.removeItem(at: report.file)
             if outcome == .sent { sent += 1 }
         }
         return sent

@@ -2,7 +2,15 @@ import SwiftUI
 
 /// Settings › Handlebar buttons: set up, test, remove; and whether the dash is reading them now.
 struct HandlebarKeysView: View {
-    @State private var installed = HandlebarKeys.isInstalled
+    @ObservedObject private var store = BikeDataStore.shared
+    private var installed: Bool { store.profile.installed }
+    private var unsupported: Bool {
+        if monitor.link == .connected(.ready) { return false }
+        if monitor.link == .connected(.unsupported) { return true }
+        guard let variant = store.profile.variant else { return false }
+        return store.compatibility(of: variant) == .unsupported
+    }
+    @State private var surveyModel: DashModel?
     @State private var flow: HandlebarSetupEntry?
     @State private var confirmRemove = false
     @StateObject private var monitor = HandlebarKeysMonitor()
@@ -16,14 +24,32 @@ struct HandlebarKeysView: View {
                         .scaleEffect(0.8)
                         .frame(height: 150)
                     StatusLine(installed: installed, link: monitor.link)
+                    if let version = store.profile.senderVersion {
+                        Text(verbatim: "zt_keyd v\(version)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    if let variant = store.profile.variant {
+                        Text(verbatim: "\(variant.model.id) · Launcher \(variant.checksum.prefix(12))")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .listRowBackground(Color.clear)
             }
 
+            if let model = store.profile.model, unsupported {
+                Section {
+                    Button("เก็บข้อมูลจอ") { surveyModel = model }
+                } footer: {
+                    Text("ยังไม่รองรับซอฟต์แวร์จอเวอร์ชันนี้")
+                }
+            }
+
             if installed {
-                if monitor.needsUpdate {
+                if store.profile.needsUpdate || monitor.link == .connected(.unsupported) {
                     Section {
                         Button("อัปเดตตัวส่งบนจอ") { flow = .setup }
                     } footer: {
@@ -57,16 +83,13 @@ struct HandlebarKeysView: View {
         .appListStyle()
         .navigationTitle("ปุ่มแฮนด์")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { monitor.watch(installed) }
+        .task(id: store.generation) { await monitor.watch() }
         .task {
             // a dash report collected without internet goes out now
             if !DashReports.pending().isEmpty { await DashReports.sendPending() }
         }
-        .onDisappear { monitor.watch(false) }
-        .fullScreenCover(item: $flow, onDismiss: {
-            installed = HandlebarKeys.isInstalled
-            monitor.watch(installed)
-        }) { entry in
+        .fullScreenCover(item: $surveyModel) { DashSurveyView(model: $0) }
+        .fullScreenCover(item: $flow) { entry in
             HandlebarSetupView(entry: entry)
         }
         .confirmationDialog("ถอนตัวส่งปุ่มออกจากจอ?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -96,17 +119,16 @@ private struct StatusLine: View {
     }
 
     private var text: String {
-        guard installed else { return String(localized: "ยังไม่ได้ติดตั้ง") }
         switch link {
         case .connected(.ready): return String(localized: "พร้อมใช้")
         case .connected(.unsupported): return String(localized: "ซอฟต์แวร์จอไม่รองรับ")
         case .connected: return String(localized: "รอหน้าปัดเปิด")
-        case .connecting, .offline: return String(localized: "ติดตั้งแล้ว · ต่อ Wi-Fi รถเพื่อใช้")
+        case .connecting, .offline:
+            return installed ? String(localized: "ติดตั้งแล้ว · ต่อ Wi-Fi รถเพื่อใช้") : String(localized: "ยังไม่ได้ติดตั้ง")
         }
     }
 
     private var color: Color {
-        guard installed else { return .secondary }
         switch link {
         case .connected(.ready): return .green
         case .connected(.unsupported): return .orange
@@ -115,28 +137,58 @@ private struct StatusLine: View {
     }
 }
 
-/// Listens to the dash only while the settings page shows it.
+/// Discover senders even on a fresh phone. Recheck the Wi-Fi before each new connection.
 @MainActor
 final class HandlebarKeysMonitor: ObservableObject {
     @Published private(set) var link: DashKeyClient.Link = .offline
-    /// The dash runs an older zt_keyd than the app carries.
-    @Published private(set) var needsUpdate = false
     private var client: DashKeyClient?
+    private var feed: BikeDataFeed?
+    private var watchID = UUID()
 
     nonisolated init() {}
 
-    func watch(_ on: Bool) {
+    func watch() async {
+        stop()
+        let id = UUID()
+        watchID = id
+        defer { if watchID == id { stop() } }
+        while !Task.isCancelled && watchID == id {
+            if client == nil {
+                let current = await DashWiFi.currentSSID()
+                let saved = UserDefaults.standard.string(forKey: CarPlayDash.ssidKey)
+                let known = current.map { !$0.isEmpty && (DashWiFi.isDash($0) || $0 == saved) } ?? false
+                guard !Task.isCancelled, watchID == id else { return }
+                if known { connect() }
+                else if current == nil, ReceiverConfiguration.wifiIPv4Address() != nil,
+                        await DashWiFi.gatewayIsDash(), !Task.isCancelled, watchID == id {
+                    connect()
+                }
+            }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+        }
+    }
+
+    private func stop() {
         client?.stop()
         client = nil
+        feed?.disconnect()
+        feed = nil
         link = .offline
-        guard on else { return }
-        let client = DashKeyClient()
+    }
+
+    private func connect() {
+        let client = DashKeyClient(reconnect: false)
         let feed = BikeDataFeed()
-        client.onLink = { [weak self] in self?.link = $0 }
-        client.onMessage = { [weak self] message in
-            if case let .hello(version) = message { self?.needsUpdate = version < DashKeyClient.currentVersion }
+        client.onLink = { [weak self, weak client] link in
+            guard let self, let client, self.client === client, feed.isCurrent else { return }
+            if link == .offline { self.stop() }
+            else { self.link = link }
+        }
+        client.onMessage = { [weak self, weak client] message in
+            guard let self, let client, self.client === client else { return }
             feed.receive(message)
         }
+        self.feed = feed
         client.start()
         self.client = client
     }
