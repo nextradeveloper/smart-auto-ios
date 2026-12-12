@@ -1,4 +1,3 @@
-import UIKit
 import XCTest
 @testable import SmartAuto
 
@@ -48,40 +47,24 @@ final class ThaiMotorCatalogTests: XCTestCase {
         }
     }
 
-    func test368DHasLocalArtworkAndMatchingOverlaysForEveryFinish() throws {
+    func test368DUsesTheSharedCatalogForEveryFinishAndLayer() throws {
         let models = ThaiMotorCatalog.bundledCategories()
         let model = try XCTUnwrap(models.first { $0.name == "368D" })
-        XCTAssertEqual(model.styles.count, 7)
-        XCTAssertEqual(Set(model.styles.map(\.imageURL)).count, 7)
+        XCTAssertEqual(Set(model.styles.map(\.itemCode)).count, 7)
         XCTAssertEqual(model.styles.filter { $0.name.hasPrefix("ETC") }.count, 3)
+        let roles = ["index", "small", "name", "top-view", "car-light", "cornering-lamp",
+                     "pressure-front-alert", "pressure-rear-alert", "app-component"]
         for style in model.styles {
+            let images = try XCTUnwrap(style.images)
             XCTAssertEqual(DashModel.model(of: style, in: models)?.id, "368D")
-            func size(_ key: String) throws -> CGSize {
-                let url = try XCTUnwrap(style.images?[key], "\(style.itemCode)/\(key)")
-                let file = try XCTUnwrap(ThaiMotorCatalog.localImage(for: url), url.absoluteString)
-                XCTAssertEqual(file.deletingLastPathComponent().lastPathComponent, style.itemCode)
-                let image = try VehicleArtworkStore.decode(Data(contentsOf: file), maxPixelSize: 900)
-                return image.size
+            XCTAssertEqual(images["index"], style.imageURL)
+            XCTAssertEqual(images["small"], style.thumbnailURL)
+            for role in roles {
+                let url = try XCTUnwrap(images[role], "\(style.itemCode)/\(role)")
+                XCTAssertEqual(url.scheme, "https")
+                XCTAssertEqual(url.host, ThaiMotorCatalog.remoteURL.host)
+                XCTAssertEqual(url.path, "/storage/v1/object/public/motor-images/368D/\(style.itemCode)/\(role).png")
             }
-            let main = try size("index")
-            XCTAssertEqual(try size("car-light"), main)
-            XCTAssertEqual(try size("cornering-lamp"), main)
-            let top = try size("top-view")
-            XCTAssertEqual(try size("pressure-front-alert"), top)
-            XCTAssertEqual(try size("pressure-rear-alert"), top)
         }
-    }
-
-    func testOldOrPartialPublishedCatalogKeeps368DWithoutDuplicates() throws {
-        let bundled = ThaiMotorCatalog.bundledCategories()
-        let model = try XCTUnwrap(bundled.first { $0.name == "368D" })
-        let old = bundled.filter { $0.name != model.name }
-        XCTAssertEqual(ThaiMotorCatalog.includingOfflineStyles(in: old), bundled)
-        let first = try XCTUnwrap(model.styles.first)
-        let partial = [MotorCategory(name: model.name, styles: [first])]
-        let merged = ThaiMotorCatalog.includingOfflineStyles(in: partial)
-        XCTAssertEqual(merged, [model])
-        XCTAssertEqual(ThaiMotorCatalog.includingOfflineStyles(in: merged), merged)
-        XCTAssertNil(ThaiMotorCatalog.localImage(for: URL(string: "https://example.org/368D/\(first.id)/index.png")!))
     }
 }

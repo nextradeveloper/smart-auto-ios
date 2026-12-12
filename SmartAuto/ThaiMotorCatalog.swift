@@ -36,56 +36,19 @@ enum ThaiMotorCatalog {
         if case let (data, response)? = try? await session.data(for: request),
            let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
            let categories = try? categories(from: data), !categories.isEmpty {
-            return includingOfflineStyles(in: categories)
+            return categories
         }
         let bundled = bundledCategories()
         guard !bundled.isEmpty else { throw ZontesError.invalidResponse }
         return bundled
     }
 
-    private static let bundled: [MotorCategory] = {
+    /// The copy in the app: always there, at once.
+    static func bundledCategories() -> [MotorCategory] {
         guard let url = Bundle.main.url(forResource: bundledName, withExtension: "json"),
               let data = try? Data(contentsOf: url)
         else { return [] }
         return (try? categories(from: data)) ?? []
-    }()
-
-    static func bundledCategories() -> [MotorCategory] { bundled }
-
-    /// Keep stable catalog URLs in saved choices. Resolve only paths listed in the app's own
-    /// catalog so a downloaded document cannot request arbitrary files from the bundle.
-    private static let localImages: [URL: URL] = {
-        var result: [URL: URL] = [:]
-        for style in bundled.flatMap(\.styles) {
-            guard let images = style.images else { continue }
-            for url in images.values {
-                let path = url.pathComponents.suffix(3)
-                guard path.count == 3 else { continue }
-                let folder = "MotorImages/" + path.dropLast().joined(separator: "/")
-                if let file = Bundle.main.url(forResource: url.lastPathComponent, withExtension: nil, subdirectory: folder) {
-                    result[url] = file
-                }
-            }
-        }
-        return result
-    }()
-
-    static func localImage(for url: URL) -> URL? { localImages[url] }
-
-    /// An older online list can have an empty model or only some of its colours.
-    static func includingOfflineStyles(in published: [MotorCategory]) -> [MotorCategory] {
-        var categories = published
-        let publishedCodes = Set(published.flatMap(\.styles).map(\.itemCode))
-        for (position, model) in bundled.enumerated() {
-            let missing = model.styles.filter { !publishedCodes.contains($0.itemCode) && localImage(for: $0.imageURL) != nil }
-            guard !missing.isEmpty else { continue }
-            if let index = categories.firstIndex(where: { $0.name == model.name }) {
-                categories[index] = MotorCategory(name: model.name, styles: categories[index].styles + missing)
-            } else {
-                categories.insert(MotorCategory(name: model.name, styles: missing), at: min(position, categories.count))
-            }
-        }
-        return categories
     }
 
     static func categories(from data: Data) throws -> [MotorCategory] {

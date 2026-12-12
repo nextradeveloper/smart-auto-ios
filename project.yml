@@ -27,10 +27,6 @@ targets:
     sources:
       - path: SmartAuto
       - path: Shared
-      # Keep the catalog's model/item/file paths intact for offline artwork.
-      - path: MotorImages
-        type: folder
-        buildPhase: resources
       # Vehicle actions for Siri, Shortcuts, widgets and Control Center (also in the widgets).
       - path: SmartAutoIntents
       # Software H.264 for Smart Auto's own dash screen (minih264e, CC0); see SoftH264.h.

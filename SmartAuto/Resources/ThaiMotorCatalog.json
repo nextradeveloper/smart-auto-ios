@@ -273,11 +273,14 @@
      "sourceIndexFile": "1714101064592-3122.png",
      "images": {
       "index": "368D/7644276-000101/index.png",
+      "small": "368D/7644276-000101/small.png",
+      "name": "368D/7644276-000101/name.png",
       "top-view": "368D/7644276-000101/top-view.png",
       "car-light": "368D/7644276-000101/car-light.png",
       "cornering-lamp": "368D/7644276-000101/cornering-lamp.png",
       "pressure-front-alert": "368D/7644276-000101/pressure-front-alert.png",
-      "pressure-rear-alert": "368D/7644276-000101/pressure-rear-alert.png"
+      "pressure-rear-alert": "368D/7644276-000101/pressure-rear-alert.png",
+      "app-component": "368D/7644276-000101/app-component.png"
      }
     },
     {
@@ -289,11 +292,14 @@
      "sourceIndexFile": "1714100073266-2944.png",
      "images": {
       "index": "368D/7640376-000101/index.png",
+      "small": "368D/7640376-000101/small.png",
+      "name": "368D/7640376-000101/name.png",
       "top-view": "368D/7640376-000101/top-view.png",
       "car-light": "368D/7640376-000101/car-light.png",
       "cornering-lamp": "368D/7640376-000101/cornering-lamp.png",
       "pressure-front-alert": "368D/7640376-000101/pressure-front-alert.png",
-      "pressure-rear-alert": "368D/7640376-000101/pressure-rear-alert.png"
+      "pressure-rear-alert": "368D/7640376-000101/pressure-rear-alert.png",
+      "app-component": "368D/7640376-000101/app-component.png"
      }
     },
     {
@@ -305,11 +311,14 @@
      "sourceIndexFile": "1714102223954-9454.png",
      "images": {
       "index": "368D/7645076-000101/index.png",
+      "small": "368D/7645076-000101/small.png",
+      "name": "368D/7645076-000101/name.png",
       "top-view": "368D/7645076-000101/top-view.png",
       "car-light": "368D/7645076-000101/car-light.png",
       "cornering-lamp": "368D/7645076-000101/cornering-lamp.png",
       "pressure-front-alert": "368D/7645076-000101/pressure-front-alert.png",
-      "pressure-rear-alert": "368D/7645076-000101/pressure-rear-alert.png"
+      "pressure-rear-alert": "368D/7645076-000101/pressure-rear-alert.png",
+      "app-component": "368D/7645076-000101/app-component.png"
      }
     },
     {
@@ -321,11 +330,14 @@
      "sourceIndexFile": "1714102804574-8629.png",
      "images": {
       "index": "368D/7645176-000101/index.png",
+      "small": "368D/7645176-000101/small.png",
+      "name": "368D/7645176-000101/name.png",
       "top-view": "368D/7645176-000101/top-view.png",
       "car-light": "368D/7645176-000101/car-light.png",
       "cornering-lamp": "368D/7645176-000101/cornering-lamp.png",
       "pressure-front-alert": "368D/7645176-000101/pressure-front-alert.png",
-      "pressure-rear-alert": "368D/7645176-000101/pressure-rear-alert.png"
+      "pressure-rear-alert": "368D/7645176-000101/pressure-rear-alert.png",
+      "app-component": "368D/7645176-000101/app-component.png"
      }
     },
     {
@@ -337,11 +349,14 @@
      "sourceIndexFile": "2dc5b46005d7496681fe1a0838eab9e0.png",
      "images": {
       "index": "368D/7646076-000202/index.png",
+      "small": "368D/7646076-000202/small.png",
+      "name": "368D/7646076-000202/name.png",
       "top-view": "368D/7646076-000202/top-view.png",
       "car-light": "368D/7646076-000202/car-light.png",
       "cornering-lamp": "368D/7646076-000202/cornering-lamp.png",
       "pressure-front-alert": "368D/7646076-000202/pressure-front-alert.png",
-      "pressure-rear-alert": "368D/7646076-000202/pressure-rear-alert.png"
+      "pressure-rear-alert": "368D/7646076-000202/pressure-rear-alert.png",
+      "app-component": "368D/7646076-000202/app-component.png"
      }
     },
     {
@@ -353,11 +368,14 @@
      "sourceIndexFile": "def1570bb2d94235ae122869cc2bc9c2.png",
      "images": {
       "index": "368D/7644276-001102/index.png",
+      "small": "368D/7644276-001102/small.png",
+      "name": "368D/7644276-001102/name.png",
       "top-view": "368D/7644276-001102/top-view.png",
       "car-light": "368D/7644276-001102/car-light.png",
       "cornering-lamp": "368D/7644276-001102/cornering-lamp.png",
       "pressure-front-alert": "368D/7644276-001102/pressure-front-alert.png",
-      "pressure-rear-alert": "368D/7644276-001102/pressure-rear-alert.png"
+      "pressure-rear-alert": "368D/7644276-001102/pressure-rear-alert.png",
+      "app-component": "368D/7644276-001102/app-component.png"
      }
     },
     {
@@ -369,11 +387,14 @@
      "sourceIndexFile": "21091437263d4d758d07fc3fd481d3e2.png",
      "images": {
       "index": "368D/7640776-000402/index.png",
+      "small": "368D/7640776-000402/small.png",
+      "name": "368D/7640776-000402/name.png",
       "top-view": "368D/7640776-000402/top-view.png",
       "car-light": "368D/7640776-000402/car-light.png",
       "cornering-lamp": "368D/7640776-000402/cornering-lamp.png",
       "pressure-front-alert": "368D/7640776-000402/pressure-front-alert.png",
-      "pressure-rear-alert": "368D/7640776-000402/pressure-rear-alert.png"
+      "pressure-rear-alert": "368D/7640776-000402/pressure-rear-alert.png",
+      "app-component": "368D/7640776-000402/app-component.png"
      }
     }
    ]

@@ -16,21 +16,6 @@ final class VehicleLoadingTests: XCTestCase {
                         updatedAt: "", location: nil)
     }
 
-    func test368DAccountArtworkResolvesLocallyBeforeOpeningThePicker() async throws {
-        let style = try XCTUnwrap(ThaiMotorCatalog.bundledCategories().first { $0.name == "368D" }?.styles.first)
-        let original = try XCTUnwrap(URL(string: "https://www.sharpon.com/Tayoimg/GX/Box/MotorPic/\(style.artworkFile)"))
-        let vehicle = VehicleSnapshot(carCode: UUID().uuidString, mcuID: "", name: "368D", remarkName: "",
-                                      imageURL: original, isOnline: false, isLocked: nil, fuelPercent: nil,
-                                      rangeKilometers: nil, batteryVoltage: nil, frontTireKPa: nil, rearTireKPa: nil,
-                                      maintenanceKilometers: nil, satelliteCount: nil, updatedAt: "", location: nil)
-        let model = ZontesAppModel(session: session, automaticallyRefresh: false) { _ in vehicle }
-        await model.refresh()
-        XCTAssertTrue(model.motorCatalog.isEmpty)
-        XCTAssertEqual(model.vehicleStyle, style)
-        XCTAssertEqual(model.vehicleImageURL, style.imageURL)
-        XCTAssertNotNil(ThaiMotorCatalog.localImage(for: try XCTUnwrap(model.vehicleImageURL)))
-    }
-
     func testForegroundAndBackgroundRefreshDoNotOverlap() async {
         let started = expectation(description: "Request started")
         var requests = 0
