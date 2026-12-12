@@ -54,6 +54,7 @@ final class CarPlayTranscoder {
     private var timer: DispatchSourceTimer?
 
     private let lock = NSLock()
+    private var linkGeneration = 0 // guarded by `lock`
     private var latest: CVPixelBuffer? // guarded by `lock`
     private var fresh = false // guarded by `lock`
     private var keyFrameRequested = true // guarded by `lock`
@@ -64,7 +65,7 @@ final class CarPlayTranscoder {
     private var parameters = VideoParameterSets(codec: .h264)
     private var format: CMVideoFormatDescription?
     private var session: VTDecompressionSession?
-    private var dashDisconnected = false
+    private var decodeGeneration: Int? = 0 // nil while disconnected
     private var waitingForKeyFrame = true
     private var decodeFailures = 0
 
@@ -129,30 +130,35 @@ final class CarPlayTranscoder {
     /// Stop the 20 fps timer from replaying the previous ride's picture. Keep the
     /// parameter sets in case the same iPhone session answers with just an IDR.
     func setDashConnected(_ connected: Bool) {
+        // The encoder can tick while VideoToolbox is still tearing down. Invalidate
+        // its picture immediately, including work already in either queue.
+        lock.lock()
+        if !connected {
+            linkGeneration += 1
+            latest = nil
+            fresh = false
+            keyFrameRequested = true
+        }
+        let generation = linkGeneration
         decodeQueue.async { [weak self] in
             guard let self else { return }
-            self.dashDisconnected = !connected
+            self.decodeGeneration = connected ? generation : nil
             guard !connected else { return }
             self.invalidateDecoder()
             self.waitingForKeyFrame = true
-            self.lock.lock()
-            self.latest = nil
-            self.fresh = false
-            self.keyFrameRequested = true
-            self.lock.unlock()
         }
+        lock.unlock()
     }
 
     /// Any queue. Over six access units behind, waits for the next CarPlay key frame instead.
     func append(_ accessUnit: Data, keyframe: Bool) {
+        // Enqueue under the same lock as link changes so an old frame cannot
+        // slip behind a reconnect between being accepted and being queued.
         lock.lock()
+        defer { lock.unlock() }
         if queued >= 6, !keyframe {
-            guard !backlogRecoveryQueued else {
-                lock.unlock()
-                return
-            }
+            guard !backlogRecoveryQueued else { return }
             backlogRecoveryQueued = true
-            lock.unlock()
             decodeQueue.async { [weak self] in
                 guard let self else { return }
                 defer {
@@ -167,7 +173,6 @@ final class CarPlayTranscoder {
             return
         }
         queued += 1
-        lock.unlock()
         decodeQueue.async { [weak self] in
             guard let self else { return }
             self.decode(accessUnit, keyframe: keyframe)
@@ -186,7 +191,7 @@ final class CarPlayTranscoder {
             else { picture.append(unit) }
         }
         if changed || format == nil { rebuildFormat() }
-        guard !dashDisconnected else { return }
+        guard let generation = decodeGeneration else { return }
         if waitingForKeyFrame {
             guard keyframe else { return }
             waitingForKeyFrame = false
@@ -199,7 +204,11 @@ final class CarPlayTranscoder {
             [weak self] status, _, image, _, _ in
             guard let self else { return }
             if status == noErr, let image {
-                self.lock.lock(); self.latest = image; self.fresh = true; self.lock.unlock()
+                self.lock.lock()
+                defer { self.lock.unlock() }
+                guard self.linkGeneration == generation else { return }
+                self.latest = image
+                self.fresh = true
             }
         }
         if status != noErr { decodeFailed(status) } else { decodeFailures = 0 }
@@ -285,12 +294,20 @@ final class CarPlayTranscoder {
             lock.unlock()
             return
         }
+        let generation = linkGeneration
         let image = fresh ? latest : nil
         fresh = false
         var keyFrame = keyFrameRequested
         keyFrameRequested = false
         lock.unlock()
-        if let image { draw(image) }
+        if let image, !draw(image) {
+            // Never encode the old canvas if drawing the first new picture failed.
+            lock.lock()
+            fresh = latest != nil
+            keyFrameRequested = true
+            lock.unlock()
+            return
+        }
         if frameIndex - lastKeyFrame >= Self.frameRate * Self.keyFrameEverySeconds { keyFrame = true }
         guard let accessUnit = encoder.encode(context, keyFrame: keyFrame) else {
             encodeFailures += 1
@@ -300,13 +317,17 @@ final class CarPlayTranscoder {
         }
         if keyFrame { lastKeyFrame = frameIndex }
         frameIndex += 1
+        lock.lock()
+        let stillCurrent = generation == linkGeneration
+        lock.unlock()
+        guard stillCurrent else { return }
         onAccessUnit?(accessUnit)
     }
 
     /// CarPlay's picture fitted into the dash picture (same size when CarPlay was asked for it).
-    private func draw(_ buffer: CVPixelBuffer) {
+    private func draw(_ buffer: CVPixelBuffer) -> Bool {
         var image: CGImage?
-        guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image) == noErr, let image else { return }
+        guard VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image) == noErr, let image else { return false }
         let width = CGFloat(context.width), height = CGFloat(context.height)
         let scale = min(width / CGFloat(image.width), height / CGFloat(image.height))
         let fitted = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
@@ -317,5 +338,6 @@ final class CarPlayTranscoder {
         context.interpolationQuality = .low
         context.draw(image, in: CGRect(x: (width - fitted.width) / 2, y: (height - fitted.height) / 2,
                                        width: fitted.width, height: fitted.height))
+        return true
     }
 }
