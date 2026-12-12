@@ -47,6 +47,36 @@ final class SoftwareVideoEncoderTests: XCTestCase {
         await fulfillment(of: [firstFrame], timeout: 3)
     }
 
+    func testDashReconnectWaitsForNewCarPlayKeyFrame() throws {
+        let encoder = try XCTUnwrap(SoftwareVideoEncoder(width: 800, height: 368, bitRate: 1_500_000, frameRate: 20))
+        let context = try XCTUnwrap(encoder.makeContext())
+        let old = try XCTUnwrap(encoder.encode(context, keyFrame: true))
+        let delta = try XCTUnwrap(encoder.encode(context, keyFrame: false))
+        context.setFillColor(CGColor(red: 0.1, green: 0.6, blue: 0.9, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 800, height: 368))
+        let fresh = try XCTUnwrap(encoder.encode(context, keyFrame: true))
+
+        let transcoder = try XCTUnwrap(CarPlayTranscoder(width: 800, height: 368) { _ in })
+        let keyFrame = DispatchSemaphore(value: 0)
+        transcoder.onAccessUnit = { output in
+            if H264NAL.headers(inAnnexB: output).contains(0x65) { keyFrame.signal() }
+        }
+        transcoder.start()
+        defer { transcoder.stop() }
+        transcoder.append(old, keyframe: true)
+        XCTAssertEqual(keyFrame.wait(timeout: .now() + 3), .success)
+
+        transcoder.setDashConnected(false)
+        transcoder.append(old, keyframe: true) // still arriving as the bike powers down
+        transcoder.setDashConnected(true)
+        transcoder.append(delta, keyframe: false)
+        transcoder.requestKeyFrame() // the dash asks for an IDR before the phone replies
+        XCTAssertEqual(keyFrame.wait(timeout: .now() + 0.3), .timedOut)
+
+        transcoder.append(fresh, keyframe: true)
+        XCTAssertEqual(keyFrame.wait(timeout: .now() + 3), .success)
+    }
+
     /// A 150X's 800x368 area made CarPlay 1280x588, which minih264e refused: the dash is encoded
     /// at its own area instead.
     func testCarPlaySizesEncodeTheDashAreaInMultiplesOf16() throws {

@@ -64,6 +64,7 @@ final class CarPlayTranscoder {
     private var parameters = VideoParameterSets(codec: .h264)
     private var format: CMVideoFormatDescription?
     private var session: VTDecompressionSession?
+    private var dashDisconnected = false
     private var waitingForKeyFrame = true
     private var decodeFailures = 0
 
@@ -125,6 +126,23 @@ final class CarPlayTranscoder {
         lock.lock(); keyFrameRequested = true; lock.unlock()
     }
 
+    /// Stop the 20 fps timer from replaying the previous ride's picture. Keep the
+    /// parameter sets in case the same iPhone session answers with just an IDR.
+    func setDashConnected(_ connected: Bool) {
+        decodeQueue.async { [weak self] in
+            guard let self else { return }
+            self.dashDisconnected = !connected
+            guard !connected else { return }
+            self.invalidateDecoder()
+            self.waitingForKeyFrame = true
+            self.lock.lock()
+            self.latest = nil
+            self.fresh = false
+            self.keyFrameRequested = true
+            self.lock.unlock()
+        }
+    }
+
     /// Any queue. Over six access units behind, waits for the next CarPlay key frame instead.
     func append(_ accessUnit: Data, keyframe: Bool) {
         lock.lock()
@@ -168,6 +186,7 @@ final class CarPlayTranscoder {
             else { picture.append(unit) }
         }
         if changed || format == nil { rebuildFormat() }
+        guard !dashDisconnected else { return }
         if waitingForKeyFrame {
             guard keyframe else { return }
             waitingForKeyFrame = false

@@ -98,6 +98,9 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let sink = VideoSink()
     private var statusTimer: Timer?
     private var startupID = UUID()
+    private var receiverConfiguration: ReceiverConfiguration?
+    private var hasEventChannel = false
+    private var recovery = CarPlayLinkRecovery()
     private var appActive = true
     private var observers: [NSObjectProtocol] = []
 
@@ -111,9 +114,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         locationManager.pausesLocationUpdatesAutomatically = false
 
         receiver.onLog = { EventLog.record("CARPLAY", $0) }
+        receiver.onRemoteState = { [weak self] id, muted in
+            self?.hasEventChannel = id != nil
+            if #available(iOS 18.0, *) { CarPlayRemoteActivity.shared.connected(id, muted: muted) }
+        }
         if #available(iOS 18.0, *) {
-            let activity = CarPlayRemoteActivity.shared
-            receiver.onRemoteState = { id, muted in activity.connected(id, muted: muted) }
             CarPlayRemoteIntent.send = { [weak self] button, id in
                 self?.receiver.remotePress(button, session: id)
             }
@@ -443,6 +448,18 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         startLocation()
         trips.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+        startReceiver(config, identity: identity)
+        applyAppearance(systemDark: UITraitCollection.current.userInterfaceStyle == .dark)
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.updateStatus() }
+        }
+    }
+
+    /// Replace just the iPhone session. EasyConn, the handlebar, keep-alive and trip stay up.
+    private func startReceiver(_ config: ReceiverConfiguration, identity: AccessoryIdentity) {
+        receiverConfiguration = config
+        hasEventChannel = false
+        probe.stop()
         surface.reset()
         phase = .starting(String(localized: "กำลังเริ่ม CarPlay"))
 
@@ -454,11 +471,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             live.port = port
             self.probe.start(configuration: live, identity: identity)
         }
-        applyAppearance(systemDark: UITraitCollection.current.userInterfaceStyle == .dark)
         receiver.start(configuration: config, identity: identity)
-        statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.framesSent = self?.dash?.framesPushed ?? 0 }
-        }
     }
 
     /// Day/night on the CarPlay UI. Setting 0 follows the phone's own appearance (`systemDark`),
@@ -499,6 +512,9 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func tearDown() {
         isWaitingForWiFi = false
         startupID = UUID()
+        receiverConfiguration = nil
+        hasEventChannel = false
+        recovery = CarPlayLinkRecovery()
         statusTimer?.invalidate()
         statusTimer = nil
         receiver.onListening = nil
@@ -539,18 +555,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                                options: DashSession.Options(passthrough: true, captureWidth: width, captureHeight: height)) {
                 EventLog.record("DASH", $0)
             }
-            dash.onEvent = { [weak self] event in
-                switch event {
-                case let .state(newState, text):
-                    Task { @MainActor in self?.dashChanged(newState, text) }
-                case .linkUp, .streamStart, .needKeyFrame:
-                    self?.receiver.requestKeyFrame(reason: "dash needs a key frame")
-                case .videoArea:
-                    break
-                case let .button(code, type):
-                    Task { @MainActor in self?.dashButton(code: code, type: type) }
-                }
-            }
         } else {
             let log: (String) -> Void = { EventLog.record("TRANSCODE", $0) }
             guard let transcoder = CarPlayTranscoder(width: encodeWidth, height: encodeHeight, log: log)
@@ -559,24 +563,32 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 return false
             }
             dash = DashSession(profile: profile) { EventLog.record("DASH", $0) }
-            dash.onEvent = { [weak self, weak transcoder] event in
-                switch event {
-                case let .state(newState, text):
-                    Task { @MainActor in self?.dashChanged(newState, text) }
-                case let .videoArea(width, height):
-                    // Next time CarPlay is drawn in the dash's shape, so the picture fills it.
-                    UserDefaults.standard.set([width, height], forKey: Self.dashAreaKey)
-                    transcoder?.resize(width: width, height: height)
-                case .linkUp, .streamStart, .needKeyFrame:
-                    transcoder?.requestKeyFrame()
-                case let .button(code, type):
-                    Task { @MainActor in self?.dashButton(code: code, type: type) }
-                }
-            }
             transcoder.onAccessUnit = { [weak dash] in dash?.push($0) }
             transcoder.onNeedKeyFrame = { [weak self] in self?.receiver.requestKeyFrame(reason: $0) }
             transcoder.start()
             self.transcoder = transcoder
+        }
+        dash.onEvent = { [weak self, weak dash] event in
+            DispatchQueue.main.async { [weak self, weak dash] in
+                guard let self, let dash, self.dash === dash else { return }
+                switch event {
+                case let .state(newState, text):
+                    self.dashChanged(newState, text)
+                case let .videoArea(width, height):
+                    guard let transcoder = self.transcoder else { return }
+                    // Next time CarPlay is drawn in the dash's shape, so the picture fills it.
+                    UserDefaults.standard.set([width, height], forKey: Self.dashAreaKey)
+                    transcoder.resize(width: width, height: height)
+                case .linkUp:
+                    self.updateStatus()
+                    fallthrough
+                case .streamStart, .needKeyFrame:
+                    if let transcoder = self.transcoder { transcoder.requestKeyFrame() }
+                    else { self.receiver.requestKeyFrame(reason: "dash needs a key frame") }
+                case let .button(code, type):
+                    self.dashButton(code: code, type: type)
+                }
+            }
         }
         self.dash = dash
         sink.set(dash: dash, transcoder: transcoder)
@@ -633,6 +645,36 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if state != dashState { EventLog.record("STATE", "\(state.rawValue): \(text)") }
         dashState = state
         dashMessage = text
+        if state == .reconnecting, recovery.linkLost() {
+            transcoder?.setDashConnected(false)
+            // A second power-off during negotiation must not let the probe's timeout end the ride.
+            if !hasEventChannel {
+                startupID = UUID()
+                probe.stop()
+                receiver.stop()
+            }
+        }
+    }
+
+    private func updateStatus() {
+        guard let dash else { return }
+        framesSent = dash.framesPushed
+        guard dash.isLinkUp, var config = receiverConfiguration, let identity else { return }
+        let action = recovery.linked(hasEventChannel: hasEventChannel, receiverAddress: config.address,
+                                     wifiAddress: ReceiverConfiguration.wifiIPv4Address,
+                                     keyFrames: sink.sourceKeyFrames, now: ProcessInfo.processInfo.systemUptime)
+        switch action {
+        case .none:
+            break
+        case .requestKeyFrame:
+            transcoder?.setDashConnected(true)
+            receiver.requestKeyFrame(reason: "dash reconnected")
+        case let .restartReceiver(address):
+            EventLog.record("CARPLAY", "Dash reconnected without live CarPlay video; restarting the receiver.")
+            config.address = address
+            transcoder?.setDashConnected(true)
+            startReceiver(config, identity: identity)
+        }
     }
 
     // MARK: Video
@@ -697,12 +739,22 @@ private final class VideoSink {
     private var localInFlight = 0 // guarded by `lock`
     private var localSkipping = false // guarded by `lock`
 
+    private var keyFrames = 0 // guarded by the lock
+
+    /// Count actual iPhone IDRs even when the phone is locked. The encoder's 20 fps
+    /// output and the dash's frame counter both advance on a still picture.
+    var sourceKeyFrames: Int {
+        lock.lock(); defer { lock.unlock() }
+        return keyFrames
+    }
+
     func set(dash: DashSession?, transcoder: CarPlayTranscoder?) {
         lock.lock()
         self.dash = dash
         self.transcoder = transcoder
         localInFlight = 0
         localSkipping = false
+        keyFrames = 0
         lock.unlock()
     }
 
@@ -710,6 +762,7 @@ private final class VideoSink {
     func received(_ data: Data, codec: VideoCodec, keyframe: Bool) {
         lock.lock()
         let dash = dash, transcoder = transcoder
+        if keyframe { keyFrames += 1 }
         var show = true
         var behind = false
         if dash == nil {
