@@ -1,6 +1,62 @@
 {
   "sourceLanguage": "th",
   "strings": {
+    "ทดสอบความเข้ากันได้กับจอ · เบต้า": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dash compatibility check · Beta"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກວດຄວາມເຂົ້າກັນໄດ້ກັບໜ້າປັດ · ເບຕ້າ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semakan keserasian paparan · Beta"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表兼容性检查 · 测试版"
+          }
+        }
+      }
+    },
+    "แอปจะตรวจจอ 368D ก่อน ถ้าผ่านจึงจะเลือกติดตั้งได้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app will check your 368D dash first. You can install the sender if the check passes."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ແອັບຈະກວດໜ້າປັດ 368D ກ່ອນ ຖ້າຜ່ານຈຶ່ງຈະເລືອກຕິດຕັ້ງໄດ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikasi akan memeriksa paparan 368D dahulu. Anda boleh memasang pemancar jika semakan berjaya."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用将先检查 368D 仪表。通过检查后，您可以选择安装发送器。"
+          }
+        }
+      }
+    },
     "ยังไม่รองรับซอฟต์แวร์จอเวอร์ชันนี้": {
       "localizations": {
         "en": {

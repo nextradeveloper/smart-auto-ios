@@ -42,7 +42,11 @@ struct HandlebarKeysView: View {
 
             if let model = store.profile.model, unsupported {
                 Section {
-                    Button("เก็บข้อมูลจอ") { surveyModel = model }
+                    if let variant = store.profile.variant, DashReports.alreadyCollected(variant, keys: nil) {
+                        Text("มีข้อมูลจอเวอร์ชันนี้แล้ว")
+                    } else {
+                        Button("เก็บข้อมูลจอ") { surveyModel = model }
+                    }
                 } footer: {
                     Text("ยังไม่รองรับซอฟต์แวร์จอเวอร์ชันนี้")
                 }

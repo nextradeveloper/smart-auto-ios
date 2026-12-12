@@ -30,6 +30,18 @@ enum DashReports {
             .appendingPathComponent("DashReports", isDirectory: true)
     }
 
+    /// The verified Build 138 report predates versioned filenames. This mapping is only a
+    /// receipt for that exact file. It has no role in deciding if a sender can be installed.
+    private static let legacyChecksums = ["368D": "e2c80c3fc3f8632bcfaa14ef4fd8ce5c"]
+
+    static func alreadyCollected(_ variant: DashVariant, keys: Set<String>?) -> Bool {
+        if keys?.contains(variant.reportKey) == true { return true }
+        let modelKey = variant.model.reportKey
+        guard legacyChecksums[modelKey] == variant.checksum else { return false }
+        // Offline, rely on the bundled receipt. Online, respect a removed legacy report.
+        return keys?.contains(modelKey) ?? true
+    }
+
     /// Both legacy model keys and exact variant keys. Only an exact match is a duplicate.
     static func collected() async throws -> Set<String> {
         var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST")

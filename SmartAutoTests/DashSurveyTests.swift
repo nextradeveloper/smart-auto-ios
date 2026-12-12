@@ -83,6 +83,25 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertNil(DashVariant(model: model, checksum: String(repeating: "g", count: 32)))
     }
 
+    func test368DTrialUsesTheBuild138ReceiptOnlyForTheReportedLauncher() throws {
+        let dash = try XCTUnwrap(DashModel.all.first { $0.id == "368D" })
+        let g = try XCTUnwrap(DashModel.all.first { $0.id == "368G" })
+        XCTAssertEqual(dash.setup, .trial)
+        XCTAssertEqual(g.setup, .tested)
+        XCTAssertEqual(Set(DashModel.all.filter(\.canCheck).map(\.id)), ["368D", "368G"])
+        let checksum = "e2c80c3fc3f8632bcfaa14ef4fd8ce5c"
+        let known = try XCTUnwrap(DashVariant(model: dash, checksum: checksum))
+        let different = try XCTUnwrap(DashVariant(model: dash, checksum: String(repeating: "b", count: 32)))
+        let other = try XCTUnwrap(DashVariant(model: g, checksum: checksum))
+        XCTAssertTrue(DashReports.alreadyCollected(known, keys: ["368D"]))
+        XCTAssertTrue(DashReports.alreadyCollected(known, keys: nil))
+        XCTAssertFalse(DashReports.alreadyCollected(known, keys: []))
+        XCTAssertFalse(DashReports.alreadyCollected(other, keys: ["368D", "368G"]))
+        XCTAssertFalse(DashReports.alreadyCollected(different, keys: ["368D", known.reportKey]))
+        XCTAssertFalse(DashReports.alreadyCollected(different, keys: nil))
+        XCTAssertTrue(DashReports.alreadyCollected(different, keys: [different.reportKey]))
+    }
+
     func testOfflineReportRetainsExactModelAndLauncherAcrossRetries() throws {
         var keys = Set<String>()
         for model in DashModel.all {

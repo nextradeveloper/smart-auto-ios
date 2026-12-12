@@ -335,6 +335,10 @@ Zontes project (`tools/zt_keyd/`: `zt_keyd.c`, `S97ztkeyd`, `ztkeyd_setup.sh`, `
   the model, short Launcher checksum, bundled sender version and outcome. The checksum identifies
   the complete Launcher file, so a theme change can generate a new key. Check results are cached
   by model, checksum and sender version for diagnostics only.
+- **368D trial.** The Build 138 report identifies one Launcher file on the 368D. Its
+  checksum only prevents collecting that same report twice. The 368D can run the bundled
+  sender's compatibility check. A failed check ends setup before backup or installation.
+  Reading buttons and telemetry on a real 368D still requires validation.
 - **Reports.** After the rider opts in, the app checks for a matching queued or uploaded
   report. It keeps unsent reports in Documents/DashReports for retry from Handlebar Buttons.
   Storage uses `<model>-fw-<checksum>.zip`. Legacy `<model>.zip` files still work and do

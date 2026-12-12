@@ -7,20 +7,22 @@ struct DashModel: Identifiable, Hashable {
     /// The Thai line-up's model name.
     let id: String
     let detail: String
-    /// zt_keyd reads this dash: tested on its stock dashboard program. It still checks the
-    /// program's code before reading anything, so a dash that differs is left alone.
-    let supported: Bool
+    /// A model can enter the compatibility check without being a tested installation.
+    /// Only the sender's live verdict permits proceeding to backup on either path.
+    enum Setup: Hashable { case tested, trial, reportOnly }
+    let setup: Setup
+    var canCheck: Bool { setup != .reportOnly }
 
     static let all: [DashModel] = [
-        DashModel(id: "368G", detail: String(localized: "จอ V1 · ปุ่ม MOD / SET"), supported: true),
-        DashModel(id: "368G ETC (2026)", detail: String(localized: "รุ่นปี 2026"), supported: false),
-        DashModel(id: "368E ETC", detail: "", supported: false),
-        DashModel(id: "368K", detail: "", supported: false),
-        DashModel(id: "368D", detail: "", supported: false),
-        DashModel(id: "703F", detail: "", supported: false),
-        DashModel(id: "350E", detail: "", supported: false),
-        DashModel(id: "350D", detail: "", supported: false),
-        DashModel(id: "150X", detail: "", supported: false),
+        DashModel(id: "368G", detail: String(localized: "จอ V1 · ปุ่ม MOD / SET"), setup: .tested),
+        DashModel(id: "368G ETC (2026)", detail: String(localized: "รุ่นปี 2026"), setup: .reportOnly),
+        DashModel(id: "368E ETC", detail: "", setup: .reportOnly),
+        DashModel(id: "368K", detail: "", setup: .reportOnly),
+        DashModel(id: "368D", detail: String(localized: "ทดสอบความเข้ากันได้กับจอ · เบต้า"), setup: .trial),
+        DashModel(id: "703F", detail: "", setup: .reportOnly),
+        DashModel(id: "350E", detail: "", setup: .reportOnly),
+        DashModel(id: "350D", detail: "", setup: .reportOnly),
+        DashModel(id: "150X", detail: "", setup: .reportOnly),
     ]
 
     /// The model whose colour the rider picked, by the Thai line-up the colour belongs to.

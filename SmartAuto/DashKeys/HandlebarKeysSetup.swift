@@ -45,7 +45,7 @@ enum HandlebarSetupEntry: String, Identifiable {
 @MainActor
 final class HandlebarKeysSetup: ObservableObject {
     enum Phase: Hashable {
-        case chooseModel   // which bike: only a tested dash gets the installer
+        case chooseModel   // which bikes can run the live check
         case notYet        // a model zt_keyd has not been made for: offer to collect its dash's data
         case intro
         case preparing     // connect, upload to /tmp, check the model, back up
@@ -114,7 +114,7 @@ final class HandlebarKeysSetup: ObservableObject {
         dashModel = store.profile.model
         switch entry {
         case .setup:
-            phase = store.profile.installed && dashModel?.supported == true ? .intro : .chooseModel
+            phase = store.profile.installed && dashModel?.canCheck == true ? .intro : .chooseModel
         case .test: showButtonTest()
         case .remove: remove()
         }
@@ -141,7 +141,7 @@ final class HandlebarKeysSetup: ObservableObject {
     func choose(_ model: DashModel) {
         dashModel = model
         BikeDataStore.shared.chooseModel(model)
-        phase = model.supported ? .intro : .notYet
+        phase = model.canCheck ? .intro : .notYet
     }
 
     func chooseAgain() { phase = .chooseModel }
@@ -154,7 +154,7 @@ final class HandlebarKeysSetup: ObservableObject {
     // MARK: Setup
 
     func prepare() {
-        guard let model = dashModel, model.supported else { phase = .chooseModel; return }
+        guard let model = dashModel, model.canCheck else { phase = .chooseModel; return }
         variant = nil
         backup = nil
         retry = { [weak self] in self?.prepare() }

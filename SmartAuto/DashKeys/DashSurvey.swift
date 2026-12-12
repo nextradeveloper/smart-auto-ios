@@ -172,7 +172,7 @@ final class DashSurvey: ObservableObject {
                 }
                 let have = try? await DashReports.collected()
                 try Task.checkCancellation()
-                if have?.contains(variant.reportKey) == true {
+                if DashReports.alreadyCollected(variant, keys: have) {
                     self.phase = .alreadyHave
                     return
                 }

@@ -81,6 +81,11 @@ struct HandlebarSetupView: View {
 
     // MARK: Words
 
+    private var reported: Bool {
+        guard let variant = model.variant else { return false }
+        return DashReports.alreadyCollected(variant, keys: nil)
+    }
+
     private var title: String {
         switch model.phase {
         case .chooseModel: String(localized: "รถของคุณรุ่นไหน")
@@ -104,7 +109,9 @@ struct HandlebarSetupView: View {
         case .notYet:
             String(localized: "ส่งข้อมูลจอให้ทีม เพื่อให้รองรับรุ่นของคุณ")
         case .intro:
-            String(localized: "MOD เลื่อน · SET เลือก")
+            model.dashModel?.setup == .trial
+                ? String(localized: "แอปจะตรวจจอ 368D ก่อน ถ้าผ่านจึงจะเลือกติดตั้งได้")
+                : String(localized: "MOD เลื่อน · SET เลือก")
         case .preparing, .installing, .removing:
             String(localized: "เปิดกุญแจค้างไว้")
         case .backedUp:
@@ -112,7 +119,8 @@ struct HandlebarSetupView: View {
         case .tryIt:
             tryItMessage
         case .unsupported:
-            String(localized: "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
+            reported ? String(localized: "มีข้อมูลจอเวอร์ชันนี้แล้ว")
+                     : String(localized: "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
         case let .failed(reason):
             reason
         case .removed:
@@ -212,10 +220,15 @@ struct HandlebarSetupView: View {
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             case .unsupported:
-                Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
-                    .buttonStyle(VehicleActionStyle())
-                Button("ปิด") { dismiss() }
-                    .buttonStyle(SetupSecondaryButtonStyle())
+                if reported {
+                    Button("ปิด") { dismiss() }
+                        .buttonStyle(VehicleActionStyle())
+                } else {
+                    Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
+                        .buttonStyle(VehicleActionStyle())
+                    Button("ปิด") { dismiss() }
+                        .buttonStyle(SetupSecondaryButtonStyle())
+                }
             case .failed:
                 Button("ลองอีกครั้ง") { model.tryAgain() }
                     .buttonStyle(VehicleActionStyle())
@@ -663,7 +676,7 @@ struct DashModelList: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("ZONTES \(dash.id)")
                     .font(.headline)
-                if !dash.supported {
+                if !dash.canCheck {
                     Text("ยังไม่รองรับ")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
