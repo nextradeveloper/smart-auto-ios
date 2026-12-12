@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-11",
+ "updated": "2026-12-13",
  "imageBase": "https://hhoccgagqcqzxxajncqw.supabase.co/storage/v1/object/public/motor-images/",
  "models": [
   {
@@ -263,7 +263,120 @@
    "id": "368D",
    "name": "368D",
    "series": "368D",
-   "styles": []
+   "styles": [
+    {
+     "itemCode": "7644276-000101",
+     "name": "Mecha Gray",
+     "nameTH": "เทา",
+     "catalogName": "368D Mecha Gray",
+     "year": 2024,
+     "sourceIndexFile": "1714101064592-3122.png",
+     "images": {
+      "index": "368D/7644276-000101/index.png",
+      "top-view": "368D/7644276-000101/top-view.png",
+      "car-light": "368D/7644276-000101/car-light.png",
+      "cornering-lamp": "368D/7644276-000101/cornering-lamp.png",
+      "pressure-front-alert": "368D/7644276-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "368D/7644276-000101/pressure-rear-alert.png"
+     }
+    },
+    {
+     "itemCode": "7640376-000101",
+     "name": "Matte Black",
+     "nameTH": "ดำด้าน",
+     "catalogName": "368D Matte Black",
+     "year": 2024,
+     "sourceIndexFile": "1714100073266-2944.png",
+     "images": {
+      "index": "368D/7640376-000101/index.png",
+      "top-view": "368D/7640376-000101/top-view.png",
+      "car-light": "368D/7640376-000101/car-light.png",
+      "cornering-lamp": "368D/7640376-000101/cornering-lamp.png",
+      "pressure-front-alert": "368D/7640376-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "368D/7640376-000101/pressure-rear-alert.png"
+     }
+    },
+    {
+     "itemCode": "7645076-000101",
+     "name": "Matte Booth Blue",
+     "nameTH": "น้ำเงินด้าน",
+     "catalogName": "368D Matte Booth Blue",
+     "year": 2024,
+     "sourceIndexFile": "1714102223954-9454.png",
+     "images": {
+      "index": "368D/7645076-000101/index.png",
+      "top-view": "368D/7645076-000101/top-view.png",
+      "car-light": "368D/7645076-000101/car-light.png",
+      "cornering-lamp": "368D/7645076-000101/cornering-lamp.png",
+      "pressure-front-alert": "368D/7645076-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "368D/7645076-000101/pressure-rear-alert.png"
+     }
+    },
+    {
+     "itemCode": "7645176-000101",
+     "name": "Frosted Silver",
+     "nameTH": "เงินด้าน",
+     "catalogName": "368D Frosted Silver",
+     "year": 2024,
+     "sourceIndexFile": "1714102804574-8629.png",
+     "images": {
+      "index": "368D/7645176-000101/index.png",
+      "top-view": "368D/7645176-000101/top-view.png",
+      "car-light": "368D/7645176-000101/car-light.png",
+      "cornering-lamp": "368D/7645176-000101/cornering-lamp.png",
+      "pressure-front-alert": "368D/7645176-000101/pressure-front-alert.png",
+      "pressure-rear-alert": "368D/7645176-000101/pressure-rear-alert.png"
+     }
+    },
+    {
+     "itemCode": "7646076-000202",
+     "name": "ETC · Green",
+     "nameTH": "ETC · เขียว",
+     "catalogName": "ZT368T-D  Green (Euro V+/ETC)",
+     "year": 2026,
+     "sourceIndexFile": "2dc5b46005d7496681fe1a0838eab9e0.png",
+     "images": {
+      "index": "368D/7646076-000202/index.png",
+      "top-view": "368D/7646076-000202/top-view.png",
+      "car-light": "368D/7646076-000202/car-light.png",
+      "cornering-lamp": "368D/7646076-000202/cornering-lamp.png",
+      "pressure-front-alert": "368D/7646076-000202/pressure-front-alert.png",
+      "pressure-rear-alert": "368D/7646076-000202/pressure-rear-alert.png"
+     }
+    },
+    {
+     "itemCode": "7644276-001102",
+     "name": "ETC · Mech Gray",
+     "nameTH": "ETC · เทา",
+     "catalogName": "ZT368T-D Mech Gray (Euro V+/ETC)",
+     "year": 2026,
+     "sourceIndexFile": "def1570bb2d94235ae122869cc2bc9c2.png",
+     "images": {
+      "index": "368D/7644276-001102/index.png",
+      "top-view": "368D/7644276-001102/top-view.png",
+      "car-light": "368D/7644276-001102/car-light.png",
+      "cornering-lamp": "368D/7644276-001102/cornering-lamp.png",
+      "pressure-front-alert": "368D/7644276-001102/pressure-front-alert.png",
+      "pressure-rear-alert": "368D/7644276-001102/pressure-rear-alert.png"
+     }
+    },
+    {
+     "itemCode": "7640776-000402",
+     "name": "ETC · Black",
+     "nameTH": "ETC · ดำ",
+     "catalogName": "ZT368T－D Black（EuroⅤ+/ETC）",
+     "year": 2026,
+     "sourceIndexFile": "21091437263d4d758d07fc3fd481d3e2.png",
+     "images": {
+      "index": "368D/7640776-000402/index.png",
+      "top-view": "368D/7640776-000402/top-view.png",
+      "car-light": "368D/7640776-000402/car-light.png",
+      "cornering-lamp": "368D/7640776-000402/cornering-lamp.png",
+      "pressure-front-alert": "368D/7640776-000402/pressure-front-alert.png",
+      "pressure-rear-alert": "368D/7640776-000402/pressure-rear-alert.png"
+     }
+    }
+   ]
   },
   {
    "id": "703F",

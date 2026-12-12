@@ -356,9 +356,10 @@ To rebuild the dash files: in the Zontes project run `python tools\emu_launcher.
 
 ## Thai line-up artwork on Supabase (2026-12-11)
 
-The model and colour picker lists only what ZONTES Thailand sells (zontes.co.th), not the official
-catalog's worldwide list. `tools/catalog/thai_lineup.json` names each Thai model and colour and the
-official catalog item whose artwork shows it (matched by eye against zontes.co.th's pictures).
+The model and colour picker uses the Thai model list. `tools/catalog/thai_lineup.json` maps its
+finishes to official ZONTES catalog items. For the 368D it offers four standard and three explicitly
+labelled ETC finishes from the 001 catalog. These are the available artwork choices. The three
+Thai two-tone finishes have no matching renders in that catalog.
 `tools/catalog/sync_thai_catalog.py` copies every picture of those items (index, small, name,
 top-view, car-light, cornering-lamp, pressure-front/rear-alert, app-component) from sharpon.com to
 the public Supabase bucket `motor-images/<model>/<itemCode>/`, publishes `motor-images/catalog/th.json`,
@@ -367,5 +368,12 @@ reads th.json without a key. Run it with `SUPABASE_URL` and `SUPABASE_SECRET_KEY
 environment after changing the line-up. A picture loads in about 0.4 s from Supabase, against
 about 3 s from sharpon.com.
 
-Thai colours with no catalog artwork, left out: 368G ETC Glacier Blue, 368E ETC Flashing Blue,
-368K Pearl White, 350E Dark Grey and Ruby Red, and all three two-tone 368D colours.
+The 368D images also ship under `MotorImages/368D/<itemCode>/` as a folder resource. Keep each
+item's six PNGs together. The front view uses `indexImg`, `carLightImg` and `corneringLampImg`.
+The tyre view uses `indexTopViewImg`, `pressureFrontAlertImg` and `pressureRearAlertImg`.
+These come directly from the item's `imagePath` on sharpon.com, with the same file names in
+the app as in the mirror. The app supplements older online lists with missing bundled choices.
+Only images listed in the bundled catalog can resolve to files in this folder.
+
+Other Thai colours with no catalog artwork include 368G ETC Glacier Blue, 368E ETC Flashing Blue,
+368K Pearl White, 350E Dark Grey and Ruby Red.

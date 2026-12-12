@@ -47,6 +47,11 @@ actor VehicleArtworkStore {
         let file = Self.diskURL(for: key)
         // Detached so downloads and decoding do not queue behind each other on this actor.
         let task = Task.detached(priority: .userInitiated) { () throws -> UIImage in
+            if let local = ThaiMotorCatalog.localImage(for: url),
+               let data = try? Data(contentsOf: local),
+               let image = try? Self.decode(data, maxPixelSize: maxPixelSize) {
+                return image
+            }
             if let saved = try? Data(contentsOf: file),
                let image = try? Self.decode(saved, maxPixelSize: maxPixelSize) {
                 return image

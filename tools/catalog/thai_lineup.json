@@ -1,5 +1,5 @@
 {
- "source": "Models and colours from zontes.co.th (ZONTES Thailand, Dynamic Motor), read 2026-12-11. itemCode is the official catalog item whose artwork shows that colour, matched by eye against zontes.co.th's own pictures. A colour with itemCode null is sold here but the catalog has no artwork for it, so the app leaves it out.",
+ "source": "Models from zontes.co.th (ZONTES Thailand, Dynamic Motor). itemCode is the official ZONTES artwork item. For 368D the app offers the available catalog finishes, with ETC variants labelled separately. Thai colours with no matching artwork have a null itemCode and are omitted.",
  "models": [
   {"id": "368G", "name": "368G", "series": "368G", "colors": [
    {"name": "Extra Black", "nameTH": "ดำ", "itemCode": "7645476-000101"},
@@ -25,6 +25,13 @@
    {"name": "Pearl White", "nameTH": "ขาวมุก", "itemCode": null}
   ]},
   {"id": "368D", "name": "368D", "series": "368D", "colors": [
+   {"name": "Mecha Gray", "nameTH": "เทา", "itemCode": "7644276-000101"},
+   {"name": "Matte Black", "nameTH": "ดำด้าน", "itemCode": "7640376-000101"},
+   {"name": "Matte Booth Blue", "nameTH": "น้ำเงินด้าน", "itemCode": "7645076-000101"},
+   {"name": "Frosted Silver", "nameTH": "เงินด้าน", "itemCode": "7645176-000101"},
+   {"name": "ETC · Green", "nameTH": "ETC · เขียว", "itemCode": "7646076-000202"},
+   {"name": "ETC · Mech Gray", "nameTH": "ETC · เทา", "itemCode": "7644276-001102"},
+   {"name": "ETC · Black", "nameTH": "ETC · ดำ", "itemCode": "7640776-000402"},
    {"name": "Extra Black Gloss – Ruby Red Gloss", "nameTH": "ดำ-แดง", "itemCode": null},
    {"name": "Ginger Desert Brown – Orange Vivid", "nameTH": "น้ำตาล-ส้ม", "itemCode": null},
    {"name": "Dark Bright Grey Gloss – Purple Flipflop", "nameTH": "เทา-ม่วง", "itemCode": null}

@@ -159,13 +159,18 @@ final class ZontesAppModel: ObservableObject {
         }
     }
 
-    var vehicleImageURL: URL? { selectedStyle?.imageURL ?? vehicle?.imageURL }
+    var vehicleImageURL: URL? {
+        if let selectedStyle { return selectedStyle.imageURL }
+        if let style = vehicleStyle, ThaiMotorCatalog.localImage(for: style.imageURL) != nil { return style.imageURL }
+        return vehicle?.imageURL
+    }
 
     /// The picked style, or the catalog entry whose artwork the account uses.
     var vehicleStyle: MotorStyle? {
         if let selectedStyle { return selectedStyle }
         guard let file = vehicle?.imageURL?.lastPathComponent else { return nil }
-        return motorCatalog.flatMap { $0.styles }.first { $0.artworkFile == file }
+        let catalog = motorCatalog.isEmpty ? ThaiMotorCatalog.bundledCategories() : motorCatalog
+        return catalog.lazy.flatMap(\.styles).first { $0.artworkFile == file }
     }
 
     var modelName: String {
