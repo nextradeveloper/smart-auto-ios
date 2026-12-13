@@ -414,8 +414,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                                             fallbackWidth: profile.fallbackWidth, fallbackHeight: profile.fallbackHeight)
         config.width = sizes.carPlay.width
         config.height = sizes.carPlay.height
-        // CarPlay audio stays with the phone (helmet Bluetooth keeps playing): the dash has no speaker.
-        config.audioEnabled = false
         config.rightHandDrive = defaults.bool(forKey: Self.rhdKey)
         config.bottomStatusBar = defaults.bool(forKey: Self.bottomBarKey)
         if CarPlayVehicleButton.isEnabled {
@@ -442,8 +440,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             return
         }
 
-        // Activate while in front, before CarPlay's virtual audio route is selected (CarWithin):
-        // starting it later can fail to get the audio session.
+        // Start the silent, mixing keep-alive in the foreground before starting the receiver.
         keepAlive.onLog = { EventLog.record("CARPLAY", $0) }
         keepAlive.start()
         startLocation()

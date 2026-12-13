@@ -18,7 +18,8 @@ struct ReceiverConfiguration {
     var maxFPS = 30
     var videoCodec: VideoCodec = .h264
     var wifiChannel: UInt8 = 36
-    var audioEnabled = true
+    /// Leave audio on the iPhone's selected output, including Bluetooth helmet headsets.
+    var audioEnabled = false
     var rightHandDrive = false
     var bottomStatusBar = false
     let deviceID: String

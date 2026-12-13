@@ -1,0 +1,8 @@
+Smart Auto now defaults to a display-only CarPlay connection. Audio should stay on the output selected on your iPhone.
+
+While parked, please try the following steps.
+1. Connect your Bluetooth headset or helmet intercom to your iPhone, select it as the audio output and play some music.
+2. Start CarPlay. Check that the dashboard shows CarPlay and the music continues through the same device.
+3. Disconnect and reconnect CarPlay. Check that the audio stays on the same device.
+
+If audio stops or switches to the iPhone speaker, please tell us your Bluetooth device model, iOS version and the step where this happened. Thanks for testing!
