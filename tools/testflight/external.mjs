@@ -27,7 +27,8 @@ async function api(path, method = 'GET', data) {
   const body = await response.json()
   if (!response.ok) {
     // Public CI logs must not contain account, group or tester details.
-    const codes = body.errors?.map(e => e.code).join(', ') || 'unknown'
+    const codes = body.errors?.map(e => [e.code, e.source?.parameter, e.source?.pointer]
+      .filter(Boolean).join(' ')).join(', ') || 'unknown'
     throw new Error([method, path.split(/[/?]/)[0], response.status, codes].join(' '))
   }
   if (body.links?.next) throw new Error('Cannot select from an incomplete list')
@@ -45,9 +46,18 @@ export async function release({ BUILD, PREVIOUS, ACTION }, call = api) {
   if (!['inspect', 'distribute'].includes(ACTION)) throw new Error('Invalid action')
   const app = one(await call('apps?filter[bundleId]=' + bundle), 'Smart Auto app')
   const findBuild = n => call('builds?filter[app]=' + app.id + '&filter[preReleaseVersion.platform]=IOS&filter[version]=' + n)
-  const external = id => call('betaGroups?filter[app]=' + app.id + '&filter[isInternalGroup]=false' +
-    '&fields[betaGroups]=isInternalGroup&limit=200' + (id ? '&filter[builds]=' + id : ''))
-  const groups = await external()
+  const groups = await call('betaGroups?filter[app]=' + app.id + '&filter[isInternalGroup]=false' +
+    '&fields[betaGroups]=isInternalGroup&limit=200')
+  // Apple rejects combining the app and builds filters on betaGroups.
+  async function external(buildID) {
+    const build = await call('builds/' + buildID + '?include=betaGroups&limit[betaGroups]=50')
+    const relation = build.relationships.betaGroups
+    if (!Array.isArray(relation.data) || relation.meta?.paging?.total > relation.data.length) {
+      throw new Error('Incomplete group membership')
+    }
+    const ids = new Set(relation.data.map(item => item.id))
+    return groups.filter(g => ids.has(g.id))
+  }
   const builds = await findBuild(BUILD)
   console.log('Build', BUILD, 'external groups', groups.length, 'matching builds', builds.length)
   if (!builds.length && ACTION === 'inspect') return
