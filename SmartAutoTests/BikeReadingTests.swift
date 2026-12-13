@@ -130,6 +130,30 @@ final class BikeReadingTests: XCTestCase {
     }
 
     @MainActor
+    func testV2ProfileRestoresAsETCWithoutLosingButtonsOrLauncher() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = BikeDataStore(defaults: defaults)
+        store.selectVehicle("my-bike")
+        store.chooseModel(.g368ETC)
+        let key = try XCTUnwrap(defaults.dictionaryRepresentation().keys.first { $0.hasPrefix("dashProfile.") })
+        var old = store.profile
+        old.modelID = "368G V2"
+        old.launcher = "088745f08f76c09d6771476c23bf5c02"
+        old.forwardedActions = ["4359.2": .back]
+        defaults.set(try JSONEncoder().encode(old), forKey: key)
+
+        store.selectVehicle(nil)
+        store.selectVehicle("my-bike")
+        XCTAssertEqual(store.profile.modelID, "368G ETC (2026)")
+        XCTAssertEqual(store.profile.model, .g368ETC)
+        XCTAssertEqual(store.profile.variant?.checksum, old.launcher)
+        XCTAssertEqual(store.profile.forwardedActions, old.forwardedActions)
+        XCTAssertFalse(store.profile.installed)
+    }
+
+    @MainActor
     func testIndependentBikesAndFreshPhoneDiscovery() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

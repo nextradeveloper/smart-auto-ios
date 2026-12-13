@@ -23,9 +23,20 @@ enum DashSetupWiFi {
 
     enum Failure: String, LocalizedError {
         case chooseNetwork, otherBike, noAddress, changedNetwork, notDash
+        case joinDenied, invalidCredentials, joinTimedOut, networkNameUnavailable, savedCredentialsUnavailable
 
         var errorDescription: String? {
             switch self {
+            case .joinDenied:
+                String(localized: "ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก “เข้าร่วม”")
+            case .invalidCredentials:
+                String(localized: "ตรวจชื่อและรหัส Wi-Fi ของรถในหน้า CarPlay แล้วลองอีกครั้ง")
+            case .joinTimedOut:
+                String(localized: "ยังต่อ Wi-Fi ที่บันทึกไว้ไม่ได้ เลือก Wi-Fi ของรถในหน้าตั้งค่า iPhone แล้วลองอีกครั้ง")
+            case .networkNameUnavailable:
+                String(localized: "iPhone ยังยืนยันชื่อ Wi-Fi ไม่ได้ ลองเปิด CarPlay ให้ภาพขึ้นจอรถ แล้วกลับมาเก็บข้อมูลอีกครั้ง")
+            case .savedCredentialsUnavailable:
+                String(localized: "อ่านข้อมูล Wi-Fi ที่บันทึกไว้ไม่ได้ ปลดล็อก iPhone แล้วลองต่อจากหน้า CarPlay")
             case .chooseNetwork:
                 String(localized: "ต่อ Wi-Fi ของรถในหน้า CarPlay หรือตั้งค่า Wi-Fi ของ iPhone แล้วลองอีกครั้ง")
             case .otherBike:
@@ -41,13 +52,14 @@ enum DashSetupWiFi {
     }
 
     @MainActor
-    static func prepare() async throws -> String {
+    static func prepare(onPlan: (Action) -> Void) async throws -> String {
         let name = UserDefaults.standard.string(forKey: CarPlayDash.ssidKey)?
             .trimmingCharacters(in: .whitespaces) ?? ""
         let saved: String? = name.isEmpty ? nil : name
         let current = await DashWiFi.currentSSID()
         try Task.checkCancellation()
         let plan = action(current: current, saved: saved, hasAddress: ReceiverConfiguration.wifiIPv4Address() != nil)
+        onPlan(plan)
         EventLog.record("DASH_SETUP", "wifi=\(plan.rawValue)")
         switch plan {
         case .connected: break
@@ -78,7 +90,10 @@ enum DashSetupWiFi {
 
     private static func join(_ name: String) async throws {
         try Task.checkCancellation()
-        guard let password = try WiFiCredentials.password(for: name), !password.isEmpty else {
+        let savedPassword: String?
+        do { savedPassword = try WiFiCredentials.password(for: name) }
+        catch { throw Failure.savedCredentialsUnavailable }
+        guard let password = savedPassword, !password.isEmpty else {
             throw Failure.chooseNetwork
         }
         try await DashWiFi.join(ssid: name, password: password, forSetup: true)

@@ -6,8 +6,9 @@ import UIKit
 final class HandlebarKeysTests: XCTestCase {
     func testGuideMatchesTheTwoLeftSwitchesInTheManuals() throws {
         let v1 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G" }))
-        let v2 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G V2" }))
-        XCTAssertEqual(HandlebarPad(model: DashModel.all.first { $0.id == "368G ETC (2026)" }), v2)
+        let v2 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G ETC (2026)" }))
+        XCTAssertEqual(v2, .v2)
+        XCTAssertEqual(DashModel.all.filter { HandlebarPad(model: $0) == .v2 }.map(\.id), ["368G ETC (2026)"])
         XCTAssertNil(HandlebarPad(model: DashModel.all.first { $0.id == "368D" }))
         let set = try XCTUnwrap(v1.face(for: .set))
         let mod = try XCTUnwrap(v1.face(for: .mod))

@@ -227,7 +227,7 @@ final class DashSurvey: ObservableObject {
                 observation.report.failedStep = self.steps.first { $0.state == .failed }?.id ?? "collect"
                 observation.report.failure = DashDiagnostics.reason(error)
                 self.diagnostic = observation.report
-                self.phase = .failed(error.localizedDescription)
+                self.phase = .failed(observation.report.guidance(for: error))
             }
         }
     }

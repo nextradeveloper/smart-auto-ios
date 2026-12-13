@@ -3,6 +3,43 @@ import XCTest
 @testable import SmartAuto
 
 final class DashConnectionTests: XCTestCase {
+    func testSetupFailuresKeepTheirWiFiReasonInsteadOfAnOpaqueZero() {
+        for failure in [DashSetupWiFi.Failure.joinDenied, .invalidCredentials, .joinTimedOut,
+                        .networkNameUnavailable, .noAddress, .savedCredentialsUnavailable] {
+            XCTAssertEqual(DashDiagnostics.reason(failure), failure.rawValue)
+            XCTAssertNotNil(failure.errorDescription)
+        }
+        XCTAssertEqual(DashDiagnostics.reason(DashWiFi.SetupJoinError(code: 0)), "hotspot_code=0")
+    }
+
+    func testEasyConnAndCollectionCanHaveDifferentResults() throws {
+        let model = try XCTUnwrap(DashModel.all.first { $0.id == "350D" })
+        var report = DashDiagnostics(model: model)
+        let refused = ClusterShell.Failure.connectTimeout(.posix(.ECONNREFUSED))
+        report.failedStep = "connect"
+        XCTAssertEqual(report.guidance(for: refused), refused.localizedDescription)
+        report.easyConnLinked = true
+        report.buttonTestCount = 0
+        XCTAssertTrue(report.guidance(for: refused).contains("EasyConn"))
+        XCTAssertTrue(report.guidance(for: refused).contains("ส่งเฉพาะผลตรวจ"))
+        let denied = ClusterShell.Failure.network(.posix(.EACCES))
+        XCTAssertEqual(report.guidance(for: denied), denied.localizedDescription)
+
+        report.senderState = "connecting"
+        report.senderIssue = "posix=61"
+        report.wifiAction = DashSetupWiFi.Action.connected.rawValue
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: report.data()) as? [String: Any])
+        XCTAssertEqual(fields["senderState"] as? String, "unconfirmed")
+        XCTAssertEqual(fields["senderIssue"] as? String, "posix=61")
+        XCTAssertEqual(fields["wifiAction"] as? String, "connected")
+        XCTAssertEqual(fields["buttonTestCount"] as? Int, 0)
+        XCTAssertEqual(report.senderState, "connecting")
+        for state in ["not_checked", "ready", "unsupported", "waiting"] {
+            report.senderState = state
+            XCTAssertEqual(report.snapshot.senderState, state)
+        }
+    }
+
     func testWiFiCanRecoverAfterDHCP() throws {
         let attempt = DashConnectionWait()
         attempt.update(.waiting(.posix(.ENETDOWN)))

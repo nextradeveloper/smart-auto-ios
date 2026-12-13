@@ -563,7 +563,7 @@ struct DashModelList: View {
     private func row(_ dash: DashModel) -> some View {
         HStack(spacing: 14) {
             Group {
-                if let url = Self.pictures[dash.id == "368G V2" ? "368G" : dash.id] {
+                if let url = Self.pictures[dash.id] {
                     VehicleArtwork(url: url, maxPixelSize: 240)
                 } else {
                     Image(systemName: "motorcycle")

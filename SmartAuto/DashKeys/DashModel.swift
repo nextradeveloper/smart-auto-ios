@@ -13,10 +13,11 @@ struct DashModel: Identifiable, Hashable {
     let setup: Setup
     var canCheck: Bool { setup != .reportOnly }
 
+    static let g368ETC = DashModel(id: "368G ETC (2026)", detail: String(localized: "จอ V2 · จอย OK 5 ทิศทาง"), setup: .reportOnly)
+
     static let all: [DashModel] = [
         DashModel(id: "368G", detail: String(localized: "จอ V1 · ปุ่ม MOD / SET"), setup: .tested),
-        DashModel(id: "368G V2", detail: String(localized: "แผงปุ่ม OK 5 ทิศทาง"), setup: .reportOnly),
-        DashModel(id: "368G ETC (2026)", detail: String(localized: "รุ่นปี 2026"), setup: .reportOnly),
+        g368ETC,
         DashModel(id: "368E ETC", detail: "", setup: .reportOnly),
         DashModel(id: "368K", detail: "", setup: .reportOnly),
         DashModel(id: "368D", detail: String(localized: "ทดสอบความเข้ากันได้กับจอ · เบต้า"), setup: .trial),

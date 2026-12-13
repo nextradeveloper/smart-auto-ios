@@ -410,7 +410,7 @@ final class HandlebarKeysSetup: ObservableObject {
         logConnection("connect=start")
         do {
             try checkVehicle()
-            let host = try await DashSetupWiFi.prepare()
+            let host = try await DashSetupWiFi.prepare { observation?.report.wifiAction = $0.rawValue }
             try checkVehicle()
             logConnection("connect=wifi_ready")
             observation?.start(host: host)

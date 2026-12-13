@@ -98,11 +98,28 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertNotEqual(DashReports.fullKey(known), DashReports.fullKey(other))
         XCTAssertNotEqual(DashReports.fullKey(known), DashReports.fullKey(different))
         XCTAssertEqual(DashReports.fullKey(known), "368D-fw-\(checksum)-r2")
-        XCTAssertEqual(DashModel.all.first { $0.id == "368G V2" }?.setup, .reportOnly)
+        XCTAssertNil(DashModel.all.first { $0.id == "368G V2" })
+        XCTAssertEqual(DashModel.all.first { $0.id == "368G ETC (2026)" }?.setup, .reportOnly)
+    }
+
+    func testBuild143V2ReportsUseTheETCKeyWithoutChangingTheArchive() throws {
+        let checksum = "088745f08f76c09d6771476c23bf5c02"
+        for suffix in ["-fw-\(checksum)-r2", "-diag-r2-143-connectnoAddress"] {
+            let legacy = "368G-V2" + suffix
+            let current = "368G-ETC-2026" + suffix
+            let file = DashReports.folder.appendingPathComponent("dash-\(legacy)-20261213-215500.zip")
+            let report = try XCTUnwrap(DashReports.Report(file: file))
+            XCTAssertEqual(report.file, file)
+            XCTAssertEqual(report.model.id, "368G ETC (2026)")
+            XCTAssertEqual(report.key, current)
+            XCTAssertEqual(Set([legacy, current].map(DashReports.canonicalKey)), [current])
+            XCTAssertEqual(DashReports.canonicalKey("368G" + suffix), "368G" + suffix)
+        }
+        XCTAssertEqual(DashReports.canonicalKey("368G-V20"), "368G-V20")
     }
 
     func testDiagnosticIsSeparateAndContainsNoCommandText() throws {
-        let model = try XCTUnwrap(DashModel.all.first { $0.id == "368G V2" })
+        let model = try XCTUnwrap(DashModel.all.first { $0.id == "368G ETC (2026)" })
         var report = DashDiagnostics(model: model)
         report.failedStep = "connect"
         report.failure = DashDiagnostics.reason(ClusterShell.Failure.timeout("sensitive command"))
@@ -113,7 +130,7 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertEqual(fields["senderPort"] as? Int, 7790)
         XCTAssertEqual(fields["failure"] as? String, "response_timeout")
         XCTAssertNil(fields["launcherMD5"])
-        XCTAssertTrue(report.diagnosticKey.hasPrefix("368G-V2-diag-r2-"))
+        XCTAssertTrue(report.diagnosticKey.hasPrefix("368G-ETC-2026-diag-r2-"))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = try DashSurvey.archive(key: report.diagnosticKey, report: report, directory: directory) { _ in }

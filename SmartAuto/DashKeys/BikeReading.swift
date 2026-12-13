@@ -266,8 +266,11 @@ final class BikeDataStore: ObservableObject {
             .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         reading = saved?.reading
         updated = saved?.updated
-        profile = next.flatMap { defaults.data(forKey: "dashProfile." + $0) }
+        var restored = next.flatMap { defaults.data(forKey: "dashProfile." + $0) }
             .flatMap { try? JSONDecoder().decode(Profile.self, from: $0) } ?? Profile()
+        // Build 143 offered the same bike under two names. Keep its Launcher and button mappings.
+        if restored.modelID == "368G V2" { restored.modelID = DashModel.g368ETC.id }
+        profile = restored
     }
 
     private func saveProfile(_ next: Profile) {

@@ -5,9 +5,10 @@ enum HandlebarPad: String, CaseIterable {
     case v2 = "V2"
 
     init?(model: DashModel?) {
-        switch model?.id {
+        guard let model else { return nil }
+        switch model.id {
         case "368G": self = .v1
-        case "368G V2", "368G ETC (2026)": self = .v2
+        case DashModel.g368ETC.id: self = .v2
         default: return nil
         }
     }

@@ -116,7 +116,7 @@ final class DashKeyClient {
 
     var onLink: ((Link) -> Void)?
     var onMessage: ((DashKeyMessage) -> Void)?
-    var onIssue: ((String) -> Void)?
+    var onIssue: ((String?) -> Void)?
 
     private let host: String
     private let port: UInt16
@@ -187,12 +187,14 @@ final class DashKeyClient {
             guard let self, let connection, connection === self.connection else { return }
             switch state {
             case .ready:
+                if self.waitingReason != nil { self.reportIssue(nil) }
                 self.waitingReason = nil
                 self.lastHeard = Date()
                 self.receive(on: connection)
             case let .waiting(error):
                 // DHCP can finish before the route becomes usable. The watchdog bounds the wait.
                 self.waitingReason = ClusterShell.Failure.code(error)
+                self.reportIssue(self.waitingReason)
             case let .failed(error):
                 self.drop(connection, reason: ClusterShell.Failure.code(error))
             default:
@@ -242,7 +244,7 @@ final class DashKeyClient {
         drop(connection, reason: waitingReason ?? (session.version == nil ? "no_greeting" : "silent"))
     }
 
-    private func reportIssue(_ reason: String) {
+    private func reportIssue(_ reason: String?) {
         DispatchQueue.main.async { [weak self] in self?.onIssue?(reason) }
     }
 

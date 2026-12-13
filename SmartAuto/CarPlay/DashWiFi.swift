@@ -112,10 +112,14 @@ enum DashWiFi {
             if forSetup { EventLog.record(tag, "Wi-Fi join hotspot=\(error.code)") }
             switch NEHotspotConfigurationError(rawValue: error.code) ?? .unknown {
             case .alreadyAssociated: break
+            case .userDenied where forSetup: throw DashSetupWiFi.Failure.joinDenied
             case .userDenied: throw ZontesError.message(String(localized: "ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\""))
             case .invalidWPAPassphrase, .invalid:
+                if forSetup { throw DashSetupWiFi.Failure.invalidCredentials }
                 throw ZontesError.message(String(localized: "รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง"))
-            default: throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
+            default:
+                if forSetup { throw SetupJoinError(code: error.code) }
+                throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
             }
         }
         EventLog.record(tag, "Wi-Fi join: iOS accepted the network after \(elapsed()).")
@@ -139,11 +143,14 @@ enum DashWiFi {
         }
         EventLog.record(tag, "Wi-Fi join: gave up after \(elapsed()) (\(forSetup ? "setup" : current ?? "no Wi-Fi")).")
         if let current, matches(current, target: ssid) {
+            if forSetup { throw DashSetupWiFi.Failure.noAddress }
             throw ZontesError.message(String(localized: "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)"))
         }
         // A failed setup attempt must not forget a previously configured CarPlay network.
         if forSetup {
-            throw ZontesError.message(String(localized: "ต่อ Wi-Fi ของรถที่บันทึกไว้ไม่ได้ ตรวจการเชื่อมต่อในหน้า CarPlay แล้วลองอีกครั้ง"))
+            if current?.isEmpty != false { throw DashSetupWiFi.Failure.networkNameUnavailable }
+            if let current, isDash(current) { throw DashSetupWiFi.Failure.otherBike }
+            throw DashSetupWiFi.Failure.joinTimedOut
         }
         // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
         if let ssid {
@@ -183,6 +190,13 @@ enum DashWiFi {
             }
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) { finish(false) }
+        }
+    }
+
+    struct SetupJoinError: LocalizedError {
+        let code: Int
+        var errorDescription: String? {
+            String(localized: "iPhone ต่อ Wi-Fi ของรถไม่ได้ (รหัส \(code)) ลองเลือก Wi-Fi ของรถจากการตั้งค่า iPhone")
         }
     }
 

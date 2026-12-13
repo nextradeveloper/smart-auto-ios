@@ -1,0 +1,42 @@
+name: TestFlight external group
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Existing iOS build number"
+        type: string
+        required: true
+      action:
+        description: "Inspect, or apply the release notes and submit this build to the existing external group"
+        type: choice
+        options: [inspect, distribute]
+        default: inspect
+      previous:
+        description: "Prior build whose external group to use if more than one exists"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+concurrency:
+  group: testflight-external-${{ inputs.build }}
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the build and external testing status
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD: ${{ inputs.build }}
+          PREVIOUS: ${{ inputs.previous }}
+          ACTION: ${{ inputs.action }}
+        run: node tools/testflight/external.mjs

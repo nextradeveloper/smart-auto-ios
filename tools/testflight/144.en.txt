@@ -1,0 +1,9 @@
+Improved dashboard selection and reporting in Smart Auto.
+
+• For the 368G with the five-way OK switch (V2), choose 368G ETC (2026). Existing button settings and queued reports carry over.
+• New messages distinguish Wi-Fi setup issues from dashboards declining data collection while connected to EasyConn.
+• Diagnostics now distinguish an unconfirmed button sender from one reporting an unsupported dashboard.
+
+With the bike parked, start CarPlay and open the handlebar controls (BETA). Try the EasyConn button test, then collect dashboard data. If collection fails, you can send just the diagnostic results.
+
+Handlebar support varies by model and dashboard software. Thank you for testing!

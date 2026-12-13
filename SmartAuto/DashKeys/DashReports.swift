@@ -36,6 +36,13 @@ enum DashReports {
         "\(variant.reportKey)-r\(schema)"
     }
 
+    /// Build 143 could queue or upload a 368G ETC report under the V2 label.
+    static func canonicalKey(_ key: String) -> String {
+        let legacy = "368G-V2"
+        guard key == legacy || key.hasPrefix(legacy + "-") else { return key }
+        return "\(DashModel.g368ETC.reportKey)\(key.dropFirst(legacy.count))"
+    }
+
     /// Both legacy model keys and exact variant keys. Only an exact match is a duplicate.
     static func collected() async throws -> Set<String> {
         var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST")
@@ -46,7 +53,7 @@ enum DashReports {
         guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
               let names = try JSONSerialization.jsonObject(with: data) as? [String]
         else { throw URLError(.badServerResponse) }
-        return Set(names)
+        return Set(names.map(canonicalKey))
     }
 
     struct Report {
@@ -61,7 +68,7 @@ enum DashReports {
             guard name.hasPrefix("dash-"), name.count > 21,
                   String(name.suffix(16)).range(of: #"^-[0-9]{8}-[0-9]{6}$"#, options: .regularExpression) != nil
             else { return nil }
-            let key = String(name.dropFirst(5).dropLast(16))
+            let key = DashReports.canonicalKey(String(name.dropFirst(5).dropLast(16)))
             let diagnostic = key.components(separatedBy: "-diag-r2-")
             if diagnostic.count == 2 {
                 guard let model = DashModel.all.first(where: { $0.reportKey == diagnostic[0] }),
