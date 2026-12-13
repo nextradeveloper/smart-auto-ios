@@ -91,13 +91,17 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertEqual(Set(DashModel.all.filter(\.canCheck).map(\.id)), ["368D", "368G"])
         let checksum = "e2c80c3fc3f8632bcfaa14ef4fd8ce5c"
         let known = try XCTUnwrap(DashVariant(model: dash, checksum: checksum))
-        let different = try XCTUnwrap(DashVariant(model: dash, checksum: String(repeating: "b", count: 32)))
-        let other = try XCTUnwrap(DashVariant(model: g, checksum: checksum))
-        let old = Set(["368D", "368G", known.reportKey, different.reportKey])
-        XCTAssertFalse(old.contains(DashReports.fullKey(known)))
-        XCTAssertNotEqual(DashReports.fullKey(known), DashReports.fullKey(other))
-        XCTAssertNotEqual(DashReports.fullKey(known), DashReports.fullKey(different))
-        XCTAssertEqual(DashReports.fullKey(known), "368D-fw-\(checksum)-r2")
+        let old = Set(["368D", "368G", known.reportKey, known.reportKey + "-r2"])
+        var first = DashDiagnostics(model: dash)
+        first.launcherMD5 = checksum
+        var second = DashDiagnostics(model: dash)
+        second.launcherMD5 = checksum
+        XCTAssertFalse(old.contains(first.fullKey))
+        XCTAssertNotEqual(first.fullKey, second.fullKey)
+        XCTAssertNotEqual(first.diagnosticKey, second.diagnosticKey)
+        XCTAssertNotEqual(first.fullKey, first.diagnosticKey)
+        XCTAssertTrue(first.fullKey.hasPrefix("368D-r3-"))
+        XCTAssertFalse(first.fullKey.contains(checksum))
         XCTAssertNil(DashModel.all.first { $0.id == "368G V2" })
         XCTAssertEqual(DashModel.all.first { $0.id == "368G ETC (2026)" }?.setup, .reportOnly)
     }
@@ -126,11 +130,11 @@ final class DashSurveyTests: XCTestCase {
         let json = try report.data()
         XCTAssertFalse(String(decoding: json, as: UTF8.self).contains("sensitive"))
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
-        XCTAssertEqual(fields["schema"] as? Int, 2)
+        XCTAssertEqual(fields["schema"] as? Int, 3)
         XCTAssertEqual(fields["senderPort"] as? Int, 7790)
         XCTAssertEqual(fields["failure"] as? String, "response_timeout")
         XCTAssertNil(fields["launcherMD5"])
-        XCTAssertTrue(report.diagnosticKey.hasPrefix("368G-ETC-2026-diag-r2-"))
+        XCTAssertTrue(report.diagnosticKey.hasPrefix("368G-ETC-2026-diag-r3-"))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = try DashSurvey.archive(key: report.diagnosticKey, report: report, directory: directory) { _ in }
@@ -154,15 +158,45 @@ final class DashSurveyTests: XCTestCase {
                 let report = try XCTUnwrap(DashReports.Report(file: file))
                 XCTAssertEqual(report.model, model)
                 XCTAssertEqual(report.key, variant.reportKey)
-                let current = DashReports.fullKey(variant)
+                let current = variant.reportKey + "-r2"
                 let currentFile = DashReports.folder.appendingPathComponent("dash-\(current)-20261213-215501.zip")
                 XCTAssertEqual(DashReports.Report(file: currentFile)?.key, current)
+                let session = DashDiagnostics(model: model)
+                for key in [session.fullKey, session.diagnosticKey] {
+                    XCTAssertTrue(keys.insert(key).inserted)
+                    let zip = DashReports.folder.appendingPathComponent("dash-\(key)-20261213-215502.zip")
+                    XCTAssertEqual(DashReports.Report(file: zip)?.key, key)
+                    XCTAssertEqual(DashReports.Report(file: zip)?.model, model)
+                    XCTAssertNotNil((key + ".zip").range(of: #"^[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.zip$"#, options: .regularExpression))
+                }
                 XCTAssertNotNil((report.key + ".zip").range(of: #"^[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.zip$"#, options: .regularExpression))
             }
         }
         for name in ["dash-368G-fw-x-20261213-215500.zip", "dash-unknown-20261213-215500.zip",
+                     "dash-368G-r3-invalid-20261213-215500.zip", "dash-368G-diag-r3-x-20261213-215500.zip",
                      "dash-368G-20261213-invalid.zip", "dash-368G-20261213-215500.txt"] {
             XCTAssertNil(DashReports.Report(file: DashReports.folder.appendingPathComponent(name)))
         }
+    }
+
+    func testRecoveryKeepsACompletedTestOnlyWhenItsFinalUploadIsMissing() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let staging = DashReports.staging(in: folder)
+        let incomplete = DashDiagnostics(model: .g368ETC)
+        let complete = DashDiagnostics(model: .g368ETC)
+        let partial = DashDiagnostics(model: .g368ETC)
+        for report in [incomplete, complete, partial] {
+            _ = try DashSurvey.archive(key: report.diagnosticKey, report: report, directory: staging) { _ in }
+        }
+        _ = try DashSurvey.archive(key: complete.fullKey, report: complete, directory: folder) { _ in }
+        _ = try DashSurvey.archive(key: partial.diagnosticKey, report: partial, directory: folder) { _ in }
+        DashReports.recoverInterrupted(in: folder)
+        DashReports.recoverInterrupted(in: folder)
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        let keys = files.compactMap { DashReports.Report(file: $0)?.key }
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertEqual(Set(keys), [incomplete.diagnosticKey, complete.fullKey, partial.diagnosticKey])
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: staging.path).isEmpty)
     }
 }

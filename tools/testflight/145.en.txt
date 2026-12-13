@@ -1,0 +1,9 @@
+Try your handlebar buttons and send a dashboard report in one session.
+
+• Choose 368G V1 for MOD and SET, or 368G ETC (2026) for the five-way OK switch (V2).
+• Follow the prompts one button at a time. Skip any missing buttons. The app keeps available results even if the connection drops.
+• If offline, the app retries pending reports when you return.
+
+To help test, park the bike, start CarPlay on the dashboard, then open Handlebar Controls (BETA) and select the dashboard report option. Choose your model and start the guided test. Confirm each press on your iPhone even if no signal appears.
+
+Sending a report is optional and does not change dashboard software. Button support varies by model and software version. Thank you for testing!

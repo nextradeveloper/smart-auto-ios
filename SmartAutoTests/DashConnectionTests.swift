@@ -20,8 +20,8 @@ final class DashConnectionTests: XCTestCase {
         XCTAssertEqual(report.guidance(for: refused), refused.localizedDescription)
         report.easyConnLinked = true
         report.buttonTestCount = 0
-        XCTAssertTrue(report.guidance(for: refused).contains("EasyConn"))
-        XCTAssertTrue(report.guidance(for: refused).contains("ส่งเฉพาะผลตรวจ"))
+        XCTAssertTrue(report.guidance(for: refused).contains("ปฏิเสธ"))
+        XCTAssertNotEqual(report.guidance(for: refused), refused.localizedDescription)
         let denied = ClusterShell.Failure.network(.posix(.EACCES))
         XCTAssertEqual(report.guidance(for: denied), denied.localizedDescription)
 

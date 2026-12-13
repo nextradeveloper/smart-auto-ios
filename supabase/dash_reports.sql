@@ -1,9 +1,9 @@
--- Dash compatibility reports are unique by model and Launcher checksum.
+-- The app gives each voluntary collection a random ID. Retries reuse the same object key.
 -- Run once in Supabase › SQL Editor. The private bucket `dash-reports` is made by the app's
 -- tools (or create it: private, 40 MB limit, application/zip only).
 --
--- Full reports use <model>-fw-<checksum>-r2.zip. Connection diagnostics use
--- <model>-diag-r2-<build>-<reason>.zip. All legacy names still fit the insert policy.
+-- New reports use <model>-r3-<id>.zip or <model>-diag-r3-<id>.zip.
+-- Older reports and existing permissions are unchanged.
 -- An anonymous client can add a file once.
 -- It cannot read, replace or delete a report. The RPC below returns names only.
 
@@ -15,7 +15,7 @@ with check (
   and name ~ '^[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.zip$'
 );
 
--- Keep the original RPC for older clients. New clients check the full versioned key.
+-- Keep the original RPC for older clients. New clients no longer use it for deduplication.
 create or replace function public.dash_report_models()
 returns setof text
 language sql

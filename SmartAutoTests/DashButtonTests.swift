@@ -3,6 +3,55 @@ import XCTest
 
 /// Handlebar keys the dash forwards over EasyConn (0x10350) drive CarPlay's knob.
 final class DashButtonTests: XCTestCase {
+    func testGuidedV2TrialRetainsConfirmedSilentAndSkippedSteps() throws {
+        var trial = DashButtonTrial(model: .g368ETC, outcome: .running)
+        XCTAssertEqual(trial.prompts, [.ok, .up, .down, .left, .right])
+        trial.record(.easyConn(4359, 2), at: 70)
+        trial.record(.sender(.init(button: .ok, press: .short)), at: 82)
+        trial.advance(confirmed: true, at: 1200)
+        trial.advance(confirmed: true, at: 2100)
+        trial.advance(confirmed: false, at: 2900)
+        trial.finish(.disconnected, at: 3000)
+        trial.record(.easyConn(4359, 2), at: 3010)
+        XCTAssertNil(trial.current)
+        XCTAssertEqual(trial.easyConnCount, 1)
+        XCTAssertEqual(trial.steps.count, 4)
+        XCTAssertEqual(trial.steps[0].events.map(\.source), ["easyConn", "sender"])
+        XCTAssertEqual(trial.steps[1].confirmed, true)
+        XCTAssertTrue(trial.steps[1].events.isEmpty)
+        XCTAssertEqual(trial.steps[2].confirmed, false)
+        XCTAssertNil(trial.steps[3].confirmed)
+        var report = DashDiagnostics(model: .g368ETC)
+        report.buttonTrial = trial
+        report.failure = "noAddress"
+        report.failedStep = "connect"
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: report.data()) as? [String: Any])
+        let test = try XCTUnwrap(body["buttonTrial"] as? [String: Any])
+        XCTAssertEqual(test["outcome"] as? String, "disconnected")
+        XCTAssertEqual(test["durationMS"] as? Int, 3000)
+        XCTAssertEqual((test["steps"] as? [[String: Any]])?.count, 4)
+    }
+
+    func testSurveyCapturesOnlyBoundedSignalsDuringExplicitTest() throws {
+        let v1 = try XCTUnwrap(DashModel.all.first { $0.id == "368G" })
+        var trial = DashButtonTrial(model: v1, outcome: .running)
+        XCTAssertEqual(trial.prompts, [.mod, .set])
+        var session = ForwardedButtonSession(connected: true)
+        XCTAssertNil(session.surveySignal)
+        session.begin { trial.record($0, at: 50) }
+        session.surveySignal?(.easyConn(-1, 2))
+        for _ in 0..<40 { session.surveySignal?(.easyConn(4208, 2)) }
+        session.finish()
+        XCTAssertNil(session.surveySignal)
+        XCTAssertEqual(trial.current?.events.count, 32)
+        XCTAssertEqual(trial.current?.dropped, 8)
+        trial.advance(confirmed: true, at: 1000)
+        trial.advance(confirmed: true, at: 2000)
+        XCTAssertEqual(trial.outcome, .completed)
+        XCTAssertNil(trial.current)
+        XCTAssertTrue(DashButtonTrial(model: v1, outcome: .unavailable).steps.isEmpty)
+    }
+
     func testParsesTheOfficialAppsButtonBody() throws {
         let key = try XCTUnwrap(DashSession.parseButtonEvent(Data(#"{"code":4359,"type":2}"#.utf8)))
         XCTAssertEqual(key.code, 4359)

@@ -34,12 +34,14 @@ struct ForwardedButtonSession {
     private(set) var buttons: [ForwardedButton] = []
     private(set) var presses = 0
     private(set) var tested = false
+    private(set) var surveySignal: ((DashButtonTrial.Signal) -> Void)?
 
     init(connected: Bool = false) { self.connected = connected }
 
-    mutating func begin() {
+    mutating func begin(surveySignal: ((DashButtonTrial.Signal) -> Void)? = nil) {
         guard connected else { return }
         testID = UUID()
+        self.surveySignal = surveySignal
         buttons = []
         presses = 0
         tested = true
@@ -53,7 +55,10 @@ struct ForwardedButtonSession {
         if buttons.count > 32 { buttons.removeLast() }
     }
 
-    mutating func finish() { testID = nil }
+    mutating func finish() {
+        surveySignal = nil
+        testID = nil
+    }
 }
 
 struct ForwardedButtonsView: View {

@@ -8,6 +8,7 @@ struct SmartAutoApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        DashReports.recoverInterrupted()
         Analytics.start()
     }
 

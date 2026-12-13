@@ -15,13 +15,13 @@ enum SupabaseProject {
     }
 }
 
-/// Dash reports in Supabase Storage (bucket dash-reports): one per model and Launcher file.
+/// Dash reports in Supabase Storage (bucket dash-reports): one per voluntary collection.
 /// A report that could not be sent (the phone had no internet on the bike's Wi-Fi) waits in
 /// Documents/DashReports until it is.
 enum DashReports {
     enum Outcome: Equatable {
         case sent
-        /// Another rider's report of this variant got there first.
+        /// The upload already reached storage, for example before an interrupted response.
         case alreadyHave
     }
 
@@ -30,10 +30,29 @@ enum DashReports {
             .appendingPathComponent("DashReports", isDirectory: true)
     }
 
-    /// A connection-only diagnostic or an older ZIP must never hide a complete new report.
-    static let schema = 2
-    static func fullKey(_ variant: DashVariant) -> String {
-        "\(variant.reportKey)-r\(schema)"
+    static let schema = 3
+
+    /// Staging stays outside the upload queue until the final report exists.
+    static func staging(in folder: URL) -> URL {
+        folder.appendingPathComponent("InProgress", isDirectory: true)
+    }
+
+    /// Called once at launch, before any new survey. Preserve a completed button
+    /// test if iOS stopped the app during the longer dash read.
+    static func recoverInterrupted(in folder: URL = DashReports.folder) {
+        let files = FileManager.default
+        guard let drafts = try? files.contentsOfDirectory(at: staging(in: folder), includingPropertiesForKeys: nil),
+              let queued = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        let completed = Set(queued.compactMap { Report(file: $0)?.key })
+        for draft in drafts {
+            guard let report = Report(file: draft), report.key.contains("-diag-r3-") else { continue }
+            let full = report.key.replacingOccurrences(of: "-diag-r3-", with: "-r3-")
+            if completed.contains(full) || completed.contains(report.key) {
+                try? files.removeItem(at: draft)
+            } else {
+                try? files.moveItem(at: draft, to: folder.appendingPathComponent(draft.lastPathComponent))
+            }
+        }
     }
 
     /// Build 143 could queue or upload a 368G ETC report under the V2 label.
@@ -41,19 +60,6 @@ enum DashReports {
         let legacy = "368G-V2"
         guard key == legacy || key.hasPrefix(legacy + "-") else { return key }
         return "\(DashModel.g368ETC.reportKey)\(key.dropFirst(legacy.count))"
-    }
-
-    /// Both legacy model keys and exact variant keys. Only an exact match is a duplicate.
-    static func collected() async throws -> Set<String> {
-        var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("{}".utf8)
-        request.timeoutInterval = 10
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
-              let names = try JSONSerialization.jsonObject(with: data) as? [String]
-        else { throw URLError(.badServerResponse) }
-        return Set(names.map(canonicalKey))
     }
 
     struct Report {
@@ -69,6 +75,16 @@ enum DashReports {
                   String(name.suffix(16)).range(of: #"^-[0-9]{8}-[0-9]{6}$"#, options: .regularExpression) != nil
             else { return nil }
             let key = DashReports.canonicalKey(String(name.dropFirst(5).dropLast(16)))
+            let session = key.components(separatedBy: "-r3-")
+            if session.count > 1 {
+                guard session.count == 2, session[1].range(of: #"^[0-9a-f]{32}$"#, options: .regularExpression) != nil,
+                      let model = DashModel.all.first(where: { session[0] == $0.reportKey || session[0] == $0.reportKey + "-diag" })
+                else { return nil }
+                self.model = model
+                self.file = file
+                self.key = key
+                return
+            }
             let diagnostic = key.components(separatedBy: "-diag-r2-")
             if diagnostic.count == 2 {
                 guard let model = DashModel.all.first(where: { $0.reportKey == diagnostic[0] }),
@@ -85,7 +101,7 @@ enum DashReports {
             if parts.count == 1 && !versioned {
                 self.key = model.reportKey
             } else if parts.count == 2, let variant = DashVariant(model: model, checksum: parts[1]) {
-                self.key = versioned ? DashReports.fullKey(variant) : variant.reportKey
+                self.key = versioned ? variant.reportKey + "-r2" : variant.reportKey
             } else { return nil }
             self.model = model
             self.file = file

@@ -636,7 +636,10 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
             if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
             feed.receive(message)
-            if case .key = message, BikeDataStore.shared.forwardedButtons.testID != nil { return }
+            if case let .key(key) = message, BikeDataStore.shared.forwardedButtons.testID != nil {
+                BikeDataStore.shared.forwardedButtons.surveySignal?(.sender(key))
+                return
+            }
             router.receive(message)
         }
         client.start()
@@ -647,6 +650,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// A handlebar key the dash forwarded (MOD / SET on the 368G) drives CarPlay's knob. Every key
     /// is logged, mapped or not, so a ride log shows which codes this dash really sends.
     private func dashButton(code: Int, type: Int) {
+        BikeDataStore.shared.forwardedButtons.surveySignal?(.easyConn(code, type))
         guard let button = ForwardedButton(code: code, type: type),
               let control = BikeDataStore.shared.receiveForwardedButton(button) else {
             EventLog.record("DASH", "Handlebar key \(code) type \(type): no CarPlay action.")

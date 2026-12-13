@@ -97,15 +97,16 @@ private extension Data {
 
 /// Collects what is needed to make the handlebar buttons work on another model, read-only:
 /// the dash's system details and its dashboard program without the theme, packed into one
-/// file and sent to our Supabase, one per model and Launcher version.
+/// file and sent to our Supabase, one per voluntary collection.
 @MainActor
 final class DashSurvey: ObservableObject {
     enum Phase: Equatable {
         case intro
+        case testing
         case working
         /// In Supabase: the team has this model's dash now.
         case sent
-        /// An identical model and Launcher report is already on file.
+        /// This exact upload was already received.
         case alreadyHave
         /// Collected, but the phone had no internet: kept, and sent later from Settings.
         case kept
@@ -121,6 +122,13 @@ final class DashSurvey: ObservableObject {
     /// The report once packed, so trying again only sends it.
     private var packed: URL?
     @Published private(set) var diagnostic: DashDiagnostics?
+    private(set) var partialReason: String?
+    @Published private(set) var trial: DashButtonTrial?
+    private var testID: UUID?
+    private var testVehicle: UUID?
+    private var testStart: TimeInterval = 0
+    private var stepTimes: [String: Int] = [:]
+    private var testMS: Int { Int((ProcessInfo.processInfo.systemUptime - testStart) * 1000) }
 
     nonisolated init(model: DashModel) {
         self.model = model
@@ -132,6 +140,63 @@ final class DashSurvey: ObservableObject {
         "grep -E '^(NAME|VERSION|VERSION_ID|ID)=' /etc/os-release 2>/dev/null",
         "busybox 2>&1 | head -n 2",
     ]
+
+    func begin(testButtons: Bool) {
+        guard phase == .intro else { return }
+        let store = BikeDataStore.shared
+        guard testButtons, store.forwardedButtons.connected, store.forwardedButtons.testID == nil else {
+            trial = DashButtonTrial(model: model, outcome: store.forwardedButtons.connected ? .skipped : .unavailable)
+            start()
+            return
+        }
+        testVehicle = store.generation
+        testStart = ProcessInfo.processInfo.systemUptime
+        trial = DashButtonTrial(model: model, outcome: .running)
+        store.forwardedButtons.begin { [weak self] signal in
+            guard let self, self.phase == .testing else { return }
+            let ms = self.testMS
+            self.trial?.record(signal, at: ms)
+        }
+        testID = store.forwardedButtons.testID
+        phase = .testing
+        task = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 75_000_000_000) } catch { return }
+            self?.endTrial(.timedOut)
+        }
+    }
+
+    func advance(confirmed: Bool) {
+        guard phase == .testing else { return }
+        guard testID == BikeDataStore.shared.forwardedButtons.testID else { endTrial(.disconnected); return }
+        let ms = testMS
+        trial?.advance(confirmed: confirmed, at: ms)
+        if trial?.outcome == .completed { endTrial(.completed) }
+    }
+
+    func linkChanged() {
+        if phase == .testing, testID != BikeDataStore.shared.forwardedButtons.testID {
+            endTrial(.disconnected)
+        }
+    }
+
+    func endTrial(_ reason: DashButtonTrial.Outcome) {
+        guard phase == .testing else { return }
+        let ms = testMS
+        trial?.finish(reason, at: ms)
+        stopListening()
+        guard testVehicle == BikeDataStore.shared.generation else {
+            trial = nil
+            phase = .failed(String(localized: "มีการเปลี่ยนรถ กรุณาปิดแล้วเริ่มใหม่"))
+            return
+        }
+        start()
+    }
+
+    private func stopListening() {
+        let store = BikeDataStore.shared
+        if let testID, testID == store.forwardedButtons.testID { store.forwardedButtons.finish() }
+        testID = nil
+    }
 
     func start() {
         task?.cancel()
@@ -146,6 +211,8 @@ final class DashSurvey: ObservableObject {
             return
         }
         diagnostic = nil
+        partialReason = nil
+        stepTimes = [:]
         progress = 0
         steps = [
             .init(id: "connect", title: String(localized: "เชื่อมต่อจอ")),
@@ -158,9 +225,21 @@ final class DashSurvey: ObservableObject {
         let generation = BikeDataStore.shared.generation
         task = Task { [weak self] in
             guard let self else { return }
-            let observation = DashReportObservation(model: model)
+            let observation = DashReportObservation(model: model, trial: self.trial)
             defer { observation.stop() }
+            var draft: URL?
+            if self.trial?.steps.isEmpty == false {
+                let checkpoint = observation.report
+                draft = try? await HandlebarKeysSetup.offMain {
+                    var interrupted = checkpoint
+                    interrupted.failedStep = "collect"
+                    interrupted.failure = "interrupted"
+                    return try Self.archive(key: interrupted.diagnosticKey, report: interrupted,
+                                            directory: DashReports.staging(in: DashReports.folder)) { _ in }
+                }
+            }
             do {
+                try Task.checkCancellation()
                 let shell = try await HandlebarKeysSetup.connectToDash(operation: "survey", model: model,
                                                                       generation: generation, observation: observation) {
                     self.mark("connect", $0)
@@ -170,7 +249,7 @@ final class DashSurvey: ObservableObject {
                 let variant = try await self.step("info") {
                     let output = try shell.run(DashVariant.checksumCommand, timeout: 60).output
                     guard let variant = DashVariant(model: model, output: output) else {
-                        throw SetupError(String(localized: "อ่านเวอร์ชันซอฟต์แวร์จอไม่ได้ ลองอีกครั้ง"))
+                        throw DashReadFailure.versionUnavailable
                     }
                     return variant
                 }
@@ -180,19 +259,18 @@ final class DashSurvey: ObservableObject {
                 observation.report.launcherMD5 = variant.checksum
                 observation.report.lastCheck = check
                 EventLog.record("DASH_SETUP", "survey model=\(model.reportKey) launcher=\(variant.checksum.prefix(12)) check=\(check)")
-                let key = DashReports.fullKey(variant)
-                if let pending = DashReports.pending().first(where: { $0.key == key }) {
-                    self.packed = pending.file
-                    self.send(pending.file)
-                    return
+                // Keep every completed read if a later one fails. Never let another
+                // rider's Launcher checksum suppress this session's button evidence.
+                var info = ""
+                for (index, command) in Self.commands.enumerated() {
+                    let result = try await self.step("info") { try shell.run(command, timeout: 60) }
+                    if result.status == 0 {
+                        info += "$ \(command)\n\(result.output)\n\n"
+                        observation.report.systemInfo = (observation.report.systemInfo ?? "") + String(result.output.prefix(2048)) + "\n"
+                    } else {
+                        observation.report.readWarnings.append("system_\(index)_exit_\(result.status)")
+                    }
                 }
-                let have = try? await DashReports.collected()
-                try Task.checkCancellation()
-                if have?.contains(key) == true {
-                    self.phase = .alreadyHave
-                    return
-                }
-                let info = try await self.step("info") { try Self.systemInfo(shell) }
                 self.progress = 0.12
                 let program = try await self.step("program") {
                     let program = try Self.program(shell) { fraction in
@@ -200,23 +278,29 @@ final class DashSurvey: ObservableObject {
                     }
                     guard let pieces = program.pieces, !program.bytes.isEmpty,
                           program.bytes.count == pieces.total else {
-                        throw SetupError(String(localized: "อ่านโปรแกรมหน้าปัดไม่ครบ ส่งเฉพาะผลตรวจให้ทีมได้"))
+                        throw DashReadFailure.incomplete
                     }
                     return program
                 }
                 guard generation == BikeDataStore.shared.generation else { throw CancellationError() }
+                observation.report.elapsedMS = self.stepTimes
+                observation.report.programProgress = 100
                 let report = observation.report
+                let systemInfo = info
                 let file = try await self.step("pack") {
-                    try Self.pack(variant: variant, check: check, info: info, program: program, report: report)
+                    try Self.pack(variant: variant, check: check, info: systemInfo, program: program, report: report)
                 }
                 shell.close()   // the dash is done with; sending may need the phone off its Wi-Fi
+                if let draft { try? FileManager.default.removeItem(at: draft) }
                 self.packed = file
                 self.progress = 0.95
                 self.send(file)
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                if error is CancellationError {
+                if error is CancellationError || generation != BikeDataStore.shared.generation {
+                    if let draft { try? FileManager.default.removeItem(at: draft) }
+                    self.trial = nil
                     self.phase = .failed(String(localized: "มีการเปลี่ยนรถ กรุณาปิดแล้วเริ่มใหม่"))
                     return
                 }
@@ -226,15 +310,22 @@ final class DashSurvey: ObservableObject {
                 guard !Task.isCancelled else { return }
                 observation.report.failedStep = self.steps.first { $0.state == .failed }?.id ?? "collect"
                 observation.report.failure = DashDiagnostics.reason(error)
+                observation.report.elapsedMS = self.stepTimes
+                if observation.report.failedStep == "program" {
+                    observation.report.programProgress = max(0, min(99, Int((self.progress - 0.12) * 125)))
+                }
                 self.diagnostic = observation.report
-                self.phase = .failed(observation.report.guidance(for: error))
+                if observation.report.failedStep == "connect" {
+                    self.partialReason = observation.report.guidance(for: error)
+                }
+                self.sendDiagnostic(replacing: draft)
             }
         }
     }
 
-    /// The rider can send a small diagnostic even when the dashboard program was unavailable.
-    func sendDiagnostic() {
-        guard let report = diagnostic, case .failed = phase else { return }
+    /// Consent covers sending the available results even if a later step fails.
+    func sendDiagnostic(replacing draft: URL? = nil) {
+        guard let report = diagnostic else { return }
         phase = .working
         steps = [.init(id: "send", title: String(localized: "ส่งผลตรวจให้ทีม Smart Auto"))]
         task = Task {
@@ -242,6 +333,7 @@ final class DashSurvey: ObservableObject {
                 let file = try await HandlebarKeysSetup.offMain {
                     try Self.archive(key: report.diagnosticKey, report: report) { _ in }
                 }
+                if let draft { try? FileManager.default.removeItem(at: draft) }
                 try Task.checkCancellation()
                 packed = file
                 send(file)
@@ -273,11 +365,14 @@ final class DashSurvey: ObservableObject {
     }
 
     func cancel() {
+        stopListening()
         task?.cancel()
         task = nil
     }
 
     private func step<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { stepTimes[id, default: 0] += Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
         mark(id, .running)
         do {
             let value = try await HandlebarKeysSetup.offMain(body)
@@ -305,27 +400,18 @@ final class DashSurvey: ObservableObject {
         let note: String
     }
 
-    private nonisolated static func systemInfo(_ shell: ClusterShell) throws -> String {
-        var report = ""
-        for command in commands {
-            let result = try shell.run(command, timeout: 60)
-            report += "$ \(command)\n\(result.output)\n[exit \(result.status)]\n\n"
-        }
-        return report
-    }
-
     private nonisolated static func program(_ shell: ClusterShell, progress: @escaping (Double) -> Void) throws -> Program {
         let path = "/usr/bin/Launcher"
         let listing = try shell.run("ls -l \(path)", timeout: 20)
         let fields = listing.output.split(separator: " ", omittingEmptySubsequences: true)
         guard listing.status == 0, fields.count > 4, let size = UInt64(fields[4]), size > 64, size <= UInt64(Int.max) else {
-            return Program(pieces: nil, bytes: Data(), note: "no \(path)")
+            throw DashReadFailure.programUnavailable
         }
         let header = try shell.read(path, block: 0, count: 1)
         guard let table = LauncherPieces.sectionTable(header: header) else {
-            return Program(pieces: nil, bytes: Data(), note: "\(path) is not a 64-bit ELF file")
+            throw DashReadFailure.unexpectedFormat
         }
-        let invalid = SetupError(String(localized: "ข้อมูลส่วนประกอบของโปรแกรมหน้าปัดไม่ครบ"))
+        let invalid = DashReadFailure.invalidManifest
         let tableSize = UInt64(table.entrySize * table.count)
         guard tableSize <= 4 * 1024 * 1024, table.offset <= size, tableSize <= size - table.offset else {
             throw invalid
@@ -356,7 +442,7 @@ final class DashSurvey: ObservableObject {
         let plan = LauncherPieces.plan(fileSize: size, table: tableBytes, entrySize: table.entrySize,
                                        count: table.count, nameTable: names)
         guard plan.total <= 24 * 1024 * 1024 else {
-            return Program(pieces: plan, bytes: Data(), note: "program parts too big to copy (\(plan.total) bytes)")
+            throw DashReadFailure.tooLarge
         }
         // runs of up to 4 blocks per read
         let needed = plan.blocks.filter { cache[$0] == nil }
@@ -396,7 +482,7 @@ final class DashSurvey: ObservableObject {
 
     private nonisolated static func pack(variant: DashVariant, check: String, info: String, program: Program,
                                          report: DashDiagnostics) throws -> URL {
-        try archive(key: DashReports.fullKey(variant), report: report) { folder in
+        try archive(key: report.fullKey, report: report) { folder in
             try writeProgram(variant: variant, check: check, info: info, program: program, report: report, folder: folder)
         }
     }
@@ -442,6 +528,8 @@ final class DashSurvey: ObservableObject {
 /// details for the developers. Same look as the installer.
 struct DashSurveyView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var store = BikeDataStore.shared
     @StateObject private var survey: DashSurvey
     @Environment(\.dismiss) private var dismiss
 
@@ -466,7 +554,7 @@ struct DashSurveyView: View {
                         Text(title)
                             .font(.title.bold())
                             .multilineTextAlignment(.center)
-                        if survey.phase == .intro || survey.phase == .working {
+                        if survey.phase == .intro || survey.phase == .working || survey.phase == .testing {
                             HandlebarTip(text: message)
                         } else {
                             Text(message)
@@ -489,6 +577,8 @@ struct DashSurveyView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: survey.steps)
         .interactiveDismissDisabled(survey.phase == .working)
         .onDisappear { survey.cancel() }
+        .onChange(of: store.forwardedButtons.testID) { _ in survey.linkChanged() }
+        .onChange(of: scenePhase) { if $0 != .active { survey.endTrial(.interrupted) } }
         .onChange(of: survey.phase) { phase in
             switch phase {
             case .sent, .alreadyHave: UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -502,6 +592,12 @@ struct DashSurveyView: View {
     @ViewBuilder
     private var hero: some View {
         switch survey.phase {
+        case .testing:
+            if let pad = HandlebarPad(model: survey.model) {
+                HandlebarIllustration(pad: pad, lit: survey.trial?.current?.prompt.highlight)
+            } else {
+                Image(systemName: "hand.tap").font(.system(size: 72)).foregroundStyle(AppTheme.accent)
+            }
         case .intro:
             if let pad = HandlebarPad(model: survey.model) {
                 HandlebarIllustration(pad: pad, lit: nil)
@@ -526,9 +622,10 @@ struct DashSurveyView: View {
     private var title: String {
         switch survey.phase {
         case .intro: String(localized: "ช่วยเก็บข้อมูลจอ \(survey.model.id)")
+        case .testing: String(localized: "ลองปุ่มที่แฮนด์ \(survey.trial?.steps.count ?? 0)/\(survey.trial?.prompts.count ?? 0)")
         case .working: survey.diagnostic == nil ? String(localized: "กำลังเก็บและส่งข้อมูล") : String(localized: "กำลังส่งผลตรวจ")
-        case .sent: survey.diagnostic == nil ? String(localized: "ส่งข้อมูลแล้ว ขอบคุณ") : String(localized: "ส่งผลตรวจแล้ว")
-        case .alreadyHave: survey.diagnostic == nil ? String(localized: "มีข้อมูลจอเวอร์ชันนี้แล้ว") : String(localized: "ทีมมีผลตรวจนี้แล้ว")
+        case .sent: survey.diagnostic == nil ? String(localized: "ส่งข้อมูลแล้ว ขอบคุณ") : String(localized: "ส่งข้อมูลเท่าที่อ่านได้แล้ว")
+        case .alreadyHave: String(localized: "ทีมได้รับข้อมูลนี้แล้ว")
         case .kept: String(localized: "เก็บข้อมูลไว้ในเครื่องแล้ว")
         case .failed: String(localized: "ไม่สำเร็จ")
         }
@@ -537,11 +634,16 @@ struct DashSurveyView: View {
     private var message: String {
         switch survey.phase {
         case .intro:
-            String(localized: "เปิดจอรถไว้ แล้วแตะเก็บและส่งด้านล่าง ไม่ต้องกดปุ่มที่แฮนด์")
+            store.forwardedButtons.connected
+                ? String(localized: "จอดรถไว้ แล้วลองกดปุ่มตามภาพทีละปุ่ม")
+                : String(localized: "หากต้องการทดสอบปุ่ม ให้เปิด CarPlay จนภาพขึ้นจอรถก่อน")
+        case .testing:
+            survey.trial?.current?.prompt.instruction ?? ""
         case .working:
-            survey.diagnostic == nil ? String(localized: "เปิดจอรถไว้จนอ่านข้อมูลเสร็จ") : String(localized: "ส่งเฉพาะผลตรวจการเชื่อมต่อ")
+            survey.diagnostic == nil ? String(localized: "เปิดจอรถไว้จนอ่านข้อมูลเสร็จ") : String(localized: "กำลังส่งข้อมูลที่เก็บได้")
         case .sent:
-            survey.diagnostic == nil ? String(localized: "ทีมได้รับข้อมูลสำหรับตรวจสอบแล้ว") : String(localized: "ทีมได้รับผลตรวจแล้ว ยังไม่ได้ส่งโปรแกรมหน้าปัด")
+            survey.diagnostic == nil ? String(localized: "ทีมได้รับข้อมูลสำหรับตรวจสอบแล้ว") :
+                (survey.partialReason ?? String(localized: "อ่านข้อมูลจอได้บางส่วน ทีมได้รับผลตรวจที่เก็บไว้แล้ว"))
         case .alreadyHave:
             String(localized: "ไม่ต้องส่งข้อมูลซ้ำ")
         case .kept:
@@ -554,19 +656,22 @@ struct DashSurveyView: View {
     @ViewBuilder
     private var detail: some View {
         switch survey.phase {
-        case .intro:
-            VStack(alignment: .leading, spacing: 18) {
-                FactRow(symbol: "eye", title: String(localized: "อ่านอย่างเดียว"),
-                        detail: String(localized: "ไม่เปลี่ยนอะไรบนจอ"))
-                FactRow(symbol: "cpu", title: String(localized: "เวอร์ชันระบบ โปรแกรมหน้าปัด และผลตรวจตัวส่งปุ่ม"),
-                        detail: String(localized: "ไม่รวมรูปธีม รหัส Wi-Fi และประวัติการเดินทาง"))
-                FactRow(symbol: "person.fill.checkmark", title: String(localized: "ส่งครั้งเดียวต่อรุ่นและเวอร์ชันจอ"),
-                        detail: String(localized: "ถ้าออฟไลน์ แอปจะเก็บไว้ส่งภายหลัง"))
+        case .testing:
+            VStack(spacing: 12) {
+                if let step = survey.trial?.current, !step.events.isEmpty {
+                    Label("รับสัญญาณแล้ว", systemImage: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                }
+                Text("เมื่อกดที่รถแล้ว ให้แตะ “กดแล้ว” แม้แอปจะไม่เห็นสัญญาณ หากไม่มีปุ่มนี้ให้ข้าม")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
             }
-            .frame(maxWidth: 340, alignment: .leading)
-        case .working, .failed, .kept:
-            StepList(steps: survey.steps)
-        case .sent, .alreadyHave:
+        case .intro:
+            Text("ส่งเวอร์ชันระบบ ส่วนของโปรแกรมหน้าปัด ผลการเชื่อมต่อ และสัญญาณปุ่มจากการทดสอบให้ทีม Smart Auto แม้อ่านได้เพียงบางส่วน ไม่แก้ไขจอ ไม่ส่งรหัส Wi-Fi หรือประวัติการเดินทาง")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 350)
+        case .working, .failed, .kept, .sent, .alreadyHave:
             EmptyView()
         }
     }
@@ -576,12 +681,20 @@ struct DashSurveyView: View {
         VStack(spacing: 4) {
             switch survey.phase {
             case .intro:
-                Button("เก็บและส่งให้ทีม Smart Auto") { survey.start() }
+                if store.forwardedButtons.connected {
+                    Button("ลองปุ่มแล้วเก็บและส่ง") { survey.begin(testButtons: true) }
+                        .buttonStyle(VehicleActionStyle())
+                    Button("ข้ามการลองปุ่มและส่งข้อมูลจอ") { survey.begin(testButtons: false) }
+                        .buttonStyle(SetupSecondaryButtonStyle())
+                } else {
+                    Button("เก็บและส่งให้ทีม Smart Auto") { survey.begin(testButtons: false) }
+                        .buttonStyle(VehicleActionStyle())
+                }
+            case .testing:
+                Button("กดแล้ว") { survey.advance(confirmed: true) }
                     .buttonStyle(VehicleActionStyle())
-                Text("เปิดจอรถไว้ แอปจะต่อ Wi-Fi ของรถที่บันทึกไว้")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 8)
+                Button("ข้ามปุ่มนี้") { survey.advance(confirmed: false) }
+                    .buttonStyle(SetupSecondaryButtonStyle())
             case .working:
                 Color.clear.frame(height: 52)
             case .sent, .alreadyHave:
@@ -596,7 +709,7 @@ struct DashSurveyView: View {
                 Button("ลองอีกครั้ง") { survey.start() }
                     .buttonStyle(VehicleActionStyle())
                 if survey.diagnostic != nil {
-                    Button("ส่งเฉพาะผลตรวจให้ทีม") { survey.sendDiagnostic() }
+                    Button("ส่งข้อมูลที่เก็บได้") { survey.sendDiagnostic() }
                         .buttonStyle(SetupSecondaryButtonStyle())
                 }
             }
