@@ -1,8 +1,30 @@
 import XCTest
+import UIKit
 @testable import SmartAuto
 
 /// The handlebar buttons through zt_keyd on the dash (TCP 7790) and the installer's pieces.
 final class HandlebarKeysTests: XCTestCase {
+    func testGuideMatchesTheTwoLeftSwitchesInTheManuals() throws {
+        let v1 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G" }))
+        let v2 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G V2" }))
+        XCTAssertEqual(HandlebarPad(model: DashModel.all.first { $0.id == "368G ETC (2026)" }), v2)
+        XCTAssertNil(HandlebarPad(model: DashModel.all.first { $0.id == "368D" }))
+        let set = try XCTUnwrap(v1.face(for: .set))
+        let mod = try XCTUnwrap(v1.face(for: .mod))
+        XCTAssertLessThan(set.maxY, mod.minY)
+        XCTAssertNil(v1.face(for: .ok))
+        XCTAssertNil(v2.face(for: .set)) // the V2 SET rocker is cruise control
+        XCTAssertNil(v2.face(for: .mod))
+        let ok = try XCTUnwrap(v2.face(for: .ok))
+        XCTAssertGreaterThan(ok.midX, 627)
+        XCTAssertGreaterThan(ok.midY, 627)
+        for pad in [v1, v2] {
+            let cg = try XCTUnwrap(UIImage(named: pad.asset)?.cgImage)
+            XCTAssertEqual(cg.width, pad == .v1 ? 1452 : 1254)
+            XCTAssertEqual(cg.height, pad == .v1 ? 1083 : 1254)
+        }
+    }
+
     func testParsesWhatZtKeydSays() {
         XCTAssertEqual(DashKeyMessage(line: "ZTKEYD 1"), .hello(version: 1))
         XCTAssertEqual(DashKeyMessage(line: "STATUS ready\r"), .status(.ready))

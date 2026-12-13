@@ -83,7 +83,7 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertNil(DashVariant(model: model, checksum: String(repeating: "g", count: 32)))
     }
 
-    func test368DTrialUsesTheBuild138ReceiptOnlyForTheReportedLauncher() throws {
+    func testOldZipsDoNotHideTheNewDiagnosticsOrAuthorizeInstallation() throws {
         let dash = try XCTUnwrap(DashModel.all.first { $0.id == "368D" })
         let g = try XCTUnwrap(DashModel.all.first { $0.id == "368G" })
         XCTAssertEqual(dash.setup, .trial)
@@ -93,13 +93,37 @@ final class DashSurveyTests: XCTestCase {
         let known = try XCTUnwrap(DashVariant(model: dash, checksum: checksum))
         let different = try XCTUnwrap(DashVariant(model: dash, checksum: String(repeating: "b", count: 32)))
         let other = try XCTUnwrap(DashVariant(model: g, checksum: checksum))
-        XCTAssertTrue(DashReports.alreadyCollected(known, keys: ["368D"]))
-        XCTAssertTrue(DashReports.alreadyCollected(known, keys: nil))
-        XCTAssertFalse(DashReports.alreadyCollected(known, keys: []))
-        XCTAssertFalse(DashReports.alreadyCollected(other, keys: ["368D", "368G"]))
-        XCTAssertFalse(DashReports.alreadyCollected(different, keys: ["368D", known.reportKey]))
-        XCTAssertFalse(DashReports.alreadyCollected(different, keys: nil))
-        XCTAssertTrue(DashReports.alreadyCollected(different, keys: [different.reportKey]))
+        let old = Set(["368D", "368G", known.reportKey, different.reportKey])
+        XCTAssertFalse(old.contains(DashReports.fullKey(known)))
+        XCTAssertNotEqual(DashReports.fullKey(known), DashReports.fullKey(other))
+        XCTAssertNotEqual(DashReports.fullKey(known), DashReports.fullKey(different))
+        XCTAssertEqual(DashReports.fullKey(known), "368D-fw-\(checksum)-r2")
+        XCTAssertEqual(DashModel.all.first { $0.id == "368G V2" }?.setup, .reportOnly)
+    }
+
+    func testDiagnosticIsSeparateAndContainsNoCommandText() throws {
+        let model = try XCTUnwrap(DashModel.all.first { $0.id == "368G V2" })
+        var report = DashDiagnostics(model: model)
+        report.failedStep = "connect"
+        report.failure = DashDiagnostics.reason(ClusterShell.Failure.timeout("sensitive command"))
+        let json = try report.data()
+        XCTAssertFalse(String(decoding: json, as: UTF8.self).contains("sensitive"))
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        XCTAssertEqual(fields["schema"] as? Int, 2)
+        XCTAssertEqual(fields["senderPort"] as? Int, 7790)
+        XCTAssertEqual(fields["failure"] as? String, "response_timeout")
+        XCTAssertNil(fields["launcherMD5"])
+        XCTAssertTrue(report.diagnosticKey.hasPrefix("368G-V2-diag-r2-"))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = try DashSurvey.archive(key: report.diagnosticKey, report: report, directory: directory) { _ in }
+        let pending = try XCTUnwrap(DashReports.Report(file: file))
+        XCTAssertEqual(pending.model, model)
+        XCTAssertEqual(pending.key, report.diagnosticKey)
+        let data = try Data(contentsOf: file)
+        XCTAssertEqual(data.prefix(2), Data("PK".utf8))
+        XCTAssertNotNil(data.range(of: Data("diagnostics.json".utf8)))
+        XCTAssertNil(data.range(of: Data("launcher.parts".utf8)))
     }
 
     func testOfflineReportRetainsExactModelAndLauncherAcrossRetries() throws {
@@ -113,6 +137,9 @@ final class DashSurveyTests: XCTestCase {
                 let report = try XCTUnwrap(DashReports.Report(file: file))
                 XCTAssertEqual(report.model, model)
                 XCTAssertEqual(report.key, variant.reportKey)
+                let current = DashReports.fullKey(variant)
+                let currentFile = DashReports.folder.appendingPathComponent("dash-\(current)-20261213-215501.zip")
+                XCTAssertEqual(DashReports.Report(file: currentFile)?.key, current)
                 XCTAssertNotNil((report.key + ".zip").range(of: #"^[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.zip$"#, options: .regularExpression))
             }
         }

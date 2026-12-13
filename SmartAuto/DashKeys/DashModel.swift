@@ -15,6 +15,7 @@ struct DashModel: Identifiable, Hashable {
 
     static let all: [DashModel] = [
         DashModel(id: "368G", detail: String(localized: "จอ V1 · ปุ่ม MOD / SET"), setup: .tested),
+        DashModel(id: "368G V2", detail: String(localized: "แผงปุ่ม OK 5 ทิศทาง"), setup: .reportOnly),
         DashModel(id: "368G ETC (2026)", detail: String(localized: "รุ่นปี 2026"), setup: .reportOnly),
         DashModel(id: "368E ETC", detail: "", setup: .reportOnly),
         DashModel(id: "368K", detail: "", setup: .reportOnly),

@@ -30,16 +30,10 @@ enum DashReports {
             .appendingPathComponent("DashReports", isDirectory: true)
     }
 
-    /// The verified Build 138 report predates versioned filenames. This mapping is only a
-    /// receipt for that exact file. It has no role in deciding if a sender can be installed.
-    private static let legacyChecksums = ["368D": "e2c80c3fc3f8632bcfaa14ef4fd8ce5c"]
-
-    static func alreadyCollected(_ variant: DashVariant, keys: Set<String>?) -> Bool {
-        if keys?.contains(variant.reportKey) == true { return true }
-        let modelKey = variant.model.reportKey
-        guard legacyChecksums[modelKey] == variant.checksum else { return false }
-        // Offline, rely on the bundled receipt. Online, respect a removed legacy report.
-        return keys?.contains(modelKey) ?? true
+    /// A connection-only diagnostic or an older ZIP must never hide a complete new report.
+    static let schema = 2
+    static func fullKey(_ variant: DashVariant) -> String {
+        "\(variant.reportKey)-r\(schema)"
     }
 
     /// Both legacy model keys and exact variant keys. Only an exact match is a duplicate.
@@ -67,12 +61,24 @@ enum DashReports {
             guard name.hasPrefix("dash-"), name.count > 21,
                   String(name.suffix(16)).range(of: #"^-[0-9]{8}-[0-9]{6}$"#, options: .regularExpression) != nil
             else { return nil }
-            let parts = String(name.dropFirst(5).dropLast(16)).components(separatedBy: "-fw-")
+            let key = String(name.dropFirst(5).dropLast(16))
+            let diagnostic = key.components(separatedBy: "-diag-r2-")
+            if diagnostic.count == 2 {
+                guard let model = DashModel.all.first(where: { $0.reportKey == diagnostic[0] }),
+                      diagnostic[1].range(of: #"^[0-9]+-[A-Za-z0-9]{1,64}$"#, options: .regularExpression) != nil
+                else { return nil }
+                self.model = model
+                self.file = file
+                self.key = key
+                return
+            }
+            let versioned = key.hasSuffix("-r2")
+            let parts = (versioned ? String(key.dropLast(3)) : key).components(separatedBy: "-fw-")
             guard let model = DashModel.all.first(where: { $0.reportKey == parts[0] }) else { return nil }
-            if parts.count == 1 {
-                key = model.reportKey
+            if parts.count == 1 && !versioned {
+                self.key = model.reportKey
             } else if parts.count == 2, let variant = DashVariant(model: model, checksum: parts[1]) {
-                key = variant.reportKey
+                self.key = versioned ? DashReports.fullKey(variant) : variant.reportKey
             } else { return nil }
             self.model = model
             self.file = file

@@ -116,6 +116,7 @@ final class DashKeyClient {
 
     var onLink: ((Link) -> Void)?
     var onMessage: ((DashKeyMessage) -> Void)?
+    var onIssue: ((String) -> Void)?
 
     private let host: String
     private let port: UInt16
@@ -126,6 +127,7 @@ final class DashKeyClient {
     private let reconnect: Bool
     private var running = false
     private var lastHeard = Date()
+    private var waitingReason: String?
     private var link: Link?
     private var watchdog: DispatchSourceTimer?
 
@@ -178,16 +180,21 @@ final class DashKeyClient {
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
         self.connection = connection
         session = DashSenderSession()
+        waitingReason = nil
         buffer.removeAll()
         lastHeard = Date()
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection, connection === self.connection else { return }
             switch state {
             case .ready:
+                self.waitingReason = nil
                 self.lastHeard = Date()
                 self.receive(on: connection)
-            case .waiting, .failed:
-                self.drop(connection)
+            case let .waiting(error):
+                // DHCP can finish before the route becomes usable. The watchdog bounds the wait.
+                self.waitingReason = ClusterShell.Failure.code(error)
+            case let .failed(error):
+                self.drop(connection, reason: ClusterShell.Failure.code(error))
             default:
                 break
             }
@@ -204,7 +211,7 @@ final class DashKeyClient {
                 self.readLines()
             }
             if isComplete || error != nil {
-                self.drop(connection)
+                self.drop(connection, reason: error.map(ClusterShell.Failure.code) ?? "closed")
             } else {
                 self.receive(on: connection)
             }
@@ -215,7 +222,11 @@ final class DashKeyClient {
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
             buffer.removeSubrange(buffer.startIndex...newline)
-            guard let message = DashKeyMessage(line: line), session.accept(message) else { continue }
+            guard let message = DashKeyMessage(line: line) else { continue }
+            guard session.accept(message) else {
+                if case .hello = message { reportIssue("unknown_sender_version") }
+                continue
+            }
             switch message {
             case .hello: report(.connected(nil))
             case let .status(status): report(.connected(status))
@@ -227,13 +238,17 @@ final class DashKeyClient {
     }
 
     private func checkSilence() {
-        guard let connection, case .ready = connection.state,
-              Date().timeIntervalSince(lastHeard) > Self.silence else { return }
-        drop(connection)
+        guard let connection, Date().timeIntervalSince(lastHeard) > Self.silence else { return }
+        drop(connection, reason: waitingReason ?? (session.version == nil ? "no_greeting" : "silent"))
     }
 
-    private func drop(_ connection: NWConnection) {
+    private func reportIssue(_ reason: String) {
+        DispatchQueue.main.async { [weak self] in self?.onIssue?(reason) }
+    }
+
+    private func drop(_ connection: NWConnection, reason: String) {
         guard connection === self.connection else { return }
+        reportIssue(reason)
         connection.cancel()
         self.connection = nil
         report(.offline)

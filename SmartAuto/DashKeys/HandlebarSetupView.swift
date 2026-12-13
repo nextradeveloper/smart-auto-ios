@@ -81,21 +81,16 @@ struct HandlebarSetupView: View {
 
     // MARK: Words
 
-    private var reported: Bool {
-        guard let variant = model.variant else { return false }
-        return DashReports.alreadyCollected(variant, keys: nil)
-    }
-
     private var title: String {
         switch model.phase {
         case .chooseModel: String(localized: "รถของคุณรุ่นไหน")
-        case .notYet: String(localized: "\(model.dashModel?.id ?? "") ยังไม่รองรับ")
+        case .notYet: String(localized: "ตัวส่งปุ่มยังไม่รองรับ \(model.dashModel?.id ?? "")")
         case .intro: String(localized: "ใช้ปุ่มแฮนด์คุม CarPlay (BETA)")
         case .preparing: String(localized: "กำลังเตรียมจอ")
         case .backedUp: String(localized: "สำรองข้อมูลแล้ว")
         case .installing: String(localized: "กำลังติดตั้ง")
         case .tryIt: String(localized: "ลองกดปุ่มที่แฮนด์")
-        case .unsupported: String(localized: "ยังไม่รองรับซอฟต์แวร์จอเวอร์ชันนี้")
+        case .unsupported: String(localized: "ตัวส่งปุ่มยังไม่รองรับจอเวอร์ชันนี้")
         case .failed: String(localized: "ไม่สำเร็จ")
         case .removing: String(localized: "กำลังคืนค่าเดิม")
         case .removed: String(localized: "คืนค่าเดิมแล้ว")
@@ -107,11 +102,11 @@ struct HandlebarSetupView: View {
         case .chooseModel:
             String(localized: "เลือกให้ตรงกับรถของคุณ")
         case .notYet:
-            String(localized: "ส่งข้อมูลจอให้ทีม เพื่อให้รองรับรุ่นของคุณ")
+            String(localized: "ส่งข้อมูลจอเพื่อให้ทีมตรวจสอบการรองรับปุ่มแฮนด์")
         case .intro:
             model.dashModel?.setup == .trial
                 ? String(localized: "แอปจะตรวจจอ 368D ก่อน ถ้าผ่านจึงจะเลือกติดตั้งได้")
-                : String(localized: "MOD เลื่อน · SET เลือก")
+                : String(localized: "แตะดำเนินการต่อเพื่อตรวจจอก่อนติดตั้ง")
         case .preparing, .installing, .removing:
             String(localized: "เปิดกุญแจค้างไว้")
         case .backedUp:
@@ -119,8 +114,7 @@ struct HandlebarSetupView: View {
         case .tryIt:
             tryItMessage
         case .unsupported:
-            reported ? String(localized: "มีข้อมูลจอเวอร์ชันนี้แล้ว")
-                     : String(localized: "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
+            String(localized: "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
         case let .failed(reason):
             reason
         case .removed:
@@ -133,7 +127,7 @@ struct HandlebarSetupView: View {
     private var tryItMessage: String {
         switch model.link {
         case .connected(.ready):
-            return String(localized: "กดปุ่มที่แฮนด์")
+            return String(localized: "รับสัญญาณแล้ว \(model.presses) ครั้ง")
         case .connected(.unsupported):
             return String(localized: "ซอฟต์แวร์จอไม่รองรับ")
         case .connected:
@@ -173,7 +167,9 @@ struct HandlebarSetupView: View {
         case .backedUp:
             if let backup = model.backup { BackupCard(backup: backup) }
         case .tryIt:
-            ButtonLegend(lastKey: model.lastKey, presses: model.presses)
+            ScrollView {
+                ButtonLegend(lastKey: model.lastKey, presses: model.presses)
+            }
         case .removed where !model.notes.isEmpty:
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(model.notes, id: \.self) { note in
@@ -205,7 +201,7 @@ struct HandlebarSetupView: View {
             case .intro:
                 Button("ดำเนินการต่อ") { model.prepare() }
                     .buttonStyle(VehicleActionStyle())
-                Text("ต่อ Wi-Fi รถก่อนเริ่ม")
+                Text("เปิดจอรถไว้ แอปจะต่อ Wi-Fi ของรถที่บันทึกไว้")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.top, 8)
@@ -220,18 +216,17 @@ struct HandlebarSetupView: View {
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             case .unsupported:
-                if reported {
-                    Button("ปิด") { dismiss() }
-                        .buttonStyle(VehicleActionStyle())
-                } else {
-                    Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
-                        .buttonStyle(VehicleActionStyle())
-                    Button("ปิด") { dismiss() }
-                        .buttonStyle(SetupSecondaryButtonStyle())
-                }
+                Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
+                    .buttonStyle(VehicleActionStyle())
+                Button("ปิด") { dismiss() }
+                    .buttonStyle(SetupSecondaryButtonStyle())
             case .failed:
                 Button("ลองอีกครั้ง") { model.tryAgain() }
                     .buttonStyle(VehicleActionStyle())
+                if model.dashModel != nil && model.steps.first(where: { $0.id == "connect" })?.state == .failed {
+                    Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
+                        .buttonStyle(SetupSecondaryButtonStyle())
+                }
                 Button("ปิด") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             }
@@ -251,13 +246,19 @@ private struct SetupHero: View {
             case .chooseModel:
                 EmptyView()
             case .notYet:
-                Image(systemName: "wrench.and.screwdriver")
-                    .font(.system(size: 64, weight: .light))
-                    .foregroundStyle(AppTheme.accent)
-                    .transition(.opacity)
+                if let pad = HandlebarPad(model: model.dashModel) {
+                    HandlebarGuide(pad: pad, button: nil, text: String(localized: "ตรวจแผงปุ่มให้ตรงกับรถ แล้วแตะเก็บข้อมูลจอ"))
+                } else {
+                    Image(systemName: "wrench.and.screwdriver")
+                        .font(.system(size: 64, weight: .light))
+                        .foregroundStyle(AppTheme.accent)
+                }
             case .intro:
-                HandlebarDemo()
-                    .transition(.opacity)
+                if let pad = HandlebarPad(model: model.dashModel) {
+                    HandlebarGuide(pad: pad, button: nil, text: String(localized: "เปิดจอรถไว้ ยังไม่ต้องกดปุ่มที่แฮนด์"))
+                } else {
+                    Image(systemName: "dpad").font(.system(size: 64)).foregroundStyle(AppTheme.accent)
+                }
             case .preparing, .installing, .removing:
                 WorkRing(progress: model.progress, symbol: symbol(for: model.activeStep?.id))
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
@@ -265,7 +266,8 @@ private struct SetupHero: View {
                 DoneMark()
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
             case .tryIt:
-                LiveSwitch(lastKey: model.lastKey, presses: model.presses)
+                LiveSwitch(pad: model.lastKey?.button == .ok ? .v2 : HandlebarPad(model: model.dashModel) ?? .v1,
+                           ready: model.link == .connected(.ready), lastKey: model.lastKey, presses: model.presses)
                     .transition(.opacity)
             case .unsupported, .failed:
                 ProblemMark()
@@ -288,108 +290,6 @@ private struct SetupHero: View {
     }
 }
 
-/// The left handlebar switch: MOD above SET (and OK on the V2 pad).
-struct HandlebarSwitch: View {
-    var lit: HandlebarKey.Button?
-    var showsOK = false
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 30, style: .continuous)
-            .fill(AppTheme.surface)
-            .overlay(
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .stroke(.white.opacity(0.07), lineWidth: 1)
-            )
-            .frame(width: 124, height: showsOK ? 236 : 176)
-            .background {
-                // the handlebar, leaving the picture on the left (outside the layout)
-                Capsule()
-                    .fill(Color(white: 0.09))
-                    .frame(width: 300, height: 28)
-                    .offset(x: -110)
-            }
-            .overlay {
-                VStack(spacing: 14) {
-                    Keycap(label: "MOD", lit: lit == .mod)
-                    Keycap(label: "SET", lit: lit == .set)
-                    if showsOK { Keycap(label: "OK", lit: lit == .ok) }
-                }
-            }
-            .accessibilityHidden(true)
-    }
-}
-
-private struct Keycap: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let label: String
-    let lit: Bool
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 13, style: .continuous)
-            .fill(lit ? AppTheme.accent : Color(white: 0.2))
-            .frame(width: 80, height: 48)
-            .overlay(
-                Text(label)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(lit ? Color.black : Color.white)
-            )
-            .scaleEffect(lit && !reduceMotion ? 0.96 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: lit)
-    }
-}
-
-/// The intro: MOD, MOD, SET pressed in turn, each with what it does.
-private struct HandlebarDemo: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let beat = 0.75
-    private static let script: [(HandlebarKey.Button?, String)] = [
-        (nil, ""), (.mod, String(localized: "ถัดไป")), (nil, ""), (.mod, String(localized: "ถัดไป")),
-        (nil, ""), (.set, String(localized: "เลือก")), (nil, ""), (nil, ""),
-    ]
-    @State private var start = Date()
-
-    var body: some View {
-        if reduceMotion {
-            HandlebarSwitch()
-        } else {
-            TimelineView(.periodic(from: start, by: Self.beat)) { context in
-                let index = Int(context.date.timeIntervalSince(start) / Self.beat) % Self.script.count
-                let (button, caption) = Self.script[index]
-                HStack(spacing: 18) {
-                    HandlebarSwitch(lit: button)
-                    Text(caption)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppTheme.accent)
-                        .frame(width: 56, alignment: .leading)
-                        .opacity(button == nil ? 0 : 1)
-                        .offset(y: button == .set ? 31 : -31)
-                        .animation(.easeOut(duration: 0.2), value: index)
-                }
-                .offset(x: 28)
-            }
-        }
-    }
-}
-
-/// The button test: the switch lights with every real press, briefly.
-private struct LiveSwitch: View {
-    let lastKey: HandlebarKey?
-    let presses: Int
-    @State private var lit: HandlebarKey.Button?
-
-    var body: some View {
-        HandlebarSwitch(lit: lit, showsOK: lastKey?.button == .ok)
-            .scaleEffect(0.86)
-            .onChange(of: presses) { _ in
-                let pressed = lastKey?.button
-                lit = pressed
-                let held = lastKey?.press == .long
-                DispatchQueue.main.asyncAfter(deadline: .now() + (held ? 0.6 : 0.3)) {
-                    if lit == pressed { lit = nil }
-                }
-            }
-    }
-}
 
 /// Progress of the work, with what is being done in the middle.
 struct WorkRing: View {
@@ -663,7 +563,7 @@ struct DashModelList: View {
     private func row(_ dash: DashModel) -> some View {
         HStack(spacing: 14) {
             Group {
-                if let url = Self.pictures[dash.id] {
+                if let url = Self.pictures[dash.id == "368G V2" ? "368G" : dash.id] {
                     VehicleArtwork(url: url, maxPixelSize: 240)
                 } else {
                     Image(systemName: "motorcycle")
@@ -677,7 +577,7 @@ struct DashModelList: View {
                 Text("ZONTES \(dash.id)")
                     .font(.headline)
                 if !dash.canCheck {
-                    Text("ยังไม่รองรับ")
+                    Text(dash.detail.isEmpty ? String(localized: "เก็บข้อมูลจอ") : dash.detail)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else if !dash.detail.isEmpty {

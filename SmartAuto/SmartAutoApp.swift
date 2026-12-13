@@ -4,6 +4,7 @@ import UserNotifications
 
 @main
 struct SmartAutoApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
@@ -13,6 +14,10 @@ struct SmartAutoApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else { return }
+                    await DashReports.sendPending()
+                }
         }
     }
 }

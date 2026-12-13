@@ -1,0 +1,83 @@
+import Foundation
+
+/// Only app and dash compatibility data. No network names, addresses, ride log or vehicle ID.
+struct DashDiagnostics: Encodable {
+    let schema = DashReports.schema
+    let model: String
+    let app = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+    let phoneOS = ProcessInfo.processInfo.operatingSystemVersionString
+    let bundledSender = DashKeyClient.currentVersion
+    let senderPort = HandlebarKeys.port
+    var senderState = "not_checked"
+    var senderVersion: Int?
+    var senderIssue: String?
+    var launcherMD5: String?
+    var lastCheck: String?
+    var connectionMS: Int?
+    var failedStep: String?
+    var failure: String?
+    var easyConnLinked = false
+    var buttonTestCount: Int?
+
+    init(model: DashModel) { self.model = model.reportKey }
+
+    var diagnosticKey: String {
+        let number = Int(build) ?? 0
+        let reason = "\(failedStep ?? "unknown")\(failure ?? "")"
+            .filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(64)
+        return "\(model)-diag-r\(schema)-\(number)-\(reason)"
+    }
+
+    static func reason(_ error: Error) -> String {
+        switch error {
+        case let failure as ClusterShell.Failure: return failure.diagnostic
+        case let failure as DashSetupWiFi.Failure: return failure.rawValue
+        case is CancellationError: return "cancelled"
+        default: return "error_code=\((error as NSError).code)"
+        }
+    }
+
+    func data() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(self)
+    }
+}
+
+/// Observe the app's own sender protocol on the selected dash in parallel with collection.
+/// Only the greeting, status and transport error go into the report.
+@MainActor
+final class DashReportObservation {
+    private var client: DashKeyClient?
+    var report: DashDiagnostics
+
+    init(model: DashModel) {
+        report = DashDiagnostics(model: model)
+        let session = BikeDataStore.shared.forwardedButtons
+        report.easyConnLinked = session.connected
+        report.buttonTestCount = session.tested ? session.presses : nil
+    }
+
+    func start(host: String) {
+        let client = DashKeyClient(host: host, reconnect: false)
+        report.senderState = "connecting"
+        client.onMessage = { [weak self] message in
+            switch message {
+            case let .hello(version):
+                self?.report.senderVersion = version
+                self?.report.senderState = "greeting"
+            case let .status(status): self?.report.senderState = status.rawValue
+            default: break
+            }
+        }
+        client.onIssue = { [weak self] issue in self?.report.senderIssue = issue }
+        self.client = client
+        client.start()
+    }
+
+    func stop() {
+        client?.stop()
+        client = nil
+    }
+}

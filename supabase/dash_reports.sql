@@ -2,8 +2,9 @@
 -- Run once in Supabase › SQL Editor. The private bucket `dash-reports` is made by the app's
 -- tools (or create it: private, 40 MB limit, application/zip only).
 --
--- Current clients upload <model>-fw-<checksum>.zip. Older clients use <model>.zip.
--- Both names fit the original insert policy. An anonymous client can add a file once.
+-- Full reports use <model>-fw-<checksum>-r2.zip. Connection diagnostics use
+-- <model>-diag-r2-<build>-<reason>.zip. All legacy names still fit the insert policy.
+-- An anonymous client can add a file once.
 -- It cannot read, replace or delete a report. The RPC below returns names only.
 
 drop policy if exists "dash reports: add one per model" on storage.objects;

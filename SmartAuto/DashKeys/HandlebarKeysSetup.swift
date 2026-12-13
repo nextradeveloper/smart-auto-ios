@@ -169,7 +169,9 @@ final class HandlebarKeysSetup: ObservableObject {
         Task {
             do {
                 let payload = try HandlebarKeysPayload.load()
-                let shell = try await perform("connect") { try Self.connectToDash() }
+                let shell = try await Self.connectToDash(operation: "check", model: model, generation: vehicleGeneration) {
+                    mark("connect", $0)
+                }
                 self.shell = shell
                 progress = 0.08
                 try await perform("upload") {
@@ -320,7 +322,9 @@ final class HandlebarKeysSetup: ObservableObject {
         Task {
             do {
                 let payload = try HandlebarKeysPayload.load()
-                let shell = try await perform("connect") { try Self.connectToDash() }
+                let shell = try await Self.connectToDash(operation: "remove", model: dashModel, generation: vehicleGeneration) {
+                    mark("connect", $0)
+                }
                 defer { shell.close() }
                 progress = 0.25
                 let out = try await perform("remove") {
@@ -388,14 +392,45 @@ final class HandlebarKeysSetup: ObservableObject {
         }
     }
 
-    /// A telnet shell on the dash, and only on a Zontes dash: on the home Wi-Fi the guessed
-    /// address is the router, which must never get these files.
-    nonisolated static func connectToDash() throws -> ClusterShell {
-        let shell = try ClusterShell(host: HandlebarKeys.dashHost)
-        let isDash = (try? shell.run("test -e /usr/bin/Launcher || pidof Launcher > /dev/null", timeout: 10).status) == 0
-        guard isDash else {
+    static func connectToDash(operation: String, model: DashModel?, generation: UUID?,
+                              observation: DashReportObservation? = nil,
+                              mark: (StepState) -> Void) async throws -> ClusterShell {
+        mark(.running)
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { observation?.report.connectionMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+        let context = "\(operation) model=\(model?.reportKey ?? "unknown")"
+        func logConnection(_ event: String) {
+            let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            EventLog.record("DASH_SETUP", "\(context) \(event) elapsed_ms=\(elapsed)")
+        }
+        func checkVehicle() throws {
+            try Task.checkCancellation()
+            guard generation == BikeDataStore.shared.generation else { throw CancellationError() }
+        }
+        logConnection("connect=start")
+        do {
+            try checkVehicle()
+            let host = try await DashSetupWiFi.prepare()
+            try checkVehicle()
+            logConnection("connect=wifi_ready")
+            observation?.start(host: host)
+            let shell = try await offMain { try verifiedDash(host: host) }
+            try checkVehicle()
+            logConnection("connect=ready")
+            mark(.done)
+            return shell
+        } catch {
+            logConnection("connect=failed reason=\(DashDiagnostics.reason(error))")
+            mark(.failed)
+            throw error
+        }
+    }
+
+    private nonisolated static func verifiedDash(host: String) throws -> ClusterShell {
+        let shell = try ClusterShell(host: host)
+        guard try shell.run("test -e /usr/bin/Launcher || pidof Launcher > /dev/null", timeout: 10).status == 0 else {
             shell.close()
-            throw SetupError(String(localized: "เครื่องที่ต่ออยู่ไม่ใช่จอ Zontes ตรวจว่า iPhone ต่อ Wi-Fi ของรถ"))
+            throw DashSetupWiFi.Failure.notDash
         }
         return shell
     }

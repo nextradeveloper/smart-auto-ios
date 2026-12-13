@@ -55,13 +55,49 @@ struct TelnetDecoder {
     }
 }
 
+/// The network may still be settling after iOS assigns an address. A waiting connection
+/// can become ready again. Keep the most recent reason until the single deadline expires.
+final class DashConnectionWait {
+    private let lock = NSLock()
+    private let done = DispatchSemaphore(value: 0)
+    private var result: Result<Void, ClusterShell.Failure>?
+    private var waiting: NWError?
+
+    func update(_ state: NWConnection.State) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard result == nil else { return }
+        switch state {
+        case let .waiting(error):
+            waiting = error
+            EventLog.record("DASH_SETUP", "connection waiting \(ClusterShell.Failure.code(error))")
+            return
+        case .ready: result = .success(Void())
+        case let .failed(error): result = .failure(.network(error))
+        case .cancelled: result = .failure(.closed)
+        default: return
+        }
+        done.signal()
+    }
+
+    func wait(seconds: TimeInterval) throws {
+        _ = done.wait(timeout: .now() + seconds)
+        lock.lock()
+        defer { lock.unlock() }
+        let final = result ?? .failure(.connectTimeout(waiting))
+        result = final
+        try final.get()
+    }
+}
+
 /// A root shell on the dash over telnet, the way the Zontes project's tools/rcmd.py drives it:
 /// busybox telnetd on port 23, root without a password on stock firmware. Each command is wrapped
 /// in begin/end markers so its output and exit status stand apart from the prompt and the echo.
 /// Blocking: use it off the main thread.
 final class ClusterShell {
     enum Failure: LocalizedError {
-        case unreachable(String)
+        case network(NWError)
+        case connectTimeout(NWError?)
         case passwordProtected
         case noShell
         case timeout(String)
@@ -69,9 +105,40 @@ final class ClusterShell {
         case uploadFailed(String)
         case commandFailed(String)
 
+        /// Never put commands, paths, network names or raw error text in a shared ride log.
+        static func code(_ error: NWError) -> String {
+            switch error {
+            case let .posix(code): return "posix=\(code.rawValue)"
+            case let .dns(code): return "dns=\(code)"
+            case let .tls(code): return "tls=\(code)"
+            @unknown default: return "unknown"
+            }
+        }
+
+        var diagnostic: String {
+            switch self {
+            case let .network(error): "network \(Self.code(error))"
+            case let .connectTimeout(last): "connect_timeout \(last.map(Self.code) ?? "no_state")"
+            case .passwordProtected: "password_required"
+            case .noShell: "unexpected_response"
+            case .timeout: "response_timeout"
+            case .closed: "closed"
+            case .uploadFailed: "transfer_failed"
+            case .commandFailed: "command_failed"
+            }
+        }
+
         var errorDescription: String? {
             switch self {
-            case .unreachable: String(localized: "ต่อจอไม่ได้ ตรวจว่า iPhone ต่อ Wi-Fi ของรถอยู่และเปิดกุญแจแล้ว")
+            case .network(.posix(.ECONNREFUSED)), .connectTimeout(.some(.posix(.ECONNREFUSED))):
+                String(localized: "จอปฏิเสธการเชื่อมต่อสำหรับตั้งค่าปุ่มแฮนด์ จอรุ่นนี้อาจไม่เปิดให้ใช้บริการนี้")
+            case .network(.posix(.EACCES)), .network(.posix(.EPERM)),
+                 .connectTimeout(.some(.posix(.EACCES))), .connectTimeout(.some(.posix(.EPERM))):
+                String(localized: "ตรวจว่าอนุญาตให้ Smart Auto ใช้เครือข่ายภายใน (Local Network) ในการตั้งค่า iPhone แล้ว")
+            case .connectTimeout(nil), .network(.posix(.ETIMEDOUT)):
+                String(localized: "รอจอตอบกลับนานเกินไป รอให้จอเปิดเสร็จแล้วลองอีกครั้ง")
+            case .network, .connectTimeout:
+                String(localized: "เชื่อมต่อจอไม่ได้ ตรวจ Wi-Fi ของรถและสิทธิ์เครือข่ายภายในของ Smart Auto แล้วลองอีกครั้ง")
             case .passwordProtected: String(localized: "จอนี้ตั้งรหัสผ่าน telnet ไว้ ตัวติดตั้งรองรับเฉพาะจอที่ไม่ได้ตั้งรหัส")
             case .noShell: String(localized: "จอตอบกลับไม่เหมือนจอ Zontes ที่รู้จัก")
             case .timeout: String(localized: "จอไม่ตอบสนอง ลองอีกครั้ง")
@@ -96,47 +163,25 @@ final class ClusterShell {
     init(host: String, port: UInt16 = 23, timeout: TimeInterval = 10) throws {
         self.timeout = timeout
         let tcp = NWProtocolTCP.Options()
-        tcp.connectionTimeout = 5
+        tcp.connectionTimeout = 12
         tcp.noDelay = true
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw Failure.unreachable("port") }
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw Failure.network(.posix(.EINVAL)) }
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.requiredInterfaceType = .wifi   // the dash is only ever on its own Wi-Fi
         connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
 
-        let ready = DispatchSemaphore(value: 0)
-        let lock = NSLock()
-        var outcome: String??   // nil: no answer yet; .some(nil): ready; .some(text): failed
-        connection.stateUpdateHandler = { state in
-            func finish(_ result: String?) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard outcome == nil else { return }
-                outcome = .some(result)
-                ready.signal()
-            }
-            switch state {
-            case .ready: finish(nil)
-            case let .waiting(error), let .failed(error): finish("\(error)")
-            default: break
-            }
-        }
-        connection.start(queue: queue)
-        _ = ready.wait(timeout: .now() + 8)
-        lock.lock()
-        let result = outcome
-        lock.unlock()
-        guard case .some(.none) = result else {
-            connection.cancel()
-            throw Failure.unreachable(result.flatMap { $0 } ?? "timeout")
-        }
+        let ready = DashConnectionWait()
         connection.stateUpdateHandler = { [weak self] state in
+            ready.update(state)
             switch state {
             case .failed, .cancelled: self?.markClosed()
             default: break
             }
         }
-        receiveLoop()
+        connection.start(queue: queue)
         do {
+            try ready.wait(seconds: 12)
+            receiveLoop()
             try login()
         } catch {
             connection.cancel()
@@ -353,6 +398,6 @@ final class ClusterShell {
         guard done.wait(timeout: .now() + timeout) == .success else { throw Failure.timeout("send") }
         lock.lock()
         defer { lock.unlock() }
-        if let failure { throw Failure.unreachable("\(failure)") }
+        if let failure { throw Failure.network(failure) }
     }
 }

@@ -222,6 +222,7 @@ final class BikeDataStore: ObservableObject {
     /// Never associate the old phone-wide cache with a bike on a guess.
     @Published private(set) var generation = UUID()
     @Published private(set) var profile = Profile()
+    @Published var forwardedButtons = ForwardedButtonSession()
     private var vehicle: String?
     private var liveSource: UUID?
 
@@ -230,6 +231,8 @@ final class BikeDataStore: ObservableObject {
         var installed = false
         var senderVersion: Int?
         var launcher: String?
+        // Optional so profiles saved before direct button mapping still decode.
+        var forwardedActions: [String: HandlebarAction]?
 
         var model: DashModel? { DashModel.all.first { $0.id == modelID } }
         var variant: DashVariant? {
@@ -256,6 +259,7 @@ final class BikeDataStore: ObservableObject {
         guard next != vehicle else { return }
         vehicle = next
         generation = UUID()
+        forwardedButtons = ForwardedButtonSession()
         liveSource = nil
         heard = nil
         let saved = next.flatMap { defaults.data(forKey: "dashBikeReading." + $0) }
@@ -280,6 +284,33 @@ final class BikeDataStore: ObservableObject {
         next.modelID = model.id
         next.launcher = nil
         saveProfile(next)
+    }
+
+    func action(for button: ForwardedButton) -> HandlebarAction {
+        profile.forwardedActions?[button.id] ?? button.defaultAction
+    }
+
+    func setAction(_ action: HandlebarAction, for button: ForwardedButton) {
+        var next = profile
+        var actions = next.forwardedActions ?? [:]
+        actions[button.id] = action == button.defaultAction ? nil : action
+        next.forwardedActions = actions.isEmpty ? nil : actions
+        saveProfile(next)
+    }
+
+    func resetForwardedActions() {
+        var next = profile
+        next.forwardedActions = nil
+        saveProfile(next)
+    }
+
+    func receiveForwardedButton(_ button: ForwardedButton) -> CarPlayControl? {
+        guard forwardedButtons.connected else { return nil }
+        if forwardedButtons.testID != nil {
+            forwardedButtons.capture(button)
+            return nil
+        }
+        return action(for: button).control
     }
 
     func setInstalled(_ installed: Bool, version: Int? = nil) {

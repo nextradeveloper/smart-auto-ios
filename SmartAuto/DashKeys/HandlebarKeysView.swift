@@ -11,18 +11,26 @@ struct HandlebarKeysView: View {
         return store.compatibility(of: variant) == .unsupported
     }
     @State private var surveyModel: DashModel?
+    @State private var choosingReport = false
     @State private var flow: HandlebarSetupEntry?
     @State private var confirmRemove = false
     @StateObject private var monitor = HandlebarKeysMonitor()
     @State private var mappingRevision = 0
+    @State private var previewPad: HandlebarPad?
+    private var pad: HandlebarPad { previewPad ?? HandlebarPad(model: store.profile.model) ?? .v1 }
 
     var body: some View {
         List {
             Section {
                 VStack(spacing: 18) {
-                    HandlebarSwitch()
-                        .scaleEffect(0.8)
-                        .frame(height: 150)
+                    Picker("แผงปุ่มตัวอย่าง", selection: Binding(get: { pad }, set: { previewPad = $0 })) {
+                        Text("V1 · MOD / SET").tag(HandlebarPad.v1)
+                        Text("V2 · OK").tag(HandlebarPad.v2)
+                    }
+                    .pickerStyle(.segmented)
+                    HandlebarPreview(pad: pad)
+                        .frame(height: 235)
+                        .id(pad)
                     StatusLine(installed: installed, link: monitor.link)
                     if let version = store.profile.senderVersion {
                         Text(verbatim: "zt_keyd v\(version)")
@@ -40,15 +48,18 @@ struct HandlebarKeysView: View {
                 .listRowBackground(Color.clear)
             }
 
-            if let model = store.profile.model, unsupported {
-                Section {
-                    if let variant = store.profile.variant, DashReports.alreadyCollected(variant, keys: nil) {
-                        Text("มีข้อมูลจอเวอร์ชันนี้แล้ว")
-                    } else {
-                        Button("เก็บข้อมูลจอ") { surveyModel = model }
+            Section {
+                Button("เก็บข้อมูลจอ") { choosingReport = true }
+                    .confirmationDialog("เลือกรุ่นรถและแผงปุ่ม", isPresented: $choosingReport, titleVisibility: .visible) {
+                        ForEach(DashModel.all) { model in
+                            Button(model.id == "368G" ? "368G V1" : model.id) { surveyModel = model }
+                        }
                     }
-                } footer: {
-                    Text("ยังไม่รองรับซอฟต์แวร์จอเวอร์ชันนี้")
+            } footer: {
+                if unsupported {
+                    Text("ตัวส่งปุ่มยังไม่รองรับจอนี้ ส่งผลตรวจให้ทีมพัฒนาได้")
+                } else {
+                    Text("ส่งผลตรวจให้ทีมเมื่อตั้งค่าปุ่มไม่ได้ เลือกรุ่นได้โดยไม่เปลี่ยนรถในโปรไฟล์")
                 }
             }
 
@@ -82,6 +93,12 @@ struct HandlebarKeysView: View {
                 } footer: {
                     Text("อ่านอย่างเดียว ไม่แตะธีม ถอนออกได้")
                 }
+            }
+
+            Section {
+                NavigationLink("ทดสอบปุ่มผ่าน EasyConn") { ForwardedButtonsView(pad: pad) }
+            } footer: {
+                Text("ทางเลือกสำหรับจอที่ส่งสัญญาณปุ่มมาเองขณะใช้ CarPlay")
             }
         }
         .appListStyle()
@@ -125,10 +142,10 @@ private struct StatusLine: View {
     private var text: String {
         switch link {
         case .connected(.ready): return String(localized: "พร้อมใช้")
-        case .connected(.unsupported): return String(localized: "ซอฟต์แวร์จอไม่รองรับ")
+        case .connected(.unsupported): return String(localized: "ตัวส่งปุ่มยังไม่รองรับจอนี้")
         case .connected: return String(localized: "รอหน้าปัดเปิด")
         case .connecting, .offline:
-            return installed ? String(localized: "ติดตั้งแล้ว · ต่อ Wi-Fi รถเพื่อใช้") : String(localized: "ยังไม่ได้ติดตั้ง")
+            return installed ? String(localized: "ติดตั้งแล้ว · ต่อ Wi-Fi รถเพื่อใช้") : String(localized: "ยังไม่ได้ติดตั้งตัวส่งปุ่ม")
         }
     }
 
