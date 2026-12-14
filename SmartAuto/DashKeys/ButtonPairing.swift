@@ -1,14 +1,22 @@
 import Foundation
 
 /// One source per vehicle prevents a single press delivered over both links firing twice.
-/// Only EasyConn button events and named keys from the ready sender are eligible.
 enum PairedButtonInput: Equatable, Codable {
     case easyConn(ForwardedButton)
     case sender(HandlebarKey)
+    case control(layout: UInt16, code: UInt16)
 
-    var fromSender: Bool {
-        if case .sender = self { return true }
-        return false
+    var layout: UInt16? {
+        if case .control(let layout, _) = self { return layout }
+        return nil
+    }
+
+    func sharesSource(with other: Self) -> Bool {
+        switch (self, other) {
+        case (.easyConn, .easyConn), (.sender, .sender): return true
+        case (.control, .control): return layout == other.layout
+        default: return false
+        }
     }
 }
 
@@ -21,6 +29,8 @@ struct PairedButtons: Equatable, Codable {
 
     let modelID: String
     var bindings: [Binding]
+
+    var controlLayout: UInt16? { bindings.first?.input.layout }
 
     func control(for input: PairedButtonInput) -> CarPlayControl? {
         bindings.first { $0.input == input }?.action.control
@@ -86,13 +96,16 @@ struct ButtonPairing {
         return PairedButtons(modelID: model.id, bindings: bindings)
     }
 
+    /// Once the first signal is seen, keep one source until the attempt ends.
+    private(set) var source: PairedButtonInput?
+
     mutating func receive(_ input: PairedButtonInput) {
-        if let first = bindings.first, first.input.fromSender != input.fromSender { return }
+        if let source, !source.sharesSource(with: input) { return }
+        if source == nil, current != nil { source = input }
         switch stage {
         case .listening:
             stage = bindings.contains { $0.input == input } ? .duplicate : .first(input)
         case .confirming(let first):
-            guard first.fromSender == input.fromSender else { return }
             stage = first == input ? .matched(input) : .different
         default: break
         }

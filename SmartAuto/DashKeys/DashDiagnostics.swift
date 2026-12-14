@@ -20,6 +20,7 @@ struct DashDiagnostics: Encodable {
     var senderVersion: Int?
     var buttonSourceModel: String?
     var buttonSourceVersion: Int?
+    var controlLayout: UInt16?
     var senderIssue: String?
     var launcherMD5: String?
     var lastCheck: String?
@@ -121,12 +122,22 @@ final class DashReportObservation {
         record("connecting")
         client.onMessage = { [weak self] message in
             switch message {
+            case let .controls(model, layout):
+                self?.report.buttonSourceModel = model
+                self?.report.buttonSourceVersion = 1
+                self?.report.controlLayout = layout
+                self?.report.senderState = "greeting"
+                self?.record("controls")
             case let .buttons(version, model):
+                self?.report.controlLayout = nil
                 self?.report.buttonSourceModel = model
                 self?.report.buttonSourceVersion = version
                 self?.report.senderState = "greeting"
                 self?.record("buttons")
             case let .hello(version):
+                self?.report.buttonSourceModel = nil
+                self?.report.buttonSourceVersion = nil
+                self?.report.controlLayout = nil
                 self?.report.senderVersion = version
                 self?.report.senderState = "greeting"
                 self?.record("greeting")

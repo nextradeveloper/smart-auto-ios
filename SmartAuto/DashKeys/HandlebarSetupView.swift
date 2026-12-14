@@ -1,6 +1,35 @@
 import SwiftUI
 import UIKit
 
+/// Tyre and service screens request telemetry only. Never send a rider to button pairing here.
+struct BikeDataSetupCard: View {
+    @ObservedObject private var store = BikeDataStore.shared
+    @State private var showingSetup = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .foregroundStyle(AppTheme.accent)
+            if let model = store.profile.model, !model.canCheck {
+                Text("ยังไม่รองรับการอ่านเลขไมล์และลมยางจากจอ \(model.id)")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(store.profile.installed ? "อัปเดตตัวส่งข้อมูลรถ" : "เชื่อมต่อเลขไมล์และลมยาง")
+                Spacer(minLength: 8)
+                Button(store.profile.installed ? "อัปเดต" : "ตรวจจอ") { showingSetup = true }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+        .fullScreenCover(isPresented: $showingSetup) {
+            HandlebarSetupView(entry: .setup, forVehicleData: true)
+        }
+    }
+}
+
 /// The set-up, button test and removal of the handlebar buttons, in the manner of iOS's own
 /// set-up screens: one picture that shows what is happening, one sentence, one button.
 struct HandlebarSetupView: View {
@@ -8,10 +37,10 @@ struct HandlebarSetupView: View {
     @StateObject private var model: HandlebarKeysSetup
     @Environment(\.dismiss) private var dismiss
     @State private var surveyModel: DashModel?
-    @State private var pairingModel: DashModel?
-    @State private var savedPairing = false
+    private let forVehicleData: Bool
 
-    init(entry: HandlebarSetupEntry) {
+    init(entry: HandlebarSetupEntry, forVehicleData: Bool = false) {
+        self.forVehicleData = forVehicleData
         _model = StateObject(wrappedValue: HandlebarKeysSetup(entry: entry))
     }
 
@@ -30,8 +59,18 @@ struct HandlebarSetupView: View {
                 Spacer(minLength: 0).frame(maxHeight: 8)
             } else {
                 Spacer(minLength: 8)
-                SetupHero(model: model)
-                    .frame(height: 220)
+                Group {
+                    if forVehicleData && model.phase == .tryIt {
+                        DoneMark()
+                    } else if forVehicleData && (model.phase == .intro || model.phase == .notYet) {
+                        Image(systemName: "gauge.with.dots.needle.50percent")
+                            .font(.system(size: 64, weight: .light))
+                            .foregroundStyle(AppTheme.accent)
+                    } else {
+                        SetupHero(model: model)
+                    }
+                }
+                .frame(height: 220)
             }
 
             VStack(spacing: 10) {
@@ -78,9 +117,6 @@ struct HandlebarSetupView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
         .fullScreenCover(item: $surveyModel) { DashSurveyView(model: $0) }
-        .sheet(item: $pairingModel, onDismiss: { if savedPairing { dismiss() } }) { dash in
-            ButtonPairingView(model: dash) { savedPairing = true }
-        }
         .preferredColorScheme(.dark)
     }
 
@@ -89,16 +125,16 @@ struct HandlebarSetupView: View {
     private var title: String {
         switch model.phase {
         case .chooseModel: String(localized: "รถของคุณรุ่นไหน")
-        case .notYet:
-            model.dashModel?.canPairButtons == true
-                ? String(localized: "จับคู่ปุ่ม \(model.dashModel?.id ?? "")")
-                : String(localized: "ตัวส่งปุ่มยังไม่รองรับ \(model.dashModel?.id ?? "")")
-        case .intro: String(localized: "ใช้ปุ่มแฮนด์คุม CarPlay (BETA)")
+        case .notYet: String(localized: "ยังไม่รองรับการอ่านข้อมูลจากจอนี้")
+        case .intro:
+            forVehicleData ? String(localized: "เชื่อมต่อเลขไมล์และลมยาง")
+                           : String(localized: "ใช้ปุ่มแฮนด์คุม CarPlay (BETA)")
         case .preparing: String(localized: "กำลังเตรียมจอ")
         case .backedUp: String(localized: "สำรองข้อมูลแล้ว")
         case .installing: String(localized: "กำลังติดตั้ง")
-        case .tryIt: String(localized: "ลองกดปุ่มที่แฮนด์")
-        case .unsupported: String(localized: "ตัวส่งปุ่มยังไม่รองรับจอเวอร์ชันนี้")
+        case .tryIt:
+            forVehicleData ? String(localized: "ติดตั้งตัวส่งข้อมูลรถแล้ว") : String(localized: "ลองกดปุ่มที่แฮนด์")
+        case .unsupported: String(localized: "ยังไม่รองรับจอเวอร์ชันนี้")
         case .failed: String(localized: "ไม่สำเร็จ")
         case .removing: String(localized: "กำลังคืนค่าเดิม")
         case .removed: String(localized: "คืนค่าเดิมแล้ว")
@@ -110,9 +146,7 @@ struct HandlebarSetupView: View {
         case .chooseModel:
             String(localized: "เลือกให้ตรงกับรถของคุณ")
         case .notYet:
-            model.dashModel?.canPairButtons == true
-                ? String(localized: "เปิด CarPlay ให้ภาพขึ้นจอ แล้วลองจับคู่ปุ่มที่จอส่งมา")
-                : String(localized: "ส่งข้อมูลจอเพื่อให้ทีมตรวจสอบการรองรับปุ่มแฮนด์")
+            String(localized: "หากต้องการให้ทีมตรวจสอบ คุณส่งข้อมูลจอได้")
         case .intro:
             model.dashModel?.setup == .trial
                 ? String(localized: "แอปจะตรวจจอ 368D ก่อน ถ้าผ่านจึงจะเลือกติดตั้งได้")
@@ -122,7 +156,7 @@ struct HandlebarSetupView: View {
         case .backedUp:
             String(localized: "ยังไม่มีอะไรเปลี่ยนบนจอ")
         case .tryIt:
-            tryItMessage
+            forVehicleData ? String(localized: "กลับไปดูข้อมูลรถขณะเชื่อมต่อ Wi-Fi ของรถ") : tryItMessage
         case .unsupported:
             String(localized: "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
         case let .failed(reason):
@@ -177,8 +211,10 @@ struct HandlebarSetupView: View {
         case .backedUp:
             if let backup = model.backup { BackupCard(backup: backup) }
         case .tryIt:
-            ScrollView {
-                ButtonLegend(lastKey: model.lastKey, presses: model.presses)
+            if !forVehicleData {
+                ScrollView {
+                    ButtonLegend(lastKey: model.lastKey, presses: model.presses)
+                }
             }
         case .removed where !model.notes.isEmpty:
             VStack(alignment: .leading, spacing: 6) {
@@ -197,13 +233,6 @@ struct HandlebarSetupView: View {
         }
     }
 
-    @ViewBuilder private var pairingButton: some View {
-        if let dash = model.dashModel, dash.canPairButtons {
-            Button("จับคู่ปุ่มผ่าน CarPlay") { pairingModel = dash }
-                .buttonStyle(SetupSecondaryButtonStyle())
-        }
-    }
-
     @ViewBuilder
     private var buttons: some View {
         VStack(spacing: 4) {
@@ -211,13 +240,11 @@ struct HandlebarSetupView: View {
             case .chooseModel:
                 EmptyView()
             case .notYet:
-                pairingButton
                 Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
                     .buttonStyle(VehicleActionStyle())
                 Button("เลือกรุ่นอื่น") { model.chooseAgain() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .intro:
-                pairingButton
                 Button("ดำเนินการต่อ") { model.prepare() }
                     .buttonStyle(VehicleActionStyle())
                 Text("เปิดจอรถไว้ แอปจะต่อ Wi-Fi ของรถที่บันทึกไว้")
@@ -235,7 +262,6 @@ struct HandlebarSetupView: View {
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             case .unsupported:
-                pairingButton
                 Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
                     .buttonStyle(VehicleActionStyle())
                 Button("ปิด") { dismiss() }
@@ -595,12 +621,8 @@ struct DashModelList: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("ZONTES \(dash.id)")
                     .font(.headline)
-                if dash.canPairButtons && !dash.canCheck {
-                    Text("จับคู่ปุ่มที่จอส่งมา · เบต้า")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else if !dash.canCheck {
-                    Text(dash.detail.isEmpty ? String(localized: "เก็บข้อมูลจอ") : dash.detail)
+                if !dash.canCheck {
+                    Text("ยังไม่รองรับการอ่านข้อมูลรถ")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else if !dash.detail.isEmpty {

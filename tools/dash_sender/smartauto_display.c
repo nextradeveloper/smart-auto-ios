@@ -37,6 +37,8 @@ struct sa_display {
     uint16_t port;
     struct in_addr phone;
     sa_model model;
+    uint16_t layout, controls[5];
+    size_t control_count;
     sa_source_state state;
     int has_id;
     uint32_t last_id;
@@ -93,6 +95,18 @@ sa_display *sa_display_create(sa_model model, const char *local, const char *pho
     return d;
 }
 
+sa_display *sa_display_create_controls(sa_model model, const char *local, const char *phone,
+                                       uint16_t port, uint16_t layout, const uint16_t *codes, size_t count) {
+    if (!sa_buttons_valid_controls(model, layout, codes, count)) return NULL;
+    sa_display *d = sa_display_create(model, local, phone, port);
+    if (d) {
+        d->layout = layout;
+        d->control_count = count;
+        for (size_t i = 0; i < count; ++i) d->controls[i] = codes[i];
+    }
+    return d;
+}
+
 uint16_t sa_display_port(const sa_display *d) { return d ? d->port : 0; }
 
 int sa_display_poll(sa_display *d, uint32_t now) {
@@ -118,8 +132,12 @@ int sa_display_poll(sa_display *d, uint32_t now) {
         }
         subscriber *client = &d->clients[i];
         client->fd = fd;
-        if (sa_buttons_open(&client->stream, d->model, transmit, client, now))
-            sa_buttons_state(&client->stream, d->state, now);
+        int opened = d->layout
+            ? sa_buttons_open_controls(&client->stream, d->model, transmit, client, now,
+                                       d->layout, d->controls, d->control_count)
+            : sa_buttons_open(&client->stream, d->model, transmit, client, now);
+        if (opened) sa_buttons_state(&client->stream, d->state, now);
+        else drop(client);
     }
     return 1;
 }
@@ -144,7 +162,7 @@ static int accept_event(sa_display *d, sa_key key, uint32_t id) {
     return d->state == SA_READY;
 }
 
-int sa_display_edge(sa_display *d, sa_key key, sa_edge edge, uint32_t id, uint32_t now) {
+static int edge_slot(sa_display *d, sa_key key, sa_edge edge, uint32_t id, uint32_t now) {
     enum { MIN_PRESS_MS = 20, HOLD_MS = 600, MAX_PRESS_MS = 10000 };
     if ((unsigned)edge > SA_PRESSED || !accept_event(d, key, id)) return 0;
     unsigned mask = 1u << key;
@@ -169,12 +187,37 @@ int sa_display_edge(sa_display *d, sa_key key, sa_edge edge, uint32_t id, uint32
     return delivered;
 }
 
-int sa_display_press(sa_display *d, sa_key key, sa_press press, uint32_t id, uint32_t now) {
+static int press_slot(sa_display *d, sa_key key, sa_press press, uint32_t id, uint32_t now) {
     if ((unsigned)press > SA_LONG || !accept_event(d, key, id) || d->held) return 0;
     int delivered = 0;
     for (int i = 0; i < SUBSCRIBERS; i++)
         delivered += sa_buttons_press(&d->clients[i].stream, key, press, id, now);
     return delivered;
+}
+
+int sa_display_edge(sa_display *d, sa_key key, sa_edge edge, uint32_t id, uint32_t now) {
+    return d && !d->layout ? edge_slot(d, key, edge, id, now) : 0;
+}
+
+int sa_display_press(sa_display *d, sa_key key, sa_press press, uint32_t id, uint32_t now) {
+    return d && !d->layout ? press_slot(d, key, press, id, now) : 0;
+}
+
+static sa_key control_slot(const sa_display *d, uint16_t code) {
+    if (d && d->layout) {
+        size_t first = d->control_count == 5 ? SA_OK : SA_MOD;
+        for (size_t i = 0; i < d->control_count; ++i)
+            if (code == d->controls[i]) return (sa_key)(first + i);
+    }
+    return SA_KEY_COUNT;
+}
+
+int sa_display_control_edge(sa_display *d, uint16_t code, sa_edge edge, uint32_t id, uint32_t now) {
+    return edge_slot(d, control_slot(d, code), edge, id, now);
+}
+
+int sa_display_control_press(sa_display *d, uint16_t code, sa_press press, uint32_t id, uint32_t now) {
+    return press_slot(d, control_slot(d, code), press, id, now);
 }
 
 void sa_display_destroy(sa_display *d) {

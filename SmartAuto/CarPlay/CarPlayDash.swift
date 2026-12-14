@@ -582,8 +582,14 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 case .streamStart, .needKeyFrame:
                     if let transcoder = self.transcoder { transcoder.requestKeyFrame() }
                     else { self.receiver.requestKeyFrame(reason: "dash needs a key frame") }
-                case let .button(code, type):
+                case .button(.key(let code, let type)):
                     self.dashButton(code: code, type: type)
+                case .button(.invalid(let failure)):
+                    BikeDataStore.shared.observeButton(.invalidEasyConn(failure))
+                case .appStatusAck:
+                    BikeDataStore.shared.observeButton(.appStatusAck)
+                case .otherAppMessage:
+                    BikeDataStore.shared.observeButton(.otherAppMessage)
                 }
             }
         }
@@ -631,13 +637,26 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             }
             EventLog.record("DASH", "Handlebar buttons: \(link)")
         }
+        client.onRejectedButton = { [weak self, weak client] signal in
+            guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
+            BikeDataStore.shared.observeButton(signal)
+        }
         client.onMessage = { [weak self, weak client] message in
             guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
             if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
             feed.receive(message)
             let store = BikeDataStore.shared
             switch message {
-            case .hello, .buttons:
+            case .raw(let value):
+                store.observeButton(.raw(value))
+                return
+            case .control(let code, let press):
+                if let control = store.receiveDisplayControl(code: code, press: press,
+                                                             allowsControl: router.allowsPairedButton) {
+                    self.receiver.press(control)
+                }
+                return
+            case .hello, .buttons, .controls:
                 router.reset()
                 store.forwardedButtons.senderStatus(message)
             case .status(let status):
@@ -646,10 +665,14 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             default: break
             }
             if case let .key(key) = message {
-                guard store.forwardedButtons.acceptsSender(profile: store.profile.model) else { return }
+                guard store.forwardedButtons.acceptsSender(profile: store.profile.model) else {
+                    store.observeButton(.rejected(.sender, .differentModel))
+                    return
+                }
+                store.observeButton(.sender(key))
                 if store.forwardedButtons.testID != nil {
-                    store.forwardedButtons.surveySignal?(.sender(key))
                     if router.allowsPairedButton { store.forwardedButtons.captureSender(key) }
+                    else { store.observeButton(.rejected(.sender, .focusBlocked)) }
                     return
                 }
                 if let paired = store.pairedButtons {
@@ -670,7 +693,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// is logged, mapped or not, so a ride log shows which codes this dash really sends.
     private func dashButton(code: Int, type: Int) {
         let store = BikeDataStore.shared
-        store.forwardedButtons.surveySignal?(.easyConn(code, type))
+        store.observeButton(.easyConn(code, type))
         if (store.forwardedButtons.pairing != nil || store.pairedButtons != nil),
            !handlebarRouter.allowsPairedButton { return }
         guard let button = ForwardedButton(code: code, type: type),

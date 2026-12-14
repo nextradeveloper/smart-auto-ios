@@ -27,7 +27,12 @@ def build(zig, target):
         obj = folder / Path(name).with_suffix(".o")
         subprocess.run([*cc, "-c", name, "-o", obj], cwd=ROOT, check=True)
         objects.append(obj)
-    subprocess.run([zig, "ar", "rcs", folder / "libsmartauto_buttons.a", *objects], cwd=ROOT, check=True)
+    # Always replace the archive so removed objects cannot survive incremental builds.
+    archive = folder / "libsmartauto_buttons.a"
+    fresh = folder / "libsmartauto_buttons.tmp"
+    fresh.unlink(missing_ok=True)
+    subprocess.run([zig, "ar", "rcs", fresh, *objects], cwd=ROOT, check=True)
+    fresh.replace(archive)
     subprocess.run([*cc, "-static", "-s", "display_main.c", *objects, "-o", folder / "smartauto-buttons"],
                    cwd=ROOT, check=True)
 

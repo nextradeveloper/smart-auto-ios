@@ -32,9 +32,15 @@ typedef struct {
     uint32_t last_record_ms;
     uint32_t last_id;
     int has_id;
+    uint16_t controls[SA_KEY_COUNT]; /* zero for the named-key protocol */
 } sa_buttons;
 
 int sa_buttons_open(sa_buttons *s, sa_model model, sa_write_record write, void *context, uint32_t now_ms);
+/* Only the phone assigns actions. Supply a nonzero revision and distinct, stable,
+ * non-personal navigation IDs. D/K require two, the ETC joystick requires five. */
+int sa_buttons_valid_controls(sa_model model, uint16_t layout, const uint16_t *codes, size_t count);
+int sa_buttons_open_controls(sa_buttons *s, sa_model model, sa_write_record write, void *context,
+                             uint32_t now_ms, uint16_t layout, const uint16_t *codes, size_t count);
 /* Report READY only after the host has attached its button callback and CarPlay owns input.
  * Report WAITING when the vehicle menu takes focus or the source disconnects. */
 int sa_buttons_state(sa_buttons *s, sa_source_state state, uint32_t now_ms);

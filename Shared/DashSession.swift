@@ -20,7 +20,9 @@ final class DashSession {
         case linkUp
         /// A handlebar key the dash forwarded (ECP_C2P_SEND_BTN_EVENT_TO_PHONE): `code` is an
         /// EasyConn ECP_BTN_KEY_* value, `type` 2 click, 3 double click, 4 long press.
-        case button(code: Int, type: Int)
+        case button(EasyConnButtonPacket)
+        /// Link activity is context only. Its contents are not button evidence.
+        case appStatusAck, otherAppMessage
     }
 
     /// ECP_C2P_SEND_BTN_EVENT_TO_PHONE, JSON `{"code": Int, "type": Int}`. Go acks it (0x10351).
@@ -28,9 +30,8 @@ final class DashSession {
 
     /// The key in a 0x10350 body, or nil if the body is not that JSON.
     static func parseButtonEvent(_ payload: Data) -> (code: Int, type: Int)? {
-        guard let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
-              let code = (json["code"] as? NSNumber)?.intValue else { return nil }
-        return (code, (json["type"] as? NSNumber)?.intValue ?? 0)
+        guard case let .key(code, type) = EasyConnButtonPacket(payload) else { return nil }
+        return (code, type)
     }
 
     /// How the frames reach the dash.
@@ -330,23 +331,18 @@ final class DashSession {
                 emit(.state(.waitingForDash, String(localized: "จอยังไม่ขอภาพ ลองเลือกเมนูเชื่อมต่อมือถือ (ฉายภาพ) บนจอรถ")))
             }
         case (2, Self.buttonEventCommand):
-            guard let key = Self.parseButtonEvent(payload) else {
-                log("Dash key event with an unreadable body: \(String(decoding: payload.prefix(200), as: UTF8.self))")
-                return
-            }
-            emit(.button(code: key.code, type: key.type))
+            emit(.button(EasyConnButtonPacket(payload)))
         case (2, 0x201D1):
             log("Dash acknowledged SWITCH_FRONT (0x201D1).")
         case (2, 0x20021):
+            emit(.appStatusAck)
             appStatusAcksLogged += 1
             if appStatusAcksLogged <= 3 {
                 log("Dash acknowledged the app state (0x20021): it knows the phone app is open.")
             }
         case (2, _):
-            // CLIENT_INFO in full: its mirrorMode and supportFunction decide what the official
-            // app sends this dash.
-            let text = String(decoding: payload.prefix(command == 0x10010 ? 4000 : 400), as: UTF8.self)
-            log("PXC 0x\(String(command, radix: 16, uppercase: true)): \(text)")
+            emit(.otherAppMessage)
+            log("PXC 0x\(String(command, radix: 16, uppercase: true)), \(payload.count) bytes")
         case (4, 2):
             // Video pulls: [phase, u64 BE]. Phase 1 = the dash pulled its first frame.
             if let phase = payload.first {

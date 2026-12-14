@@ -1,0 +1,7 @@
+Smart Auto now shows live handlebar signals received from your dashboard. This round focuses on the 368G ETC (2026), 368D and 368K.
+
+While parked, start CarPlay and wait for the image on the dashboard. Open the handlebar settings and check the latest button as you press the controls. Follow the setup guide, repeat each press when prompted and save. Check that each button triggers its assigned action once.
+
+If the app does not recognise the first button, wait about four seconds for the option to continue testing. You can opt in and go straight to the next button. Collection and submission only start after you confirm all the buttons and choose to collect and send on the last step. You can cancel during the test.
+
+Pairing requires your dashboard to send button signals to the app. This build does not install a new sender on your dashboard. The 368G V1 keeps its existing setup.

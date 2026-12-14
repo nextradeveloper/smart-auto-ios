@@ -24,7 +24,9 @@ struct BikeDataView: View {
                 TyreStage(style: model.vehicleStyle,
                           front: store.reading?.front, rear: store.reading?.rear,
                           targetFront: targetFront, targetRear: targetRear, unit: unit)
-                if !installed || store.profile.needsUpdate || live.link == .connected(.unsupported) { setupCard }
+                if !installed || store.profile.needsUpdate || live.link == .connected(.unsupported) {
+                    BikeDataSetupCard()
+                }
                 WarningLightsPanel(reading: store.reading)
                 metrics
                 targets
@@ -39,25 +41,6 @@ struct BikeDataView: View {
     }
 
     // MARK: Sections
-
-    private var setupCard: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "antenna.radiowaves.left.and.right")
-                .foregroundStyle(AppTheme.accent)
-            Text(installed ? "อัปเดตตัวส่งบนจอ" : "ติดตั้งตัวส่งบนจอ")
-                .font(.subheadline.weight(.semibold))
-            Spacer(minLength: 8)
-            NavigationLink {
-                HandlebarKeysView()
-            } label: {
-                Text(installed ? "อัปเดต" : "ติดตั้ง")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .buttonStyle(.bordered)
-        }
-        .padding(14)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
-    }
 
     private var metrics: some View {
         let reading = store.reading

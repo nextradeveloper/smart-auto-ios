@@ -69,27 +69,7 @@ struct MaintenanceView: View {
     @ViewBuilder
     private var requirement: some View {
         if !installed || store.profile.needsUpdate {
-            HStack(spacing: 12) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .foregroundStyle(AppTheme.accent)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(installed ? "อัปเดตตัวส่งบนจอ" : "ติดตั้งตัวส่งบนจอ")
-                        .font(.subheadline.weight(.semibold))
-                    Text("เพื่อนับจากเลขไมล์จริง")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                NavigationLink {
-                    HandlebarKeysView()
-                } label: {
-                    Text(installed ? "อัปเดต" : "ติดตั้ง")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding(14)
-            .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+            BikeDataSetupCard()
         } else {
             Label("ต่อ Wi-Fi รถเพื่ออ่านเลขไมล์", systemImage: "wifi")
                 .font(.footnote)

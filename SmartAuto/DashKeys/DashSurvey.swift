@@ -145,33 +145,49 @@ final class DashSurvey: ObservableObject {
         "busybox 2>&1 | head -n 2",
     ]
 
-    func begin() {
+    func begin(continuing pairingID: UUID? = nil) {
         guard phase == .intro, !cancelledByRider else { return }
         let store = BikeDataStore.shared
-        guard store.forwardedButtons.connected, store.forwardedButtons.testID == nil else { return }
+        guard store.forwardedButtons.connected else { return }
+        if let pairingID {
+            guard let first = store.forwardedButtons.continueTrial(pairingID, model: model) else { return }
+            testStart = first.start
+            trial = first.trial
+        } else {
+            guard store.forwardedButtons.testID == nil else { return }
+            testStart = ProcessInfo.processInfo.systemUptime
+            trial = DashButtonTrial(model: model, outcome: .running, sender: store.forwardedButtons.senderSnapshot)
+        }
         notice = nil
         testVehicle = store.generation
-        testStart = ProcessInfo.processInfo.systemUptime
-        trial = DashButtonTrial(model: model, outcome: .running)
-        store.forwardedButtons.begin(model: model) { [weak self] signal in
-            guard let self, self.phase == .testing else { return }
+        let id = UUID()
+        store.forwardedButtons.begin(model: model, id: id) { [weak self] signal in
+            guard let self, self.phase == .testing, self.testID == id, self.ownsTrial else { return }
             let ms = self.testMS
             self.trial?.record(signal, at: ms)
         }
         testID = store.forwardedButtons.testID
         phase = .testing
+        waitForPress()
+    }
+
+    // Give each physical prompt its own time budget, including the last direction of a joystick.
+    private func waitForPress() {
+        task?.cancel()
         task = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: 75_000_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
             self?.endTrial(.timedOut)
         }
     }
 
-    func confirmPress() {
-        guard phase == .testing else { return }
+    func confirmPress(for prompt: DashButtonTrial.Prompt) {
+        guard phase == .testing, trial?.current?.prompt == prompt else { return }
         guard ownsTrial else { endTrial(.disconnected); return }
         let ms = testMS
-        trial?.advance(confirmed: true, at: ms)
+        trial?.advance(confirmed: true, at: ms, sender: BikeDataStore.shared.forwardedButtons.senderSnapshot)
         if trial?.outcome == .completed { endTrial(.completed) }
+        else { waitForPress() }
     }
 
     private var ownsTrial: Bool {
@@ -569,10 +585,15 @@ struct DashSurveyView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var store = BikeDataStore.shared
     @StateObject private var survey: DashSurvey
+    @State private var readyPrompt: DashButtonTrial.Prompt?
     @Environment(\.dismiss) private var dismiss
 
     init(model: DashModel) {
         _survey = StateObject(wrappedValue: DashSurvey(model: model))
+    }
+
+    init(started: DashSurvey) {
+        _survey = StateObject(wrappedValue: started)
     }
 
     var body: some View {
@@ -707,10 +728,16 @@ struct DashSurveyView: View {
         switch survey.phase {
         case .testing:
             VStack(spacing: 12) {
-                if let step = survey.trial?.current, !step.events.isEmpty {
-                    Label("รับสัญญาณแล้ว", systemImage: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                if let step = survey.trial?.current {
+                    if !step.events.isEmpty {
+                        Label("ได้รับข้อมูลปุ่มแล้ว", systemImage: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
+                    } else if step.sampleCount > 0 {
+                        Label("ได้รับข้อมูลจากจอ ยังระบุปุ่มไม่ได้", systemImage: "waveform")
+                    } else if !step.issues.isEmpty {
+                        Label("พบข้อความปุ่มที่ยังใช้ไม่ได้", systemImage: "exclamationmark.circle")
+                    }
                 }
-                Text("กดปุ่มที่รถก่อนยืนยันทุกครั้ง แม้แอปจะไม่ได้รับสัญญาณ หากปุ่มไม่ตรงกับรถ ให้ยกเลิกแล้วตรวจรุ่นที่เลือก")
+                Text("กดที่แฮนด์แล้วแตะ “กดแล้ว” แม้ไม่มีสัญญาณ ถ้ารูปไม่ตรงกับรถ ให้ยกเลิก")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
@@ -718,7 +745,7 @@ struct DashSurveyView: View {
             if let notice = survey.notice {
                 Text(notice).foregroundStyle(.orange)
             }
-            Text("เมื่อยืนยันปุ่มสุดท้าย แอปจะเก็บและส่งเวอร์ชันระบบ ส่วนของโปรแกรมหน้าปัด ผลการเชื่อมต่อ และผลลองปุ่มให้ทีม Smart Auto แม้อ่านจอได้เพียงบางส่วน ไม่แก้ไขจอ ไม่ส่งรหัส Wi-Fi หรือประวัติการเดินทาง")
+            Text("เมื่อยืนยันปุ่มสุดท้าย แอปจะเก็บและส่งเวอร์ชันระบบ ส่วนของโปรแกรมหน้าปัด ผลการเชื่อมต่อ รหัสและเวลาที่จอส่งสัญญาณระหว่างลองปุ่มให้ทีม Smart Auto แม้อ่านจอได้เพียงบางส่วน ไม่แก้ไขจอ ไม่ส่งรหัส Wi-Fi หรือประวัติการเดินทาง")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -739,9 +766,23 @@ struct DashSurveyView: View {
                     .disabled(!canBegin)
                     .opacity(canBegin ? 1 : 0.45)
             case .testing:
-                let last = survey.trial?.steps.count == survey.trial?.prompts.count
-                Button(last ? "กดแล้ว · เก็บและส่ง" : "กดแล้ว") { survey.confirmPress() }
+                if let prompt = survey.trial?.current?.prompt {
+                    let last = survey.trial?.steps.count == survey.trial?.prompts.count
+                    Button(last ? "กดแล้ว · เก็บและส่ง" : "กดแล้ว") {
+                        guard readyPrompt == prompt else { return }
+                        readyPrompt = nil
+                        survey.confirmPress(for: prompt)
+                    }
                     .buttonStyle(VehicleActionStyle())
+                    .disabled(readyPrompt != prompt)
+                    .opacity(readyPrompt == prompt ? 1 : 0.55)
+                    .task(id: prompt) {
+                        readyPrompt = nil
+                        do { try await Task.sleep(nanoseconds: 650_000_000) } catch { return }
+                        guard !Task.isCancelled, survey.trial?.current?.prompt == prompt else { return }
+                        readyPrompt = prompt
+                    }
+                }
             case .working:
                 Color.clear.frame(height: 52)
             case .sent, .alreadyHave:

@@ -52,6 +52,9 @@ enum DashKeyMessage: Equatable {
     case hello(version: Int)
     /// Dedicated display SDK sender. It never advertises an installed zt_keyd or vehicle telemetry.
     case buttons(version: Int, model: String)
+    /// Unnamed projection controls never imply a default action.
+    case controls(model: String, layout: UInt16)
+    case control(code: UInt16, press: HandlebarKey.Press)
     case status(DashKeyStatus)
     case key(HandlebarKey)
     case raw(UInt8)
@@ -64,6 +67,18 @@ enum DashKeyMessage: Equatable {
     init?(line: String) {
         let words = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
         switch (words.first ?? "", words.count) {
+        case ("CONTROLS", _):
+            // A malformed greeting must also invalidate any previous session.
+            guard words.count == 4, words[1] == "1", let layout = UInt16(words[3]),
+                  layout != 0, String(layout) == words[3] else {
+                self = .controls(model: "", layout: 0)
+                return
+            }
+            self = .controls(model: words[2], layout: layout)
+        case ("CONTROL", 3):
+            guard let code = UInt16(words[1]), code != 0, String(code) == words[1],
+                  let press = HandlebarKey.Press(rawValue: words[2]) else { return nil }
+            self = .control(code: code, press: press)
         case ("BUTTONS", 3):
             self = .buttons(version: Int(words[1]) ?? -1, model: words[2])
         case ("ZTKEYD", 2):
@@ -77,7 +92,8 @@ enum DashKeyMessage: Equatable {
                   let press = HandlebarKey.Press(rawValue: words[2]) else { return nil }
             self = .key(HandlebarKey(button: button, press: press))
         case ("RAW", 2):
-            guard let value = UInt8(words[1], radix: 16) else { return nil }
+            guard words[1].utf8.count == 2, words[1].allSatisfy(\.isHexDigit),
+                  let value = UInt8(words[1], radix: 16) else { return nil }
             self = .raw(value)
         case ("MODE", 2):
             guard let mode = Int(words[1]), (0 ... 255).contains(mode) else { return nil }
@@ -102,6 +118,7 @@ enum DashKeyMessage: Equatable {
 struct DashSenderSession {
     private(set) var version: Int?
     private(set) var buttonModel: DashModel?
+    private(set) var controlLayout: UInt16?
     let allowButtons: Bool
     private(set) var ready = false
 
@@ -109,15 +126,44 @@ struct DashSenderSession {
         self.allowButtons = allowButtons
     }
 
+    /// Only classify rejected button records. Never retain the line or classify DATA as a key.
+    func rejectedButton(line: String, message: DashKeyMessage?) -> DashButtonTrial.Signal? {
+        let source: DashButtonTrial.Source
+        switch line.split(whereSeparator: { $0.isWhitespace }).first {
+        case "KEY": source = .sender
+        case "CONTROL": source = .control
+        case "RAW": source = .raw
+        default: return nil
+        }
+        guard message != nil else { return .rejected(source, .malformed) }
+        if version == nil && buttonModel == nil { return .rejected(source, .noGreeting) }
+        if !ready { return .rejected(source, .notReady) }
+        if (source == .control) != (controlLayout != nil) || (source == .raw && version == nil) {
+            return .rejected(source, .wrongProtocol)
+        }
+        return .rejected(source, .unsupportedButton)
+    }
+
     mutating func accept(_ message: DashKeyMessage) -> Bool {
         switch message {
+        case let .controls(model, layout):
+            ready = false
+            version = nil
+            buttonModel = allowButtons && layout != 0 && ["368D", "368K", DashModel.g368ETC.reportKey].contains(model)
+                ? DashModel.all.first { $0.reportKey == model && $0.canPairButtons } : nil
+            controlLayout = buttonModel != nil ? layout : nil
+            return buttonModel != nil
+        case let .control(code, _):
+            return ready && controlLayout != nil && code != 0
         case let .buttons(protocolVersion, model):
+            controlLayout = nil
             ready = false
             version = nil
             buttonModel = allowButtons && protocolVersion == 1
                 ? DashModel.all.first { $0.reportKey == model && HandlebarPad(model: $0) != nil } : nil
             return buttonModel != nil
         case let .hello(version):
+            controlLayout = nil
             ready = false
             buttonModel = nil
             self.version = (1...DashKeyClient.currentVersion).contains(version) ? version : nil
@@ -128,7 +174,7 @@ struct DashSenderSession {
             return true
         case .alive: return ready || buttonModel != nil
         case .key(let key):
-            guard ready else { return false }
+            guard ready, controlLayout == nil else { return false }
             if let buttonModel { return HandlebarKey.Button.forModel(buttonModel).contains(key.button) }
             return version != nil && !key.button.isDirection
         case .data: return ready && (version ?? 0) >= 3
@@ -154,6 +200,7 @@ final class DashKeyClient {
     var onLink: ((Link) -> Void)?
     var onMessage: ((DashKeyMessage) -> Void)?
     var onIssue: ((String?) -> Void)?
+    var onRejectedButton: ((DashButtonTrial.Signal) -> Void)?
 
     private let host: String
     private let port: UInt16
@@ -264,10 +311,14 @@ final class DashKeyClient {
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
             buffer.removeSubrange(buffer.startIndex...newline)
-            guard let message = DashKeyMessage(line: line) else { continue }
-            guard session.accept(message) else {
+            let parsed = DashKeyMessage(line: line)
+            guard let message = parsed, session.accept(message) else {
+                if allowButtons, let signal = session.rejectedButton(line: line, message: parsed) {
+                    DispatchQueue.main.async { [weak self] in self?.onRejectedButton?(signal) }
+                }
+                guard let message = parsed else { continue }
                 switch message {
-                case .hello, .buttons:
+                case .hello, .buttons, .controls:
                     // Clear any previously advertised source immediately on a bad greeting.
                     if allowButtons { report(.offline) }
                     if case .hello = message { reportIssue("unknown_sender_version") }
@@ -277,7 +328,7 @@ final class DashKeyClient {
                 continue
             }
             switch message {
-            case .hello, .buttons: report(.connected(nil))
+            case .hello, .buttons, .controls: report(.connected(nil))
             case let .status(status): report(.connected(status))
             default: break
             }

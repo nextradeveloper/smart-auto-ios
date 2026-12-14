@@ -234,6 +234,13 @@ final class BikeDataStore: ObservableObject {
         // Optional so profiles saved before direct button mapping still decode.
         var forwardedActions: [String: HandlebarAction]?
         var pairedButtons: PairedButtons?
+        // Older builds can still decode the profile when they don't know the new input case.
+        var learnedControls: PairedButtons?
+
+        mutating func setBindings(_ bindings: PairedButtons?) {
+            pairedButtons = bindings?.controlLayout == nil ? bindings : nil
+            learnedControls = bindings?.controlLayout != nil ? bindings : nil
+        }
 
         var model: DashModel? { DashModel.all.first { $0.id == modelID } }
         var variant: DashVariant? {
@@ -292,7 +299,7 @@ final class BikeDataStore: ObservableObject {
     }
 
     var pairedButtons: PairedButtons? {
-        guard let saved = profile.pairedButtons, saved.modelID == profile.modelID,
+        guard let saved = profile.learnedControls ?? profile.pairedButtons, saved.modelID == profile.modelID,
               profile.model?.canPairButtons == true, !saved.bindings.isEmpty else { return nil }
         return saved
     }
@@ -300,11 +307,12 @@ final class BikeDataStore: ObservableObject {
     var canPersistButtons: Bool { vehicle != nil }
 
     func savePairing(_ id: UUID) -> Bool {
-        guard forwardedButtons.connected, forwardedButtons.testID == id,
+        guard let model = profile.model, forwardedButtons.canStartPairing(for: model),
+              forwardedButtons.testID == id,
               let result = forwardedButtons.pairing?.result, result.modelID == profile.modelID,
               result.bindings.contains(where: { $0.action != .none }) else { return false }
         var next = profile
-        next.pairedButtons = result
+        next.setBindings(result)
         saveProfile(next)
         forwardedButtons.finish()
         return true
@@ -315,13 +323,13 @@ final class BikeDataStore: ObservableObject {
               let index = paired.bindings.firstIndex(where: { $0.prompt == prompt }) else { return }
         paired.bindings[index].action = action
         var next = profile
-        next.pairedButtons = paired
+        next.setBindings(paired)
         saveProfile(next)
     }
 
     func resetPairing() {
         var next = profile
-        next.pairedButtons = nil
+        next.setBindings(nil)
         saveProfile(next)
     }
 
@@ -343,6 +351,60 @@ final class BikeDataStore: ObservableObject {
         saveProfile(next)
     }
 
+    func observeButton(_ signal: DashButtonTrial.Signal) {
+        if let record = forwardedButtons.surveySignal {
+            record(signal)
+        } else if forwardedButtons.previewID != nil {
+            switch signal {
+            case .appStatusAck, .otherAppMessage:
+                if forwardedButtons.canContinueTrial { forwardedButtons.show(signal) }
+            default: forwardedButtons.show(signal)
+            }
+        }
+    }
+
+    /// Only the visible settings screen owns this route. It can never press a CarPlay control.
+    /// When CarPlay connects its own client takes over and this subscription is ignored.
+    func receivePreview(_ message: DashKeyMessage, id: UUID) {
+        guard !forwardedButtons.connected, forwardedButtons.previewID == id else { return }
+        switch message {
+        case .hello, .buttons, .controls, .status:
+            forwardedButtons.senderStatus(message)
+        case .raw(let value):
+            guard forwardedButtons.directReady(for: profile.model), forwardedButtons.legacyVersion != nil else { return }
+            observeButton(.raw(value))
+        case .key(let key):
+            guard forwardedButtons.directReady(for: profile.model), forwardedButtons.controlLayout == nil else { return }
+            observeButton(.sender(key))
+            forwardedButtons.captureSender(key)
+        case .control(let code, let press):
+            guard forwardedButtons.directReady(for: profile.model), forwardedButtons.controlLayout != nil else { return }
+            _ = receiveDisplayControl(code: code, press: press)
+        default: break
+        }
+    }
+
+    /// Only a confirmed short press in this bike's saved layout may drive CarPlay.
+    func receiveDisplayControl(code: UInt16, press: HandlebarKey.Press, allowsControl: Bool = true) -> CarPlayControl? {
+        guard code != 0, let layout = forwardedButtons.controlLayout else { return nil }
+        guard forwardedButtons.acceptsSender(profile: profile.model) else {
+            observeButton(.rejected(.control, .differentModel))
+            return nil
+        }
+        observeButton(.control(code, press))
+        // The instrument page can still report a button. Show it, but never bind or act on it.
+        guard allowsControl else {
+            observeButton(.rejected(.control, .focusBlocked))
+            return nil
+        }
+        if forwardedButtons.testID != nil {
+            if press == .short { forwardedButtons.captureControl(code: code) }
+            return nil
+        }
+        guard forwardedButtons.connected, press == .short else { return nil }
+        return pairedButtons?.control(for: .control(layout: layout, code: code))
+    }
+
     func receiveForwardedButton(_ button: ForwardedButton) -> CarPlayControl? {
         guard forwardedButtons.connected else { return nil }
         if forwardedButtons.testID != nil {
@@ -351,7 +413,8 @@ final class BikeDataStore: ObservableObject {
         }
         if let pairedButtons { return pairedButtons.control(for: .easyConn(button)) }
         // A ready button source owns navigation. A mirrored EasyConn press is the same gesture.
-        if forwardedButtons.buttonSourceReady && forwardedButtons.acceptsSender(profile: profile.model) {
+        if forwardedButtons.controlLayout == nil, forwardedButtons.buttonSourceReady,
+           forwardedButtons.acceptsSender(profile: profile.model) {
             return nil
         }
         return action(for: button).control
@@ -450,7 +513,7 @@ final class BikeDataFeed {
     func receive(_ message: DashKeyMessage) {
         guard isCurrent else { return }
         switch message {
-        case .buttons:
+        case .buttons, .controls:
             disconnect()
         case let .hello(version):
             disconnect()

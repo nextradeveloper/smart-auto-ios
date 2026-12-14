@@ -114,7 +114,11 @@ final class HandlebarKeysSetup: ObservableObject {
         dashModel = store.profile.model
         switch entry {
         case .setup:
-            phase = store.profile.installed && dashModel?.canCheck == true ? .intro : .chooseModel
+            if let dashModel {
+                phase = dashModel.canCheck ? .intro : .notYet
+            } else {
+                phase = .chooseModel
+            }
         case .test: showButtonTest()
         case .remove: remove()
         }
