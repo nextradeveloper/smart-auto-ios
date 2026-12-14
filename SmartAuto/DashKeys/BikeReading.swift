@@ -300,7 +300,8 @@ final class BikeDataStore: ObservableObject {
 
     var pairedButtons: PairedButtons? {
         guard let saved = profile.learnedControls ?? profile.pairedButtons, saved.modelID == profile.modelID,
-              profile.model?.canPairButtons == true, !saved.bindings.isEmpty else { return nil }
+              let model = profile.model, model.canPairButtons, !saved.bindings.isEmpty,
+              !model.is368GV1 || saved.onlyEasyConnClicks else { return nil }
         return saved
     }
 
@@ -310,6 +311,7 @@ final class BikeDataStore: ObservableObject {
         guard let model = profile.model, forwardedButtons.canStartPairing(for: model),
               forwardedButtons.testID == id,
               let result = forwardedButtons.pairing?.result, result.modelID == profile.modelID,
+              !model.is368GV1 || result.onlyEasyConnClicks,
               result.bindings.contains(where: { $0.action != .none }) else { return false }
         var next = profile
         next.setBindings(result)
@@ -356,8 +358,7 @@ final class BikeDataStore: ObservableObject {
             record(signal)
         } else if forwardedButtons.previewID != nil {
             switch signal {
-            case .appStatusAck, .otherAppMessage:
-                if forwardedButtons.canContinueTrial { forwardedButtons.show(signal) }
+            case .appStatusAck, .otherAppMessage: break
             default: forwardedButtons.show(signal)
             }
         }
@@ -374,9 +375,10 @@ final class BikeDataStore: ObservableObject {
             guard forwardedButtons.directReady(for: profile.model), forwardedButtons.legacyVersion != nil else { return }
             observeButton(.raw(value))
         case .key(let key):
-            guard forwardedButtons.directReady(for: profile.model), forwardedButtons.controlLayout == nil else { return }
-            observeButton(.sender(key))
-            forwardedButtons.captureSender(key)
+            let model = profile.model
+            forwardedButtons.previewKey(key, model: model, at: ProcessInfo.processInfo.systemUptime)
+        case .mode(let mode):
+            forwardedButtons.previewPage(mode, at: ProcessInfo.processInfo.systemUptime)
         case .control(let code, let press):
             guard forwardedButtons.directReady(for: profile.model), forwardedButtons.controlLayout != nil else { return }
             _ = receiveDisplayControl(code: code, press: press)
@@ -405,13 +407,21 @@ final class BikeDataStore: ObservableObject {
         return pairedButtons?.control(for: .control(layout: layout, code: code))
     }
 
-    func receiveForwardedButton(_ button: ForwardedButton) -> CarPlayControl? {
+    func receiveForwardedButton(_ button: ForwardedButton, allowsControl: Bool = true) -> CarPlayControl? {
         guard forwardedButtons.connected else { return nil }
+        guard allowsControl else {
+            observeButton(.rejected(.easyConn, .focusBlocked))
+            return nil
+        }
         if forwardedButtons.testID != nil {
             forwardedButtons.capture(button)
             return nil
         }
         if let pairedButtons { return pairedButtons.control(for: .easyConn(button)) }
+        // Before explicit V1 opt-in, the original sender owns navigation when ready.
+        // Otherwise a single press could run both the legacy and projected actions.
+        if profile.model?.is368GV1 == true, forwardedButtons.legacyVersion != nil,
+           forwardedButtons.buttonSourceStatus == .ready { return nil }
         // A ready button source owns navigation. A mirrored EasyConn press is the same gesture.
         if forwardedButtons.controlLayout == nil, forwardedButtons.buttonSourceReady,
            forwardedButtons.acceptsSender(profile: profile.model) {
@@ -523,7 +533,11 @@ final class BikeDataFeed {
             guard let version else { return }
             ready = status == .ready
             if ready {
-                store.setInstalled(true, version: version)
+                // A legacy greeting contains no model or installation receipt.
+                // Keep discovery for the tested V1 and previously installed bikes.
+                if store.profile.installed || store.profile.model?.setup == .tested || store.profile.model == nil {
+                    store.setInstalled(true, version: version)
+                }
             } else {
                 receivedData = false
                 store.disconnected(source)

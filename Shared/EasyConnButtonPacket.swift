@@ -19,10 +19,19 @@ enum EasyConnButtonPacket: Equatable {
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: Field.self)
+            // The Android receiver reads both fields with JSONObject.optInt. Accept
+            // decimal integer strings too, but never coerce fractions or booleans.
+            func integer(_ field: Field) -> Int? {
+                if let n = try? values.decode(Int.self, forKey: field) { return n }
+                guard let text = try? values.decode(String.self, forKey: field),
+                      (1...5).contains(text.utf8.count),
+                      text.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+                return Int(text)
+            }
             guard values.contains(.code) else { throw Failure.missingCode }
-            guard let code = try? values.decode(Int.self, forKey: .code) else { throw Failure.invalidCode }
+            guard let code = integer(.code) else { throw Failure.invalidCode }
             guard values.contains(.type) else { throw Failure.missingType }
-            guard let type = try? values.decode(Int.self, forKey: .type) else { throw Failure.invalidType }
+            guard let type = integer(.type) else { throw Failure.invalidType }
             self.code = code
             self.type = type
         }

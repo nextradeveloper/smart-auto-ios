@@ -19,14 +19,14 @@ struct HandlebarKeysView: View {
         store.forwardedButtons.buttonSourceReady && store.forwardedButtons.acceptsSender(profile: store.profile.model)
             && store.forwardedButtons.buttonSourceModel == store.profile.model?.reportKey
     }
-    private var pairingAvailable: Bool { store.profile.model?.canPairButtons == true }
+    private var isV1: Bool { store.profile.model?.is368GV1 == true }
+    private var usingV1EasyConn: Bool { isV1 && store.pairedButtons != nil }
+    private var pairingAvailable: Bool { store.profile.model?.canPairButtons == true && !isV1 }
     private var needsPairing: Bool {
         guard hasDisplaySender, let saved = store.pairedButtons, let layout = saved.controlLayout else { return false }
         return layout != store.forwardedButtons.controlLayout
     }
-    @State private var surveyModel: DashModel?
     @State private var pairingModel: DashModel?
-    @State private var choosingReport = false
     @State private var choosingBike = false
     @State private var flow: HandlebarSetupEntry?
     @State private var confirmRemove = false
@@ -44,8 +44,8 @@ struct HandlebarKeysView: View {
             Section {
                 VStack(spacing: 18) {
                     if let model = store.profile.model, let actualPad = HandlebarPad(model: model) {
-                        Text(verbatim: model.id).font(.headline)
-                        HandlebarPreview(pad: actualPad, paired: needsPairing ? nil : store.pairedButtons, showGuide: model.canPairButtons)
+                        Text(verbatim: isV1 ? "368G V1" : model.id).font(.headline)
+                        HandlebarPreview(pad: actualPad, paired: needsPairing ? nil : store.pairedButtons, showGuide: pairingAvailable, model: model)
                             .frame(height: 235).id(actualPad)
                     } else {
                         Label("เลือกรุ่นรถเพื่อดูปุ่มที่ต้องกด", systemImage: "motorcycle")
@@ -55,10 +55,14 @@ struct HandlebarKeysView: View {
                             Label("รุ่นรถที่เลือกไม่ตรงกับจอ", systemImage: "exclamationmark.triangle")
                         } else if needsPairing {
                             Label("จอเปลี่ยนรูปแบบปุ่ม กรุณาตั้งค่าใหม่", systemImage: "exclamationmark.triangle")
+                        } else if usingV1EasyConn {
+                            Label("กำลังใช้ชุดปุ่ม EasyConn", systemImage: "checkmark.circle")
                         } else if let paired = store.pairedButtons {
                             Label("บันทึกไว้ \(paired.bindings.count) ปุ่ม", systemImage: "link")
                         } else if pairingAvailable {
-                            if store.forwardedButtons.directReady(for: model) {
+                            if store.forwardedButtons.awaitingLegacyKey(for: model) {
+                                Text(model == .g368ETC ? "จอดรถแล้วกดกลางจอย OK เพื่อทดสอบ" : "จอดรถแล้วกด MODE หรือ SET สั้น ๆ เพื่อทดสอบ")
+                            } else if store.forwardedButtons.directReady(for: model) {
                                 Label("รับข้อมูลผ่าน Wi-Fi รถ", systemImage: "wifi")
                             } else if store.forwardedButtons.connected {
                                 Text("จอดรถก่อนเริ่มตั้งค่าปุ่ม")
@@ -80,11 +84,33 @@ struct HandlebarKeysView: View {
 
             if let model = store.profile.model, store.forwardedButtons.connected || store.forwardedButtons.directReady(for: model) {
                 Section {
-                    LiveButtonReadout(reading: store.forwardedButtons.live)
+                    LiveButtonReadout(reading: store.forwardedButtons.live, model: model)
                 }
             }
 
-            if pairingAvailable || (!installed && !hasDisplaySender) || store.profile.model == nil {
+            if isV1, let model = store.profile.model {
+                Section {
+                    Button(usingV1EasyConn ? "ตั้งค่าปุ่ม EasyConn" : "ทดลองปุ่มผ่าน EasyConn") {
+                        pairingModel = model
+                    }
+                    if usingV1EasyConn {
+                        Button("กลับไปใช้ปุ่มแบบเดิม") { store.resetPairing() }
+                            .disabled(store.forwardedButtons.testID != nil)
+                    }
+                } footer: {
+                    if usingV1EasyConn {
+                        Text("ใช้เฉพาะปุ่มที่สอนผ่าน EasyConn กลับไปใช้ค่าเดิมได้โดยไม่ต้องติดตั้งใหม่")
+                    } else {
+                        Text("เปิด CarPlay แล้วลอง MOD และ SET แอปจะแยกสัญญาณจากตัวส่งเดิมและคงค่าเดิมไว้จนกว่าจะบันทึก")
+                    }
+                }
+            }
+
+            if isV1 && !installed && !hasDisplaySender && !usingV1EasyConn {
+                Section {
+                    Button("ตั้งค่าตัวส่งเดิมของ 368G V1") { flow = .setup }
+                }
+            } else if !isV1 && (pairingAvailable || (!installed && !hasDisplaySender) || store.profile.model == nil) {
                 Section {
                     Button("ตั้งค่าปุ่มแฮนด์") {
                         if let model = store.profile.model { configure(model) }
@@ -92,7 +118,7 @@ struct HandlebarKeysView: View {
                     }
                 } footer: {
                     if pairingAvailable {
-                        Text("กดปุ่มตามภาพทีละครั้ง รอแอปให้กดซ้ำ แล้วเลือกหน้าที่ใน CarPlay สำหรับรถคันนี้")
+                        Text("เลือกปุ่มที่ต้องการ กดยืนยันสองครั้ง แล้วตั้งหน้าที่ใน CarPlay แอปเก็บการตั้งค่าไว้ใน iPhone เครื่องนี้")
                     }
                 }
             }
@@ -105,7 +131,7 @@ struct HandlebarKeysView: View {
                         Text("เพิ่มเลขไมล์ ลมยาง และไฟเตือน")
                     }
                 }
-                if !pairingAvailable && store.profile.model != nil {
+                if !pairingAvailable && !usingV1EasyConn && store.profile.model != nil {
                     Section {
                         ButtonLegend(revision: mappingRevision)
                             .listRowInsets(EdgeInsets())
@@ -121,7 +147,7 @@ struct HandlebarKeysView: View {
                 }
                 if installed {
                     Section {
-                        if !pairingAvailable {
+                        if !pairingAvailable && !usingV1EasyConn {
                             Button("ทดสอบปุ่ม") { flow = .test }
                         }
                         Button("ถอนการติดตั้งและคืนค่าเดิม", role: .destructive) { confirmRemove = true }
@@ -137,15 +163,6 @@ struct HandlebarKeysView: View {
                     Button("คืนค่าปุ่มเดิม", role: .destructive) { store.resetForwardedActions() }
                         .disabled(store.forwardedButtons.testID != nil)
                 }
-                DisclosureGroup("กดปุ่มแล้วไม่มีสัญญาณ") {
-                    Text("จอดรถแล้วตรวจว่าภาพ CarPlay ขึ้นจอ หากกดปุ่มตามภาพแล้วยังไม่มีสัญญาณ คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
-                    Button("เก็บข้อมูลจอ") { choosingReport = true }
-                        .confirmationDialog("เลือกรุ่นรถและแผงปุ่ม", isPresented: $choosingReport, titleVisibility: .visible) {
-                            ForEach(DashModel.all) { model in
-                                Button(model.id == "368G" ? "368G V1" : model.id) { surveyModel = model }
-                            }
-                        }
-                }
             }
         }
         .confirmationDialog("เลือกรุ่นรถ", isPresented: $choosingBike, titleVisibility: .visible) {
@@ -160,11 +177,6 @@ struct HandlebarKeysView: View {
             guard previewKey.active else { return }
             await monitor.watch(preview: true)
         }
-        .task {
-            // a dash report collected without internet goes out now
-            if !DashReports.pending().isEmpty { await DashReports.sendPending() }
-        }
-        .fullScreenCover(item: $surveyModel) { DashSurveyView(model: $0) }
         .sheet(item: $pairingModel) { ButtonPairingView(model: $0) }
         .fullScreenCover(item: $flow) { entry in
             HandlebarSetupView(entry: entry)

@@ -1,0 +1,9 @@
+Try the 368G V1 handlebar buttons over EasyConn.
+
+While parked, start CarPlay and wait for the dashboard image. Open the handlebar settings, select the EasyConn trial and start learning. Briefly press MOD and SET as shown. Repeat each press when prompted.
+
+Compare the EasyConn and Wi-Fi sender counts. If only the original sender responds, close the trial. Leave the existing sender installed.
+
+If EasyConn receives clicks, choose actions, preview them and save. Check that each press triggers one action and that you can return to the original controls from the handlebar settings.
+
+368D and 368K riders can try MODE and SET in button setup if the display forwards them. Pairing stays on the iPhone and does not upload reports or install dashboard software.

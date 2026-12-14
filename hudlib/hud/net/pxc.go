@@ -33,6 +33,7 @@ const (
 	PxcHudConf        uint32 = 65552
 	PxcSpeedConf      uint32 = 67216
 	PxcHeartbeat      uint32 = 1879048192
+	PxcNavigationKey  uint32 = 0x10350 // ECP_C2P_SEND_BTN_EVENT_TO_PHONE
 	PxcClientSet      uint32 = 66528
 	PxcChannelCarData uint32 = 0x20000
 

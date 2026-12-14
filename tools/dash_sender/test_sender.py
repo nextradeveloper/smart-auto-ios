@@ -38,6 +38,168 @@ def create_controls(model, local, phone, number, layout, *codes):
     return create_map(model, local, phone, number, layout, (u16 * len(codes))(*codes), len(codes))
 
 
+ECWrite = c.CFUNCTYPE(c.c_int, ptr, u32, ptr, c.c_size_t)
+
+
+class ECSession(c.Structure):
+    _fields_ = [('send', ECWrite), ('host', ptr), ('model', c.c_int),
+                ('last_id', u32), ('has_id', c.c_int), ('active', c.c_int)]
+
+
+lib.sa_ec_open.argtypes = [c.POINTER(ECSession), c.c_int, ECWrite, ptr]
+lib.sa_ec_focus.argtypes = [c.POINTER(ECSession), c.c_int]
+lib.sa_ec_focus.restype = None
+lib.sa_ec_click.argtypes = [c.POINTER(ECSession), c.c_int, c.c_int, u32]
+lib.sa_ec_close.argtypes = [c.POINTER(ECSession)]
+lib.sa_ec_close.restype = None
+
+
+class EasyConnTests(unittest.TestCase):
+    def setUp(self):
+        self.session = ECSession()
+        self.events = []
+        self.ready = True
+
+        def receive(host, command, body, size):
+            self.events.append((command, c.string_at(body, size)))
+            return int(self.ready)
+
+        self.write = ECWrite(receive)
+
+    def test_original_pads_emit_easyconn_navigation_clicks(self):
+        codes = [4208, 4359, 4359, 4357, 4358, 4355, 4356]
+        for model, name in enumerate(MODELS):
+            self.events.clear()
+            self.assertEqual(lib.sa_ec_open(self.session, model, self.write, None), 1)
+            lib.sa_ec_focus(self.session, 1)
+            for key in range(7):
+                valid = (key >= 2) == (name in JOYSTICKS)
+                self.assertEqual(lib.sa_ec_click(self.session, key, 0, key), int(valid))
+            expected = codes[2:] if name in JOYSTICKS else codes[:2]
+            self.assertEqual(self.events, [(0x10350, b'{"code":%d,"type":2}' % code) for code in expected])
+            lib.sa_ec_close(self.session)
+
+    def test_no_replay_after_menu_or_link_loss(self):
+        s = self.session
+        self.assertEqual(lib.sa_ec_open(s, MODELS.index("368D"), self.write, None), 1)
+        self.assertEqual(lib.sa_ec_click(s, 0, 0, 0xfffffffe), 0)
+        lib.sa_ec_focus(s, 1)
+        self.assertEqual(lib.sa_ec_click(s, 0, 0, 0xfffffffe), 0)
+        self.assertEqual(lib.sa_ec_click(s, 0, 0, 0xffffffff), 1)
+        self.assertEqual(lib.sa_ec_click(s, 1, 0, 0), 1)
+        self.assertEqual(lib.sa_ec_click(s, 1, 0, 0), 0)
+        self.assertEqual(lib.sa_ec_click(s, 1, 1, 1), 0)
+        lib.sa_ec_focus(s, 0)
+        self.assertEqual(lib.sa_ec_click(s, 1, 0, 2), 0)
+        lib.sa_ec_focus(s, 1)
+        self.assertEqual(lib.sa_ec_click(s, 1, 0, 2), 0)
+        self.assertEqual(len(self.events), 2)
+        self.ready = False
+        self.assertEqual(lib.sa_ec_click(s, 1, 0, 3), 0)
+        self.ready = True
+        lib.sa_ec_focus(s, 1)
+        self.assertEqual(lib.sa_ec_click(s, 1, 0, 4), 0)
+        self.assertEqual(len(self.events), 3)
+
+
+class DKSession(c.Structure):
+    _fields_ = [("projection", ECSession), ("mode_id", u32), ("set_id", u32), ("hold_ms", u32),
+                ("last_seq", u32), ("down_ms", u32), ("held", c.c_uint),
+                ("seen", c.c_int), ("armed", c.c_int)]
+
+
+lib.sa_dk_open.argtypes = [c.POINTER(DKSession), c.c_int, u32, u32, u32, ECWrite, ptr]
+lib.sa_dk_focus.argtypes = [c.POINTER(DKSession), c.c_int]
+lib.sa_dk_focus.restype = None
+lib.sa_dk_event.argtypes = [c.POINTER(DKSession), u32, c.c_int, u32, u32]
+lib.sa_dk_close.argtypes = [c.POINTER(DKSession)]
+lib.sa_dk_close.restype = None
+
+
+class DKTests(unittest.TestCase):
+    DOWN, UP, CANCEL = range(3)
+
+    def setUp(self):
+        self.s = DKSession()
+        self.sent = []
+        self.ok = True
+
+        def send(ctx, cmd, body, size):
+            self.sent.append((cmd, c.string_at(body, size)))
+            return int(self.ok)
+
+        self.send = ECWrite(send)
+        self.addCleanup(lib.sa_dk_close, self.s)
+
+    def test_only_supported_models_and_host_assignments(self):
+        for model, name in enumerate(MODELS):
+            self.assertEqual(lib.sa_dk_open(self.s, model, 50, 10, 500, self.send, None),
+                             int(name in ("368G", "368D", "368K")))
+        for mode, select, threshold in [(0, 9, 500), (1, 0, 500), (3, 3, 500), (5, 4, 0), (4, 5, 10001)]:
+            self.assertEqual(lib.sa_dk_open(self.s, 2, mode, select, threshold, self.send, None), 0)
+            self.assertEqual(lib.sa_dk_event(self.s, 5, self.DOWN, 1, 0), -1)
+
+    def test_three_pads_report_same_actions_despite_different_host_ids(self):
+        for name, mode, select in [("368G", 907, 325), ("368D", 98760, 11), ("368K", 11, 98760)]:
+            self.sent.clear()
+            self.assertEqual(lib.sa_dk_open(self.s, MODELS.index(name), mode, select, 450, self.send, None), 1)
+            lib.sa_dk_focus(self.s, 1)
+            event = lib.sa_dk_event
+            self.assertEqual(event(self.s, mode, self.DOWN, 0xfffffffc, 0xfffffffe), 0)
+            self.assertEqual(event(self.s, mode, self.DOWN, 0xfffffffd, 15), 0)
+            self.assertEqual(event(self.s, mode, self.UP, 0xfffffffe, 30), 1)
+            self.assertEqual(event(self.s, mode, self.UP, 0xfffffffe, 31), 0)
+            self.assertEqual(event(self.s, select, self.DOWN, 0xffffffff, 40), 0)
+            self.assertEqual(event(self.s, select, self.UP, 0, 80), 1)
+            self.assertEqual(self.sent, [(0x10350, b'{"code":4208,"type":2}'),
+                                         (0x10350, b'{"code":4359,"type":2}')])
+
+    def test_chords_menu_holds_and_cancel_never_generate_commands(self):
+        for name in ("368G", "368D", "368K"):
+            self.assertTrue(lib.sa_dk_open(self.s, MODELS.index(name), 10, 20, 500, self.send, None))
+            seq = 0
+
+            def ignored(key, phase, ms):
+                nonlocal seq
+                seq += 1
+                self.assertEqual(lib.sa_dk_event(self.s, key, phase, seq, ms), 0)
+
+            ignored(10, self.DOWN, 1)
+            lib.sa_dk_focus(self.s, 1)
+            ignored(10, self.UP, 50)
+            ignored(20, self.DOWN, 100)
+            ignored(20, self.DOWN, 550)
+            ignored(20, self.UP, 600)
+            ignored(10, self.DOWN, 610)
+            ignored(20, self.DOWN, 630)
+            ignored(10, self.UP, 670)
+            ignored(20, self.UP, 690)
+            ignored(10, self.DOWN, 700)
+            lib.sa_dk_focus(self.s, 0)
+            ignored(10, self.UP, 800)
+            lib.sa_dk_focus(self.s, 1)
+            self.assertEqual(lib.sa_dk_event(self.s, 10, self.DOWN, seq - 1, 810), 0)
+            ignored(10, self.UP, 830)
+            ignored(20, self.DOWN, 850)
+            ignored(20, self.CANCEL, 910)
+            ignored(20, self.UP, 920)
+            ignored(777, self.DOWN, 930)
+            ignored(777, self.UP, 990)
+            self.assertEqual(self.sent, [])
+
+    def test_transport_failure_requires_a_new_session(self):
+        self.assertTrue(lib.sa_dk_open(self.s, 3, 1, 2, 400, self.send, None))
+        lib.sa_dk_focus(self.s, 1)
+        self.ok = False
+        self.assertEqual(lib.sa_dk_event(self.s, 1, self.DOWN, 1, 5), 0)
+        self.assertEqual(lib.sa_dk_event(self.s, 1, self.UP, 2, 85), -1)
+        self.ok = True
+        lib.sa_dk_focus(self.s, 1)
+        self.assertEqual(lib.sa_dk_event(self.s, 2, self.DOWN, 3, 150), -1)
+        self.assertEqual(lib.sa_dk_event(self.s, 2, self.UP, 4, 200), -1)
+        self.assertEqual(len(self.sent), 1)
+
+
 class DisplayTests(unittest.TestCase):
     def display(self, model=0):
         d = create(model, LOCAL, LOCAL, 0)

@@ -2,13 +2,285 @@ import XCTest
 @testable import SmartAuto
 
 final class LiveButtonTests: XCTestCase {
+    @MainActor
+    func testV1TrialRejectsWiFiOnlyAndNeverLearnsTheLegacySender() throws {
+        let model = try XCTUnwrap(DashModel.all.first { $0.is368GV1 })
+        let store = BikeDataStore()
+        store.chooseModel(model)
+        let feed = BikeDataFeed(store: store)
+        let preview = UUID()
+        store.forwardedButtons.beginPreview(preview)
+        for message in [DashKeyMessage.hello(version: 4), .status(.ready)] {
+            store.receivePreview(message, id: preview)
+            feed.receive(message)
+        }
+        XCTAssertTrue(store.profile.installed)
+        XCTAssertFalse(store.forwardedButtons.canStartPairing(for: model))
+        store.forwardedButtons.startPairing(for: model)
+        XCTAssertNil(store.forwardedButtons.testID)
+        store.forwardedButtons = ForwardedButtonSession(connected: true)
+        store.forwardedButtons.beginPreview(preview)
+        store.forwardedButtons.senderStatus(.hello(version: 4))
+        store.forwardedButtons.senderStatus(.status(.ready))
+        store.forwardedButtons.startPairing(for: model)
+        let attempt = try XCTUnwrap(store.forwardedButtons.testID)
+        XCTAssertEqual(store.forwardedButtons.pairing?.prompts, [.mod, .set])
+        for button in [HandlebarKey.Button.mod, .set] {
+            let key = HandlebarKey(button: button, press: .short)
+            store.observeButton(.sender(key))
+            store.forwardedButtons.captureSender(key)
+            store.forwardedButtons.changePairing(attempt) { $0.confirmAgain() }
+            store.forwardedButtons.captureSender(key)
+            store.forwardedButtons.changePairing(attempt) { $0.advance(skip: false) }
+        }
+        store.observeButton(.appStatusAck)
+        store.observeButton(.raw(1))
+        store.observeButton(.rejected(.sender, .wrongProtocol))
+        XCTAssertNil(store.forwardedButtons.pairing?.hint)
+        XCTAssertEqual(store.forwardedButtons.pairing?.senderClicks, 4)
+        XCTAssertNil(store.receiveForwardedButton(try XCTUnwrap(ForwardedButton(code: 4208, type: 4))))
+        XCTAssertNil(store.receiveForwardedButton(try XCTUnwrap(ForwardedButton(code: 4208, type: 2)),
+                                                   allowsControl: false))
+        XCTAssertEqual(store.forwardedButtons.pairing?.hint, .menu)
+        XCTAssertEqual(store.forwardedButtons.pairing?.projectionClicks, 0)
+        XCTAssertEqual(store.forwardedButtons.pairing?.stage, .listening)
+        XCTAssertNil(store.forwardedButtons.pairing?.source)
+        XCTAssertFalse(store.savePairing(attempt))
+        store.forwardedButtons.finish()
+        XCTAssertTrue(store.profile.installed)
+        XCTAssertEqual(store.profile.senderVersion, 4)
+        XCTAssertNil(store.pairedButtons)
+    }
+
+    @MainActor
+    func testV1EasyConnOptInKeepsOriginalSettingsAndPreventsDoubleActions() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = BikeDataStore(defaults: defaults)
+        let model = try XCTUnwrap(DashModel.all.first { $0.is368GV1 })
+        store.selectVehicle("V1")
+        store.chooseModel(model)
+        store.setInstalled(true, version: 4)
+        let mode = try XCTUnwrap(ForwardedButton(code: 4208, type: 2))
+        let set = try XCTUnwrap(ForwardedButton(code: 4359, type: 2))
+        store.setAction(.home, for: mode)
+        let original = store.profile
+        store.forwardedButtons = ForwardedButtonSession(connected: true)
+        XCTAssertEqual(store.receiveForwardedButton(mode), .home)
+        store.forwardedButtons.senderStatus(.hello(version: 4))
+        store.forwardedButtons.senderStatus(.status(.ready))
+        XCTAssertNil(store.receiveForwardedButton(mode))
+        store.forwardedButtons.startPairing(for: model)
+        let test = try XCTUnwrap(store.forwardedButtons.testID)
+        for (input, button) in [(mode, HandlebarKey.Button.mod), (set, .set)] {
+            let key = HandlebarKey(button: button, press: .short)
+            store.forwardedButtons.captureSender(key)
+            XCTAssertNil(store.receiveForwardedButton(input))
+            store.forwardedButtons.changePairing(test) { $0.confirmAgain() }
+            store.forwardedButtons.captureSender(key)
+            XCTAssertEqual(store.forwardedButtons.pairing?.stage, .confirming(.easyConn(input)))
+            store.forwardedButtons.clearSource()
+            store.forwardedButtons.senderStatus(.hello(version: 4))
+            store.forwardedButtons.senderStatus(.status(.ready))
+            XCTAssertNil(store.receiveForwardedButton(input))
+            store.forwardedButtons.changePairing(test) { $0.advance(skip: false) }
+        }
+        XCTAssertEqual(store.forwardedButtons.pairing?.projectionClicks, 4)
+        XCTAssertEqual(store.forwardedButtons.pairing?.senderClicks, 4)
+        XCTAssertEqual(store.profile, original)
+        XCTAssertTrue(store.savePairing(test))
+        XCTAssertEqual(store.receiveForwardedButton(mode), .knobNext)
+        XCTAssertEqual(store.receiveForwardedButton(set), .select)
+        XCTAssertNil(store.pairedButtons?.control(for: .sender(.init(button: .mod, press: .short))))
+        XCTAssertNil(store.receiveForwardedButton(set, allowsControl: false))
+        let reopened = BikeDataStore(defaults: defaults)
+        reopened.selectVehicle("V1")
+        XCTAssertEqual(reopened.pairedButtons, store.pairedButtons)
+        reopened.forwardedButtons = ForwardedButtonSession(connected: true)
+        reopened.forwardedButtons.startPairing(for: model)
+        let stale = try XCTUnwrap(reopened.forwardedButtons.testID)
+        reopened.forwardedButtons = ForwardedButtonSession()
+        XCTAssertFalse(reopened.savePairing(stale))
+        XCTAssertEqual(reopened.pairedButtons, store.pairedButtons)
+        reopened.resetPairing()
+        XCTAssertEqual(reopened.profile, original)
+        reopened.forwardedButtons = ForwardedButtonSession(connected: true)
+        XCTAssertEqual(reopened.receiveForwardedButton(mode), .home)
+    }
+
+    func testModeAndSetOnlyLearnShortNavigationAndKeepProfilesSeparate() throws {
+        let models = DashModel.all.filter(\.usesModeAndSet)
+        XCTAssertEqual(Set(models.map(\.id)), ["368D", "368K"])
+        for model in models {
+            let other = try XCTUnwrap(models.first { $0 != model })
+            var session = ForwardedButtonSession()
+            session.beginPreview(UUID())
+            session.senderStatus(.buttons(version: 1, model: other.reportKey))
+            session.senderStatus(.status(.ready))
+            XCTAssertFalse(session.canStartPairing(for: model))
+            session.senderStatus(.buttons(version: 1, model: model.reportKey))
+            session.senderStatus(.status(.ready))
+            session.startPairing(for: model)
+            let id = try XCTUnwrap(session.testID)
+            XCTAssertEqual(session.pairing?.current?.pairingTitle(for: model), "MODE")
+            session.previewKey(.init(button: .set, press: .short), model: model, at: 1)
+            XCTAssertEqual(session.pairing?.hint, .wrongButton)
+            session.previewKey(.init(button: .mod, press: .long), model: model, at: 2)
+            XCTAssertEqual(session.pairing?.hint, .shortPress)
+            session.capture(try XCTUnwrap(ForwardedButton(code: 4359, type: 4)))
+            XCTAssertNil(session.pairing?.source)
+            XCTAssertEqual(session.pairing?.stage, .listening)
+            for (i, button) in [HandlebarKey.Button.mod, .set].enumerated() {
+                let key = HandlebarKey(button: button, press: .short)
+                session.previewKey(key, model: model, at: Double(i + 3))
+                session.changePairing(id) { $0.confirmAgain() }
+                session.previewKey(key, model: model, at: Double(i + 3) + 0.5)
+                session.changePairing(id) { $0.advance(skip: false) }
+            }
+            let profile = try XCTUnwrap(session.pairing?.result)
+            XCTAssertEqual(profile.modelID, model.id)
+            XCTAssertEqual(profile.control(for: .sender(.init(button: .mod, press: .short))), .knobNext)
+            XCTAssertEqual(profile.control(for: .sender(.init(button: .set, press: .short))), .select)
+            XCTAssertNil(profile.control(for: .sender(.init(button: .set, press: .long))))
+        }
+    }
+
+    func testJoystickGuideShowsTheSelectedEdgeOnTheSameSwitch() throws {
+        for pad in HandlebarPad.allCases where pad.usesJoystick {
+            let center = try XCTUnwrap(pad.face(for: .ok))
+            for direction in [DashButtonTrial.Prompt.left, .right, .up, .down] {
+                let edge = try XCTUnwrap(pad.face(for: XCTUnwrap(direction.highlight)))
+                XCTAssertTrue(center.contains(edge))
+                switch direction {
+                case .left: XCTAssertLessThan(edge.maxX, center.midX)
+                case .right: XCTAssertGreaterThan(edge.minX, center.midX)
+                case .up: XCTAssertLessThan(edge.maxY, center.midY)
+                case .down: XCTAssertGreaterThan(edge.minY, center.midY)
+                default: XCTFail("Expected direction")
+                }
+            }
+        }
+    }
+
+    func testWaitingHintDistinguishesSilentMenuAndUnsupportedWithoutTeaching() throws {
+        var session = ForwardedButtonSession(connected: true)
+        session.beginPreview(UUID())
+        session.startPairing(for: .g368ETC)
+        let id = try XCTUnwrap(session.testID)
+        session.show(.appStatusAck)
+        session.show(.raw(0x10))
+        XCTAssertNil(session.pairing?.hint)
+        session.show(.rejected(.sender, .focusBlocked))
+        XCTAssertEqual(session.pairing?.hint, .menu)
+        session.changePairing(id) { $0.choose(.left) }
+        XCTAssertNil(session.pairing?.hint)
+        session.show(.easyConn(5000, 0))
+        XCTAssertEqual(session.pairing?.hint, .unsupported)
+        session.show(.rejected(.sender, .differentModel))
+        XCTAssertEqual(session.pairing?.hint, .wrongModel)
+        session.show(.control(1, .long))
+        XCTAssertEqual(session.pairing?.hint, .shortPress)
+        XCTAssertNil(session.pairing?.source)
+        XCTAssertEqual(session.pairing?.stage, .listening)
+        let valid = try XCTUnwrap(ForwardedButton(code: 5500, type: 2))
+        session.capture(valid)
+        XCTAssertNil(session.pairing?.hint)
+        XCTAssertEqual(session.pairing?.stage, .first(.easyConn(valid)))
+    }
+
+    @MainActor
+    func testExistingSenderNeedsLiveMatchingKeyBeforeWiFiTeaching() throws {
+        for model in DashModel.all where model == .g368ETC || ["368D", "368K"].contains(model.id) {
+            let store = BikeDataStore()
+            store.chooseModel(model)
+            let feed = BikeDataFeed(store: store)
+            let preview = UUID()
+            store.forwardedButtons.beginPreview(preview)
+            var stream = DashSenderSession(allowButtons: true)
+            func receive(_ line: String) throws {
+                let message = try XCTUnwrap(DashKeyMessage(line: line))
+                XCTAssertTrue(stream.accept(message))
+                feed.receive(message)
+                store.receivePreview(message, id: preview)
+            }
+            try receive("ZTKEYD 4")
+            try receive("STATUS ready")
+            XCTAssertFalse(store.profile.installed)
+            XCTAssertTrue(store.forwardedButtons.awaitingLegacyKey(for: model))
+            try receive("RAW 10")
+            try receive(model == .g368ETC ? "KEY MOD SHORT" : "KEY OK SHORT")
+            let expected: [HandlebarKey.Button] = model == .g368ETC ? [.ok] : [.mod, .set]
+            let first = try XCTUnwrap(expected.first)
+            try receive("KEY \(first.rawValue) LONG")
+            XCTAssertFalse(store.forwardedButtons.canStartPairing(for: model))
+            try receive("KEY \(first.rawValue) SHORT")
+            XCTAssertTrue(store.forwardedButtons.canStartPairing(for: model))
+            XCTAssertFalse(store.forwardedButtons.connected)
+            store.forwardedButtons.startPairing(for: model)
+            let id = try XCTUnwrap(store.forwardedButtons.testID)
+            XCTAssertEqual(store.forwardedButtons.pairing?.stage, .listening)
+            XCTAssertEqual(store.forwardedButtons.pairing?.prompts.count, expected.count)
+            for key in expected {
+                try receive("KEY \(key.rawValue) SHORT")
+                XCTAssertFalse(store.savePairing(id))
+                store.forwardedButtons.changePairing(id) { $0.confirmAgain() }
+                try receive("KEY \(key.rawValue) SHORT")
+                store.forwardedButtons.changePairing(id) { $0.advance(skip: false) }
+            }
+            XCTAssertTrue(store.savePairing(id))
+            let saved = try XCTUnwrap(store.pairedButtons)
+            XCTAssertEqual(saved.bindings.count, expected.count)
+            XCTAssertEqual(saved.control(for: .sender(.init(button: first, press: .short))),
+                           model == .g368ETC ? .select : .knobNext)
+            XCTAssertNil(saved.control(for: .sender(.init(button: .up, press: .short))))
+            XCTAssertFalse(store.profile.installed)
+            try receive("STATUS waiting")
+            try receive("STATUS ready")
+            XCTAssertFalse(store.forwardedButtons.canStartPairing(for: model))
+            XCTAssertTrue(store.forwardedButtons.awaitingLegacyKey(for: model))
+            store.forwardedButtons.endPreview(preview)
+            XCTAssertNil(store.forwardedButtons.legacyPreviewModel)
+        }
+    }
+
+    func testOldSenderCannotTeachWhileMenuIsOpenOrStealJoystickFocus() throws {
+        var session = ForwardedButtonSession()
+        session.beginPreview(UUID())
+        session.senderStatus(.hello(version: 4))
+        session.senderStatus(.status(.ready))
+        let ok = HandlebarKey(button: .ok, press: .short)
+        session.previewPage(14, at: 0)
+        session.previewKey(ok, model: .g368ETC, at: 1)
+        session.previewPage(0, at: 2)
+        session.previewKey(ok, model: .g368ETC, at: 2.1)
+        XCTAssertNil(session.legacyPreviewModel)
+        session.previewKey(ok, model: .g368ETC, at: 3)
+        XCTAssertTrue(session.canStartPairing(for: .g368ETC))
+        session.startPairing(for: .g368ETC)
+        session.senderStatus(.status(.unsupported))
+        XCTAssertNil(session.pairing)
+        XCTAssertNil(session.legacyPreviewModel)
+        session = ForwardedButtonSession(connected: true)
+        session.senderStatus(.hello(version: 4))
+        session.senderStatus(.status(.ready))
+        session.startPairing(for: .g368ETC)
+        session.capture(try XCTUnwrap(ForwardedButton(code: 4359, type: 2)))
+        session.captureSender(ok)
+        XCTAssertEqual(session.pairing?.prompts, [.ok, .up, .down, .left, .right])
+    }
+
     func testEasyConnDecoderDistinguishesInvalidInputFromUnknownKeys() {
         let cases: [(String, EasyConnButtonPacket.Failure)] = [
             ("", .empty), ("{", .invalidJSON), ("[]", .notObject),
             (#"{"type":2}"#, .missingCode), (#"{"code":16}"#, .missingType),
             (#"{"code":false,"type":2}"#, .invalidCode),
             (#"{"code":1.5,"type":2}"#, .invalidCode),
-            (#"{"code":16,"type":"2"}"#, .invalidType),
+            (#"{"code":16,"type":"2.0"}"#, .invalidType),
+            (#"{"code":"0x10","type":2}"#, .invalidCode),
+            (#"{"code":"1e2","type":2}"#, .invalidCode),
+            (#"{"code":"65536","type":2}"#, .codeOutOfRange),
+            (#"{"code":16,"type":"256"}"#, .typeOutOfRange),
             (#"{"code":16,"type":null}"#, .invalidType),
             (#"{"code":0,"type":2}"#, .codeOutOfRange),
             (#"{"code":65536,"type":2}"#, .codeOutOfRange),
@@ -21,8 +293,47 @@ final class LiveButtonTests: XCTestCase {
             XCTAssertNil(DashSession.parseButtonEvent(payload))
         }
         XCTAssertEqual(EasyConnButtonPacket(Data(#"{"code":16,"type":2}"#.utf8)), .key(code: 16, type: 2))
+        XCTAssertEqual(EasyConnButtonPacket(Data(#"{"code":"4359","type":"2"}"#.utf8)), .key(code: 4359, type: 2))
         XCTAssertEqual(EasyConnButtonPacket(Data(#"{"code":16,"type":9}"#.utf8)), .key(code: 16, type: 9))
         XCTAssertNil(ForwardedButton(code: 16, type: 9))
+    }
+
+    @MainActor
+    func testEasyConnNavigationWithNoSeparateSender() throws {
+        for model in DashModel.all where model.canPairButtons {
+            let store = BikeDataStore()
+            store.chooseModel(model)
+            store.forwardedButtons = ForwardedButtonSession(connected: true)
+            store.forwardedButtons.beginPreview(UUID())
+            let joystick = try XCTUnwrap(HandlebarPad(model: model)).usesJoystick
+            let codes = joystick ? [4359, 4357, 4358, 4355, 4356] : [4208, 4359]
+            let expected: [CarPlayControl] = joystick
+                ? [.select, .knobPrevious, .knobNext, .back, .home] : [.knobNext, .select]
+            let inputs = try codes.map { code -> ForwardedButton in
+                let json = Data("{\"code\":\(code),\"type\":2}".utf8)
+                let event = try XCTUnwrap(DashSession.parseButtonEvent(json))
+                return try XCTUnwrap(ForwardedButton(code: event.code, type: event.type))
+            }
+            let first = try XCTUnwrap(inputs.first)
+            XCTAssertNil(store.receiveForwardedButton(first, allowsControl: false))
+            store.forwardedButtons.startPairing(for: model)
+            let id = try XCTUnwrap(store.forwardedButtons.testID)
+            XCTAssertNil(store.receiveForwardedButton(first, allowsControl: false))
+            XCTAssertEqual(store.forwardedButtons.pairing?.stage, .listening)
+            for input in inputs {
+                XCTAssertNil(store.receiveForwardedButton(input))
+                store.forwardedButtons.changePairing(id) { $0.confirmAgain() }
+                XCTAssertNil(store.receiveForwardedButton(input))
+                store.forwardedButtons.changePairing(id) { $0.advance(skip: false) }
+            }
+            XCTAssertTrue(store.savePairing(id))
+            XCTAssertFalse(store.profile.installed)
+            XCTAssertNil(store.forwardedButtons.senderSnapshot)
+            XCTAssertEqual(inputs.compactMap { store.receiveForwardedButton($0) }, expected)
+            XCTAssertNil(store.receiveForwardedButton(first, allowsControl: false))
+            store.forwardedButtons = ForwardedButtonSession()
+            XCTAssertNil(store.receiveForwardedButton(first))
+        }
     }
 
     @MainActor
@@ -242,75 +553,90 @@ final class LiveButtonTests: XCTestCase {
     }
 
     @MainActor
-    func testContinueFromFirstPressNeedsConsentAndDoesNotRepeatOrUploadIt() throws {
+    func testSilentLocalSetupNeverStartsReportOrSavesGuesses() throws {
         let store = BikeDataStore.shared
-        let original = store.forwardedButtons
-        defer { store.forwardedButtons = original }
+        let previous = store.forwardedButtons
+        defer { store.forwardedButtons = previous }
         for model in DashModel.all where model.canPairButtons {
             store.forwardedButtons = ForwardedButtonSession(connected: true)
             store.forwardedButtons.beginPreview(UUID())
             store.forwardedButtons.startPairing(for: model)
             let id = try XCTUnwrap(store.forwardedButtons.testID)
-            store.observeButton(.raw(16))
-            store.observeButton(.raw(0))
-            store.observeButton(.appStatusAck)
-            store.observeButton(.invalidEasyConn(.missingType))
+            for prompt in try XCTUnwrap(store.forwardedButtons.pairing?.prompts) {
+                store.forwardedButtons.changePairing(id) { $0.choose(prompt) }
+                store.observeButton(.appStatusAck)
+                store.observeButton(.otherAppMessage)
+                store.observeButton(.invalidEasyConn(.missingCode))
+                store.observeButton(.raw(16))
+                store.forwardedButtons.changePairing(id) { $0.reviewBindings() }
+                XCTAssertEqual(store.forwardedButtons.pairing?.current, prompt)
+                XCTAssertEqual(store.forwardedButtons.pairing?.stage, .listening)
+                XCTAssertNil(store.forwardedButtons.pairing?.result)
+                XCTAssertNil(store.forwardedButtons.surveySignal)
+                XCTAssertFalse(store.savePairing(id))
+            }
             let survey = DashSurvey(model: model)
-            defer { survey.cancel() }
             survey.begin()
             XCTAssertNil(survey.trial)
-            survey.begin(continuing: UUID())
-            XCTAssertNil(survey.trial)
             XCTAssertEqual(store.forwardedButtons.testID, id)
-            survey.begin(continuing: id)
-            let trial = try XCTUnwrap(survey.trial)
-            XCTAssertEqual(survey.phase, .testing)
-            XCTAssertNotEqual(store.forwardedButtons.testID, id)
-            XCTAssertNil(store.forwardedButtons.pairing)
-            XCTAssertEqual(trial.steps.count, 2)
-            XCTAssertEqual(trial.current?.prompt, trial.prompts.dropFirst().first)
-            XCTAssertEqual(trial.steps.first?.confirmed, true)
-            XCTAssertEqual(trial.steps.first?.samples.map(\.value), [16, 0])
-            XCTAssertEqual(trial.steps.first?.issues.first?.reason, "missingType")
-            XCTAssertEqual(trial.steps.first?.appStatusAcks, 1)
-            XCTAssertFalse(trial.permitsCollection)
-            survey.start()
-            XCTAssertFalse(survey.committing)
-            store.observeButton(.easyConn(1, 2))
-            XCTAssertEqual(survey.trial?.current?.events.count, 1)
-            XCTAssertEqual(survey.trial?.steps.first?.events.count, 0)
-            survey.cancelByRider()
-            XCTAssertNil(survey.trial)
-            XCTAssertNil(store.forwardedButtons.testID)
+            store.forwardedButtons.finish()
         }
     }
 
-    func testFirstPressCannotTransferAfterAKeyArrivesOrSessionChanges() throws {
-        let model = DashModel.g368ETC
-        let other = try XCTUnwrap(DashModel.all.first { $0.id == "368D" })
-        for reason in ["model", "pressed", "closed", "skipped", "ended"] {
-            var session = ForwardedButtonSession(connected: true)
-            let preview = UUID()
-            session.beginPreview(preview)
-            session.startPairing(for: model)
-            let id = try XCTUnwrap(session.testID)
-            switch reason {
-            case "pressed": session.captureSender(.init(button: .ok, press: .short))
-            case "closed": session.endPreview(preview); session.beginPreview(UUID())
-            case "skipped": session.changePairing(id) { $0.advance(skip: true) }
-            case "ended": session.finish()
-            default: break
-            }
-            XCTAssertNil(session.continueTrial(id, model: reason == "model" ? other : model))
+    @MainActor
+    func testPartialDirectionSetupPreviewsLocallyAndReloadsOnlyForThisBike() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let bike = BikeDataStore(defaults: defaults)
+        bike.selectVehicle("bike-one")
+        bike.chooseModel(.g368ETC)
+        bike.forwardedButtons = ForwardedButtonSession(connected: true)
+        bike.forwardedButtons.startPairing(for: .g368ETC)
+        let id = try XCTUnwrap(bike.forwardedButtons.testID)
+        let left = try XCTUnwrap(ForwardedButton(code: 5107, type: 2))
+        let right = try XCTUnwrap(ForwardedButton(code: 5108, type: 2))
+        let unknown = try XCTUnwrap(ForwardedButton(code: 5109, type: 2))
+        XCTAssertNil(bike.receiveForwardedButton(unknown))
+        bike.forwardedButtons.changePairing(id) { $0.confirmAgain(); $0.choose(.left) }
+        XCTAssertEqual(bike.forwardedButtons.pairing?.stage, .listening)
+        XCTAssertNil(bike.forwardedButtons.pairing?.source)
+        for (prompt, key) in [(DashButtonTrial.Prompt.left, left), (.right, right)] {
+            bike.forwardedButtons.changePairing(id) { $0.choose(prompt) }
+            XCTAssertNil(bike.receiveForwardedButton(key))
+            bike.forwardedButtons.changePairing(id) { $0.confirmAgain() }
+            XCTAssertNil(bike.receiveForwardedButton(key))
+            bike.forwardedButtons.changePairing(id) { $0.advance(skip: false) }
         }
-        var wifi = ForwardedButtonSession()
-        wifi.beginPreview(UUID())
-        wifi.senderStatus(.controls(model: model.reportKey, layout: 1))
-        wifi.senderStatus(.status(.ready))
-        wifi.startPairing(for: model)
-        let id = try XCTUnwrap(wifi.testID)
-        XCTAssertFalse(wifi.canContinueTrial)
-        XCTAssertNil(wifi.continueTrial(id, model: model))
+        bike.forwardedButtons.changePairing(id) { draft in
+            draft.choose(.left)
+            XCTAssertEqual(draft.remaining, [.ok, .up, .down])
+            draft.reviewBindings()
+        }
+        XCTAssertNil(bike.pairedButtons)
+        XCTAssertNil(bike.receiveForwardedButton(left, allowsControl: false))
+        XCTAssertNil(bike.forwardedButtons.pairing?.previewInput)
+        XCTAssertNil(bike.receiveForwardedButton(left))
+        XCTAssertEqual(bike.forwardedButtons.pairing?.previewBinding?.action, .back)
+        bike.forwardedButtons.changePairing(id) { $0.setAction(.previousTrack, at: 0) }
+        XCTAssertEqual(bike.forwardedButtons.pairing?.previewBinding?.action, .previousTrack)
+        XCTAssertNil(bike.receiveForwardedButton(unknown))
+        XCTAssertNil(bike.forwardedButtons.pairing?.previewBinding)
+        XCTAssertNil(bike.receiveForwardedButton(right))
+        XCTAssertEqual(bike.forwardedButtons.pairing?.previewBinding?.prompt, .right)
+        XCTAssertTrue(bike.savePairing(id))
+        XCTAssertEqual(bike.pairedButtons?.bindings.count, 2)
+        let reopened = BikeDataStore(defaults: defaults)
+        reopened.selectVehicle("bike-two")
+        XCTAssertNil(reopened.pairedButtons)
+        reopened.selectVehicle("bike-one")
+        reopened.forwardedButtons = ForwardedButtonSession(connected: true)
+        XCTAssertEqual(reopened.receiveForwardedButton(left), .previous)
+        XCTAssertEqual(reopened.receiveForwardedButton(right), .home)
+        XCTAssertNil(reopened.receiveForwardedButton(unknown))
+        reopened.forwardedButtons.startPairing(for: .g368ETC)
+        reopened.forwardedButtons.finish()
+        XCTAssertEqual(reopened.receiveForwardedButton(left), .previous)
     }
 
     @MainActor

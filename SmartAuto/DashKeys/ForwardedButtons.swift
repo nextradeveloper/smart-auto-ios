@@ -86,17 +86,14 @@ struct ForwardedButtonSession {
     private(set) var tested = false
     private(set) var surveySignal: ((DashButtonTrial.Signal) -> Void)?
     private(set) var pairing: ButtonPairing?
-    // Only the first unanswered prompt is held in memory. No archive or upload here.
-    private var firstTrial: DashButtonTrial?
-    private var firstStart: TimeInterval = 0
-    var canContinueTrial: Bool {
-        connected && previewID != nil && firstTrial != nil && pairing?.index == 0 && pairing?.stage == .listening
-            && pairing?.source == nil && pairing?.current == firstTrial?.current?.prompt
-    }
     private(set) var controlLayout: UInt16?
     private(set) var buttonSourceModel: String?
     private(set) var buttonSourceStatus: DashKeyStatus?
     private(set) var legacyVersion: Int?
+    // Old senders identify their protocol, not the bike. Observe a matching
+    // physical key in this preview before enabling teaching over Wi-Fi.
+    private(set) var legacyPreviewModel: DashModel?
+    private var previewGate = HandlebarGate()
     private(set) var previewID: UUID?
     private(set) var live = LiveButtonReading()
     var buttonSourceReady: Bool { buttonSourceModel != nil && buttonSourceStatus == .ready }
@@ -108,7 +105,6 @@ struct ForwardedButtonSession {
     }
 
     mutating func beginPreview(_ id: UUID) {
-        if previewID != id { firstTrial = nil }
         if !connected, id != previewID { clearSource() }
         previewID = id
         live = LiveButtonReading()
@@ -116,7 +112,6 @@ struct ForwardedButtonSession {
 
     mutating func endPreview(_ id: UUID) {
         guard id == previewID else { return }
-        firstTrial = nil
         previewID = nil
         live = LiveButtonReading()
         if !connected { clearSource() }
@@ -124,22 +119,51 @@ struct ForwardedButtonSession {
 
     mutating func show(_ signal: DashButtonTrial.Signal) {
         guard previewID != nil, surveySignal == nil else { return }
-        if canContinueTrial {
-            let ms = Int((ProcessInfo.processInfo.systemUptime - firstStart) * 1000)
-            firstTrial?.record(signal, at: ms)
-        }
+        pairing?.observe(signal)
         live.receive(signal)
     }
 
     func directReady(for model: DashModel?) -> Bool {
         guard !connected, previewID != nil, buttonSourceStatus == .ready, let model else { return false }
         if let buttonSourceModel { return model.reportKey == buttonSourceModel }
-        return legacyVersion != nil && model.canCheck
+        return legacyVersion != nil && (model.canCheck || legacyPreviewModel == model)
     }
 
     func canStartPairing(for model: DashModel) -> Bool {
-        // The legacy greeting carries no model. Read it for display only outside CarPlay.
-        model.canPairButtons && (connected || (buttonSourceModel != nil && directReady(for: model)))
+        // V1 has a separate working Wi-Fi setup. This trial must prove EasyConn itself.
+        if model.is368GV1 { return connected && model.canPairButtons }
+        return model.canPairButtons && (connected || (directReady(for: model)
+            && (buttonSourceModel != nil || legacyPreviewModel == model)))
+    }
+
+    func awaitingLegacyKey(for model: DashModel) -> Bool {
+        guard !connected, previewID != nil, let legacyVersion,
+              (1...DashKeyClient.currentVersion).contains(legacyVersion),
+              buttonSourceStatus == .ready, legacyPreviewModel != model else { return false }
+        return model == .g368ETC || model.usesModeAndSet
+    }
+
+    mutating func previewPage(_ mode: Int, at time: TimeInterval) {
+        guard !connected, previewID != nil, legacyVersion != nil else { return }
+        previewGate.page(mode, at: time)
+    }
+
+    mutating func previewKey(_ key: HandlebarKey, model: DashModel?, at time: TimeInterval) {
+        guard !connected, previewID != nil, let model, buttonSourceStatus == .ready,
+              controlLayout == nil else { return }
+        if let legacyVersion {
+            guard (1...DashKeyClient.currentVersion).contains(legacyVersion),
+                  previewGate.allows(at: time), !key.button.isDirection else { return }
+            if model.canPairButtons && !model.is368GV1 {
+                guard legacyPreviewModel == model || awaitingLegacyKey(for: model),
+                      HandlebarKey.Button.forModel(model).contains(key.button),
+                      key.press == .short else { return }
+                legacyPreviewModel = model
+            }
+        }
+        guard directReady(for: model) else { return }
+        show(.sender(key))
+        captureSender(key)
     }
 
     private var surveyModel: DashModel?
@@ -158,6 +182,7 @@ struct ForwardedButtonSession {
             controlLayout = layout
         case .status(let status):
             if status != .ready {
+                legacyPreviewModel = nil
                 interruptSenderPairing()
                 if !connected || !live.isEasyConn { live = LiveButtonReading() }
             }
@@ -176,6 +201,8 @@ struct ForwardedButtonSession {
     mutating func clearSource() {
         interruptSenderPairing()
         legacyVersion = nil
+        legacyPreviewModel = nil
+        previewGate = HandlebarGate()
         // A failed background reconnection to the optional sender cannot erase a live EasyConn press.
         if !connected || !live.isEasyConn { live = LiveButtonReading() }
         controlLayout = nil
@@ -185,7 +212,7 @@ struct ForwardedButtonSession {
 
     func acceptsSender(profile: DashModel?) -> Bool {
         if !connected { return directReady(for: pairing?.model ?? profile) }
-        guard let buttonSourceModel else { return true } // validated legacy sender
+        guard let buttonSourceModel else { return legacyVersion != nil && buttonSourceStatus == .ready }
         let selected = pairing?.model ?? surveyModel ?? profile
         return buttonSourceReady && selected?.reportKey == buttonSourceModel
     }
@@ -204,26 +231,12 @@ struct ForwardedButtonSession {
     }
 
     mutating func startPairing(for model: DashModel) {
-        guard canStartPairing(for: model), testID == nil, let pairing = ButtonPairing(model: model) else { return }
+        guard canStartPairing(for: model), testID == nil,
+              let pairing = ButtonPairing(model: model, legacyOKOnly: !connected && legacyPreviewModel == model)
+        else { return }
         live = LiveButtonReading()
         testID = UUID()
         self.pairing = pairing
-        if connected, previewID != nil, pairing.prompts.count > 1 {
-            firstStart = ProcessInfo.processInfo.systemUptime
-            firstTrial = DashButtonTrial(model: model, outcome: .running, sender: senderSnapshot)
-        }
-    }
-
-    /// Only called when the rider confirms the first physical press and opts into the remaining checks.
-    mutating func continueTrial(_ id: UUID, model: DashModel) -> (trial: DashButtonTrial, start: TimeInterval)? {
-        guard id == testID, canContinueTrial, pairing?.model == model,
-              var firstTrial else { return nil }
-        let start = firstStart
-        let ms = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
-        guard (0...60_000).contains(ms) else { return nil }
-        firstTrial.advance(confirmed: true, at: ms, sender: senderSnapshot)
-        finish()
-        return (firstTrial, start)
     }
 
     mutating func changePairing(_ id: UUID, _ update: (inout ButtonPairing) -> Void) {
@@ -239,6 +252,10 @@ struct ForwardedButtonSession {
     }
 
     mutating func captureSender(_ key: HandlebarKey) {
+        if legacyVersion != nil, pairing?.model == .g368ETC {
+            pairing?.receiveLegacyOK(key)
+            return
+        }
         pairing?.receive(.sender(key))
     }
 
@@ -255,8 +272,6 @@ struct ForwardedButtonSession {
     }
 
     mutating func finish() {
-        firstTrial = nil
-        firstStart = 0
         pairing = nil
         surveyModel = nil
         surveySignal = nil

@@ -36,7 +36,6 @@ struct HandlebarSetupView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var model: HandlebarKeysSetup
     @Environment(\.dismiss) private var dismiss
-    @State private var surveyModel: DashModel?
     private let forVehicleData: Bool
 
     init(entry: HandlebarSetupEntry, forVehicleData: Bool = false) {
@@ -116,7 +115,6 @@ struct HandlebarSetupView: View {
         .onChange(of: model.presses) { _ in
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
-        .fullScreenCover(item: $surveyModel) { DashSurveyView(model: $0) }
         .preferredColorScheme(.dark)
     }
 
@@ -146,7 +144,7 @@ struct HandlebarSetupView: View {
         case .chooseModel:
             String(localized: "เลือกให้ตรงกับรถของคุณ")
         case .notYet:
-            String(localized: "หากต้องการให้ทีมตรวจสอบ คุณส่งข้อมูลจอได้")
+            String(localized: "เลือกเฉพาะรุ่นที่ตรงกับรถของคุณ")
         case .intro:
             model.dashModel?.setup == .trial
                 ? String(localized: "แอปจะตรวจจอ 368D ก่อน ถ้าผ่านจึงจะเลือกติดตั้งได้")
@@ -158,7 +156,7 @@ struct HandlebarSetupView: View {
         case .tryIt:
             forVehicleData ? String(localized: "กลับไปดูข้อมูลรถขณะเชื่อมต่อ Wi-Fi ของรถ") : tryItMessage
         case .unsupported:
-            String(localized: "ยังไม่ได้ติดตั้ง คุณส่งข้อมูลจอให้ทีมตรวจสอบได้")
+            String(localized: "ยังไม่ได้ติดตั้ง จอยังใช้การตั้งค่าเดิม")
         case let .failed(reason):
             reason
         case .removed:
@@ -240,8 +238,6 @@ struct HandlebarSetupView: View {
             case .chooseModel:
                 EmptyView()
             case .notYet:
-                Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
-                    .buttonStyle(VehicleActionStyle())
                 Button("เลือกรุ่นอื่น") { model.chooseAgain() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .intro:
@@ -262,17 +258,11 @@ struct HandlebarSetupView: View {
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             case .unsupported:
-                Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
-                    .buttonStyle(VehicleActionStyle())
                 Button("ปิด") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .failed:
                 Button("ลองอีกครั้ง") { model.tryAgain() }
                     .buttonStyle(VehicleActionStyle())
-                if model.dashModel != nil && model.steps.first(where: { $0.id == "connect" })?.state == .failed {
-                    Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
-                        .buttonStyle(SetupSecondaryButtonStyle())
-                }
                 Button("ปิด") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             }

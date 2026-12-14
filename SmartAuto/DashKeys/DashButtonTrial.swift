@@ -29,7 +29,11 @@ struct DashButtonTrial: Encodable {
             switch self {
             case .mod: .mod
             case .set: .set
-            case .ok, .up, .down, .left, .right: .ok
+            case .ok: .ok
+            case .up: .up
+            case .down: .down
+            case .left: .left
+            case .right: .right
             default: nil
             }
         }

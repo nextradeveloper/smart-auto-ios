@@ -40,7 +40,18 @@ enum HandlebarPad: String, CaseIterable {
         case (.v1, .set): CGRect(x: 1190, y: 495, width: 198, height: 84)
         case (.v1, .mod): CGRect(x: 1182, y: 742, width: 198, height: 84)
         case (.v2, .ok), (.joystickFuel, .ok): CGRect(x: 793, y: 1021, width: 108, height: 106)
-        case _ where usesJoystick && button.isDirection: face(for: .ok)
+        case _ where usesJoystick && button.isDirection:
+            // Highlight the requested edge on the same physical five-way switch.
+            // Never move the highlight onto the cruise rocker above it.
+            if let pad = face(for: .ok) {
+                switch button {
+                case .up: pad.divided(atDistance: pad.height * 0.45, from: .minYEdge).slice
+                case .down: pad.divided(atDistance: pad.height * 0.45, from: .maxYEdge).slice
+                case .left: pad.divided(atDistance: pad.width * 0.45, from: .minXEdge).slice
+                case .right: pad.divided(atDistance: pad.width * 0.45, from: .maxXEdge).slice
+                default: nil
+                }
+            } else { nil }
         case (.x150, .set): CGRect(x: 266, y: 128, width: 192, height: 169)
         case (.x150, .mod): CGRect(x: 266, y: 307, width: 192, height: 160)
         default: nil
@@ -116,15 +127,16 @@ struct HandlebarPreview: View {
     let pad: HandlebarPad
     var paired: PairedButtons?
     var showGuide = false
+    var model: DashModel?
 
     private var example: (button: HandlebarKey.Button?, text: String) {
         if let bindings = paired?.bindings, !bindings.isEmpty {
             let binding = bindings[index % bindings.count]
-            return (binding.prompt.highlight, "\(binding.prompt.pairingTitle) · \(binding.action.title)")
+            return (binding.prompt.highlight, "\(binding.prompt.pairingTitle(for: model)) · \(binding.action.title)")
         }
         if showGuide {
             let prompt = pad.prompts[index % pad.prompts.count]
-            return (prompt.highlight, String(localized: "ตัวอย่าง · \(prompt.pairingTitle)"))
+            return (prompt.highlight, String(localized: "ตัวอย่าง · \(prompt.pairingTitle(for: model))"))
         }
         let second = !index.isMultiple(of: 2)
         let key: HandlebarKey.Button = pad.usesJoystick ? .ok : (second ? .set : .mod)

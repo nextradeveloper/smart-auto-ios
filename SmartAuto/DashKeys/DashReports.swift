@@ -15,16 +15,9 @@ enum SupabaseProject {
     }
 }
 
-/// Dash reports in Supabase Storage (bucket dash-reports): one per voluntary collection.
-/// A report that could not be sent (the phone had no internet on the bike's Wi-Fi) waits in
-/// Documents/DashReports until it is.
+/// Offline compatibility with saved files from earlier releases. Local pairing
+/// never reads, queues, recovers or uploads a report.
 enum DashReports {
-    enum Outcome: Equatable {
-        case sent
-        /// The upload already reached storage, for example before an interrupted response.
-        case alreadyHave
-    }
-
     static var folder: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DashReports", isDirectory: true)
@@ -37,8 +30,7 @@ enum DashReports {
         folder.appendingPathComponent("InProgress", isDirectory: true)
     }
 
-    /// Called once at launch, before any new survey. Preserve a completed button
-    /// test if iOS stopped the app during the longer dash read.
+    /// Explicit recovery for legacy archives only.
     static func recoverInterrupted(in folder: URL = DashReports.folder) {
         let files = FileManager.default
         guard let drafts = try? files.contentsOfDirectory(at: staging(in: folder), includingPropertiesForKeys: nil),
@@ -108,58 +100,9 @@ enum DashReports {
         }
     }
 
-    /// Settings and the survey may retry the same file at the same time.
-    private actor Uploads {
-        var active: [String: Task<Outcome, Error>] = [:]
-        func send(_ report: Report) async throws -> Outcome {
-            if let task = active[report.key] { return try await task.value }
-            let task = Task { try await DashReports.transfer(report) }
-            active[report.key] = task
-            defer { active[report.key] = nil }
-            return try await task.value
-        }
-    }
-
-    private static let uploads = Uploads()
-
-    static func upload(_ file: URL, model: DashModel) async throws -> Outcome {
-        guard let report = Report(file: file), report.model == model else { throw URLError(.badURL) }
-        return try await uploads.send(report)
-    }
-
-    private static func transfer(_ report: Report) async throws -> Outcome {
-        var request = SupabaseProject.request("storage/v1/object/dash-reports/\(report.key).zip", method: "POST")
-        request.setValue("application/zip", forHTTPHeaderField: "Content-Type")
-        request.setValue("false", forHTTPHeaderField: "x-upsert")
-        request.timeoutInterval = 180
-        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: report.file)
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if (200 ... 299).contains(http.statusCode) { return .sent }
-        // Storage answers a taken name with "Duplicate" (409, sometimes inside a 400)
-        let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        let error = "\(body["error"] ?? "") \(body["statusCode"] ?? "") \(body["message"] ?? "")"
-        if [400, 409].contains(http.statusCode) && (error.contains("Duplicate") || error.contains("already exists")) {
-            return .alreadyHave
-        }
-        throw SetupError(String(localized: "ส่งข้อมูลไม่สำเร็จ (\(http.statusCode))"))
-    }
-
-    /// Reports kept on the phone that have not gone out yet, with the model each is for.
     static func pending() -> [Report] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return files.compactMap(Report.init(file:))
-    }
-
-    /// Remove a queued file only after a confirmed upload or duplicate.
-    @discardableResult
-    static func sendPending() async -> Int {
-        var sent = 0
-        for report in pending() {
-            guard let outcome = try? await uploads.send(report) else { continue }
-            try? FileManager.default.removeItem(at: report.file)
-            if outcome == .sent { sent += 1 }
-        }
-        return sent
     }
 }
 

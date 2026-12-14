@@ -8,7 +8,7 @@ final class ButtonPairingTests: XCTestCase {
 
     func testPairingIsAvailableWithoutGrantingInstallerAccess() throws {
         XCTAssertEqual(Set(DashModel.all.filter(\.canPairButtons).map(\.id)),
-                       ["368G ETC (2026)", "368D", "368K", "368E ETC", "703F", "350D", "350E", "150X"])
+                       ["368G", "368G ETC (2026)", "368D", "368K", "368E ETC", "703F", "350D", "350E", "150X"])
         XCTAssertEqual(Set(DashModel.all.filter(\.canCheck).map(\.id)), ["368G", "368D"])
         for model in DashModel.all where !model.canPairButtons {
             XCTAssertNil(ButtonPairing(model: model))

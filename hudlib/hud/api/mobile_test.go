@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/charliecharlieO-o/ridedaemon-go/hud/core"
+	hudnet "github.com/charliecharlieO-o/ridedaemon-go/hud/net"
 )
 
 type eventCaptureCallback struct {
@@ -19,6 +20,31 @@ func (c *eventCaptureCallback) OnEvent(_ int64, _ int, _ int, payload []byte) {
 }
 
 func (c *eventCaptureCallback) OnStopped() {}
+
+func TestNextAndSelectArriveOnceInOrder(t *testing.T) {
+	cb := &eventCaptureCallback{events: make(chan []byte, 8)}
+	session := &MobileSession{cb: cb}
+	for i := 0; i < 100; i++ {
+		for _, body := range []string{`{"code":4208,"type":2}`, `{"code":4359,"type":2}`} {
+			msg := json.RawMessage(body)
+			session.relayEvent(core.HudEvent{
+				Source: core.EventSourcePXC, Cmd: int(hudnet.PxcNavigationKey), Data: msg,
+			})
+			msg[0] = 0
+			select {
+			case got := <-cb.events:
+				if string(got) != body {
+					t.Fatalf("unexpected navigation event %q", got)
+				}
+			default:
+				t.Fatal("input was deferred past the next action")
+			}
+		}
+	}
+	if len(cb.events) != 0 {
+		t.Fatal("duplicate input")
+	}
+}
 
 func TestBuildAnnexBAUFromAVCCRejectsTruncatedNAL(t *testing.T) {
 	_, err := BuildAnnexBAUFromAVCC([]byte{0, 0, 0, 4, 0x65})

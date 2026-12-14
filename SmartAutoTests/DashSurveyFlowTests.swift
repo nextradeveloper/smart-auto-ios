@@ -3,14 +3,13 @@ import XCTest
 
 final class DashSurveyFlowTests: XCTestCase {
     @MainActor
-    func testCannotCollectBeforeConnectedTrialOrAfterTimeout() {
+    func testDisconnectedOrTimedOutTrialCannotComplete() {
         let store = BikeDataStore.shared
         let old = store.forwardedButtons
         defer { store.forwardedButtons = old }
         store.forwardedButtons = ForwardedButtonSession()
         let survey = DashSurvey(model: .g368ETC)
         defer { survey.cancel() }
-        survey.start()
         survey.begin()
         XCTAssertEqual(survey.phase, .intro)
         XCTAssertNil(survey.trial)
@@ -20,16 +19,14 @@ final class DashSurveyFlowTests: XCTestCase {
             XCTAssertEqual(survey.phase, .testing)
             survey.confirmPress(for: .ok)
             survey.endTrial(reason)
-            survey.start()
             XCTAssertEqual(survey.phase, .intro)
             XCTAssertNil(survey.trial)
             XCTAssertNil(store.forwardedButtons.testID)
-            XCTAssertFalse(survey.committing)
         }
     }
 
     @MainActor
-    func testCancellationReleasesOnlyOwnTrialAndCannotRestartUpload() throws {
+    func testCancellationReleasesOnlyOwnTrialAndCannotRestart() throws {
         let store = BikeDataStore.shared
         let old = store.forwardedButtons
         defer { store.forwardedButtons = old }
@@ -42,12 +39,8 @@ final class DashSurveyFlowTests: XCTestCase {
         XCTAssertNil(store.forwardedButtons.testID)
         survey.begin()
         survey.confirmPress(for: .ok)
-        survey.start()
-        survey.sendDiagnostic()
         XCTAssertEqual(survey.phase, .intro)
         XCTAssertNil(survey.trial)
-        XCTAssertNil(survey.diagnostic)
-        XCTAssertFalse(survey.committing)
         let next = DashSurvey(model: .g368ETC)
         defer { next.cancel() }
         next.begin()
@@ -63,7 +56,7 @@ final class DashSurveyFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testDoubleTapCannotConfirmAnotherButtonOrSend() throws {
+    func testDoubleTapCannotConfirmAnotherButtonOrComplete() throws {
         let store = BikeDataStore.shared
         let old = store.forwardedButtons
         defer { store.forwardedButtons = old }
@@ -78,7 +71,25 @@ final class DashSurveyFlowTests: XCTestCase {
             XCTAssertEqual(survey.phase, .testing)
             XCTAssertEqual(survey.trial?.steps.count, 2)
             XCTAssertNil(survey.trial?.current?.confirmed)
-            XCTAssertFalse(survey.committing)
+        }
+    }
+
+    @MainActor
+    func testCompleteLegacyTrialStaysInMemoryAndReleasesControls() throws {
+        let store = BikeDataStore.shared
+        let old = store.forwardedButtons
+        defer { store.forwardedButtons = old }
+        let before = Set(DashReports.pending().map(\.key))
+        for model in DashModel.all {
+            store.forwardedButtons = ForwardedButtonSession(connected: true)
+            let survey = DashSurvey(model: model)
+            survey.begin()
+            let prompts = try XCTUnwrap(survey.trial?.prompts)
+            for prompt in prompts { survey.confirmPress(for: prompt) }
+            XCTAssertEqual(survey.phase, .completed)
+            XCTAssertNil(store.forwardedButtons.testID)
+            XCTAssertNil(store.forwardedButtons.surveySignal)
+            XCTAssertEqual(Set(DashReports.pending().map(\.key)), before)
         }
     }
 
@@ -101,7 +112,6 @@ final class DashSurveyFlowTests: XCTestCase {
             XCTAssertEqual(survey.phase, .intro)
             XCTAssertNil(survey.trial)
             XCTAssertNil(store.forwardedButtons.testID)
-            XCTAssertFalse(survey.committing)
             survey.cancel()
         }
     }

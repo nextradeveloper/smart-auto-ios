@@ -17,7 +17,7 @@ final class DashSession {
         /// The Go queue is waiting for an IDR the host must make its source send.
         case needKeyFrame
         /// The EasyConn session came up; the dash will ask for video next.
-        case linkUp
+        case linkUp(host: String)
         /// A handlebar key the dash forwarded (ECP_C2P_SEND_BTN_EVENT_TO_PHONE): `code` is an
         /// EasyConn ECP_BTN_KEY_* value, `type` 2 click, 3 double click, 4 long press.
         case button(EasyConnButtonPacket)
@@ -246,7 +246,7 @@ final class DashSession {
         }
         log("EasyConn session is up; waiting for the dash to request video.")
         emit(.state(.waitingForDash, String(localized: "เชื่อมต่อจอแล้ว รอจอขอภาพ")))
-        emit(.linkUp)
+        emit(.linkUp(host: endpoint.host))
 
         ended.wait()
         clear(generation: myGeneration)

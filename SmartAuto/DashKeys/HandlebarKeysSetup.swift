@@ -397,11 +397,9 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     static func connectToDash(operation: String, model: DashModel?, generation: UUID?,
-                              observation: DashReportObservation? = nil,
                               mark: (StepState) -> Void) async throws -> ClusterShell {
         mark(.running)
         let start = ProcessInfo.processInfo.systemUptime
-        defer { observation?.report.connectionMS = Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
         let context = "\(operation) model=\(model?.reportKey ?? "unknown")"
         func logConnection(_ event: String) {
             let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
@@ -414,10 +412,9 @@ final class HandlebarKeysSetup: ObservableObject {
         logConnection("connect=start")
         do {
             try checkVehicle()
-            let host = try await DashSetupWiFi.prepare { observation?.report.wifiAction = $0.rawValue }
+            let host = try await DashSetupWiFi.prepare { _ in }
             try checkVehicle()
             logConnection("connect=wifi_ready")
-            observation?.start(host: host)
             let shell = try await offMain { try verifiedDash(host: host) }
             try checkVehicle()
             logConnection("connect=ready")

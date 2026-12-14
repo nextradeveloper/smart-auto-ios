@@ -575,8 +575,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                     // Next time CarPlay is drawn in the dash's shape, so the picture fills it.
                     UserDefaults.standard.set([width, height], forKey: Self.dashAreaKey)
                     transcoder.resize(width: width, height: height)
-                case .linkUp:
-                    self.startHandlebar()
+                case .linkUp(let host):
+                    self.startHandlebar(host: host)
                     self.updateStatus()
                     fallthrough
                 case .streamStart, .needKeyFrame:
@@ -609,7 +609,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     /// Discover an existing sender only after EasyConn has confirmed the dash.
-    private func startHandlebar() {
+    private func startHandlebar(host: String) {
         guard handlebar == nil else { return }
         BikeDataStore.shared.forwardedButtons = ForwardedButtonSession(connected: true)
         let router = handlebarRouter
@@ -626,7 +626,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         router.onIgnored = { key, reason in
             EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) ignored: \(reason).")
         }
-        let client = DashKeyClient(allowButtons: true)
+        // Follow the actual projection peer. A new gateway guess can change during Wi-Fi handoff.
+        let client = DashKeyClient(host: host, allowButtons: true)
         let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection
         client.onLink = { [weak self, weak client] link in
             guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
@@ -694,10 +695,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func dashButton(code: Int, type: Int) {
         let store = BikeDataStore.shared
         store.observeButton(.easyConn(code, type))
-        if (store.forwardedButtons.pairing != nil || store.pairedButtons != nil),
-           !handlebarRouter.allowsPairedButton { return }
         guard let button = ForwardedButton(code: code, type: type),
-              let control = store.receiveForwardedButton(button) else {
+              let control = store.receiveForwardedButton(button, allowsControl: handlebarRouter.allowsPairedButton) else {
             EventLog.record("DASH", "Handlebar key \(code) type \(type): no CarPlay action.")
             return
         }

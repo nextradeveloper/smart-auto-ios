@@ -3,14 +3,16 @@ import SwiftUI
 /// Showing an unassigned byte never creates a binding. Keep it distinct from decoded presses.
 struct LiveButtonReadout: View {
     let reading: LiveButtonReading
+    var model: DashModel?
 
     private var label: String {
         switch reading.last {
         case .easyConn(let code, let type):
             let gesture = ForwardedButton(code: code, type: type)?.gesture.title ?? String(localized: "ยังไม่รองรับจังหวะนี้")
-            return "\(LiveButtonReading.hex(code)) · \(gesture)"
+            return "EasyConn · \(LiveButtonReading.hex(code)) · \(gesture)"
         case .named(let key):
-            return "\(key.button.displayName) · \(title(key.press))"
+            let name = key.button == .mod && model?.usesModeAndSet == true ? "MODE" : key.button.displayName
+            return "Wi-Fi · \(name) · \(title(key.press))"
         case .control(let code, let press):
             return "\(LiveButtonReading.hex(Int(code))) · \(title(press))"
         case nil:
@@ -58,8 +60,6 @@ struct ButtonPairingView: View {
     @State private var attempt: UUID?
     @State private var message: String?
     @State private var signalDelayed = false
-    @State private var askingToContinue = false
-    @State private var survey: DashSurvey?
 
     private var draft: ButtonPairing? {
         guard let attempt, attempt == store.forwardedButtons.testID else { return nil }
@@ -67,18 +67,16 @@ struct ButtonPairingView: View {
     }
 
     var body: some View {
-        if let survey {
-            DashSurveyView(started: survey)
-        } else {
-            setup
-        }
-    }
-
-    private var setup: some View {
         NavigationStack {
             List {
-                if store.forwardedButtons.canStartPairing(for: model) {
-                    Section { LiveButtonReadout(reading: store.forwardedButtons.live) }
+                if model.is368GV1, let draft {
+                    Section {
+                        Label("EasyConn รับปุ่ม \(draft.projectionClicks) ครั้ง", systemImage: "waveform")
+                        Text("ตัวส่งผ่าน Wi-Fi รับปุ่ม \(draft.senderClicks) ครั้ง")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } else if draft == nil && store.forwardedButtons.canStartPairing(for: model) {
+                    Section { LiveButtonReadout(reading: store.forwardedButtons.live, model: model) }
                 }
                 if let draft {
                     if let prompt = draft.current {
@@ -91,19 +89,13 @@ struct ButtonPairingView: View {
                 }
             }
             .appListStyle()
-            .navigationTitle("ตั้งค่าปุ่มแฮนด์")
+            .navigationTitle(model.is368GV1 ? "368G V1 · EasyConn" : "ตั้งค่าปุ่มแฮนด์")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("ปิด") { cancel(); dismiss() }
                 }
             }
-        }
-        .alert("ช่วยลองปุ่มที่เหลือต่อไหม", isPresented: $askingToContinue) {
-            Button("กดปุ่มแรกแล้ว · ลองต่อ") { continueTesting() }
-            Button("กลับไปตั้งค่า", role: .cancel) {}
-        } message: {
-            Text("ไม่ต้องกดปุ่มแรกซ้ำ เมื่อกดครบและแตะเก็บและส่ง แอปจะส่งผลลองปุ่มตั้งแต่ปุ่มแรก เวอร์ชันระบบ ส่วนของโปรแกรมหน้าปัดและผลเชื่อมต่อให้ทีม Smart Auto คุณยกเลิกได้")
         }
         .onDisappear { cancel() }
         .onChange(of: scenePhase) { if $0 != .active { cancel() } }
@@ -114,13 +106,13 @@ struct ButtonPairingView: View {
             }
         }
         .onChange(of: store.generation) { _ in cancel(); dismiss() }
-        .task(id: draft?.stage == .listening ? draft?.index : nil) {
+        .task(id: draft?.stage == .listening ? draft?.current : nil) {
             signalDelayed = false
             guard draft?.stage == .listening else { return }
             do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { return }
             signalDelayed = true
         }
-        .task(id: draft?.index) {
+        .task(id: draft?.current) {
             guard let attempt, draft?.current != nil else { return }
             do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }
             guard self.attempt == attempt else { return }
@@ -131,12 +123,20 @@ struct ButtonPairingView: View {
 
     @ViewBuilder private var introduction: some View {
         Section {
-            Text(verbatim: model.id).font(.headline)
+            Text(verbatim: model.is368GV1 ? "368G V1 · MOD / SET" : model.id).font(.headline)
             if let message { Text(message).foregroundStyle(.orange) }
-            if !store.forwardedButtons.canStartPairing(for: model) {
+            if model.is368GV1 && !store.forwardedButtons.connected {
+                Label("เปิด CarPlay ให้ภาพขึ้นจอรถก่อนเริ่มทดลอง EasyConn", systemImage: "car")
+            } else if model.is368GV1 {
+                Label("จอดรถแล้วลอง MOD และ SET ทีละปุ่ม แอปจะใช้เฉพาะการกดสั้นที่ได้รับผ่าน EasyConn", systemImage: "hand.tap")
+            } else if store.forwardedButtons.awaitingLegacyKey(for: model) {
+                Label(model == .g368ETC ? "จอดรถแล้วกดกลางจอย OK สั้น ๆ" : "จอดรถแล้วกด MODE หรือ SET สั้น ๆ", systemImage: "hand.tap")
+            } else if !store.forwardedButtons.canStartPairing(for: model) {
                 Label("ต่อ Wi-Fi ของรถ ถ้ายังไม่พบปุ่มให้เปิด CarPlay", systemImage: "wifi.slash")
+            } else if model.usesModeAndSet {
+                Label("จอดรถแล้วกดสั้น ๆ ตามภาพ ใช้ MODE เลื่อนรายการและ SET เลือก เปลี่ยนหน้าที่ได้ก่อนบันทึก", systemImage: "hand.tap")
             } else {
-                Label("จอดรถก่อนเริ่ม แล้วกดปุ่มตามคำแนะนำทีละปุ่ม", systemImage: "hand.tap")
+                Label("จอดรถก่อนเริ่ม แล้วเลือกปุ่มที่ต้องการสอน", systemImage: "hand.tap")
             }
             Button(store.pairedButtons == nil ? "เริ่มสอนปุ่ม" : "สอนปุ่มใหม่") {
                 guard store.profile.model == model, store.forwardedButtons.testID == nil else { return }
@@ -146,7 +146,7 @@ struct ButtonPairingView: View {
             }
             .disabled(!store.forwardedButtons.canStartPairing(for: model) || store.forwardedButtons.testID != nil || store.profile.model != model)
         } footer: {
-            Text("กดแล้วปล่อยตามภาพ ปุ่มยังควบคุมเมนูรถได้ ผลการลองปุ่มอยู่ในเครื่องจนกว่าคุณจะเลือกส่ง")
+            Text("เก็บการตั้งค่าใน iPhone เท่านั้น ระหว่างสอนปุ่มแอปจะไม่สั่ง CarPlay แต่ปุ่มยังควบคุมเมนูรถได้")
         }
         if let saved = store.pairedButtons {
             Section("ปุ่มที่บันทึกไว้") {
@@ -159,7 +159,7 @@ struct ButtonPairingView: View {
     }
 
     private func actionPicker(_ item: PairedButtons.Binding, set: @escaping (HandlebarAction) -> Void) -> some View {
-        Picker(item.prompt.pairingTitle, selection: Binding(get: { item.action }, set: set)) {
+        Picker(item.prompt.pairingTitle(for: model), selection: Binding(get: { item.action }, set: set)) {
             ForEach(HandlebarAction.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.menu)
@@ -167,18 +167,30 @@ struct ButtonPairingView: View {
 
     private func guidance(_ stage: ButtonPairing.Stage, prompt: DashButtonTrial.Prompt) -> String {
         switch stage {
-        case .listening: return prompt.instruction
-        case .confirming: return prompt.instruction
+        case .listening, .confirming: return prompt.instruction(for: model)
         case .first: return String(localized: "ปล่อยปุ่ม แล้วแตะพร้อมกดซ้ำ")
-        case .matched: return String(localized: "ยืนยัน \(prompt.pairingTitle) แล้ว")
-        default: return prompt.pairingTitle
+        case .matched: return String(localized: "ยืนยัน \(prompt.pairingTitle(for: model)) แล้ว")
+        default: return prompt.pairingTitle(for: model)
         }
     }
 
     @ViewBuilder
     private func step(_ draft: ButtonPairing, prompt: DashButtonTrial.Prompt) -> some View {
         Section {
-            ProgressView(value: Double(draft.index + 1), total: Double(draft.prompts.count))
+            if draft.remaining.count > 1 {
+                Picker("ปุ่มที่จะสอน", selection: Binding(get: { prompt }, set: { target in
+                    change { $0.choose(target) }
+                })) {
+                    ForEach(draft.remaining, id: \.self) { item in
+                        Text(item.pairingTitle(for: model)).tag(item)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+            ProgressView(value: Double(draft.bindings.count), total: Double(draft.prompts.count))
+            if draft.prompts == [.ok] {
+                Text("ตัวส่งเดิมรองรับเฉพาะปุ่มกลาง OK").font(.footnote).foregroundStyle(.secondary)
+            }
             let tip = guidance(draft.stage, prompt: prompt)
             if let pad = HandlebarPad(model: model) {
                 HandlebarGuide(pad: pad, button: prompt.highlight, text: tip)
@@ -188,11 +200,24 @@ struct ButtonPairingView: View {
             }
             switch draft.stage {
             case .listening:
-                if signalDelayed && store.forwardedButtons.canContinueTrial {
-                    Button("กดแล้ว แต่แอปไม่รู้จักปุ่ม") { askingToContinue = true }
-                        .buttonStyle(.borderedProminent)
+                if let hint = draft.hint {
+                    Label(hint.title, systemImage: "info.circle").foregroundStyle(.orange)
+                } else if signalDelayed && model.is368GV1 && draft.projectionClicks == 0 && draft.senderClicks > 0 {
+                    Label("พบปุ่มจากตัวส่งเดิมเท่านั้น", systemImage: "info.circle").foregroundStyle(.orange)
+                    Text("ยังไม่มีปุ่มผ่าน EasyConn ปิดการทดลองได้เลย การตั้งค่าเดิมยังอยู่")
+                        .font(.subheadline)
+                } else if signalDelayed {
+                    Label("ยังไม่ได้รับปุ่มนี้", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.orange)
+                    Text(draft.remaining.count > 1
+                         ? "กดสั้น ๆ แล้วปล่อย ถ้ายังเงียบ ลองเลือกปุ่มอื่น แอปจำได้เฉพาะปุ่มที่จอส่งมา"
+                         : "กดสั้น ๆ แล้วปล่อย แอปจำได้เฉพาะปุ่มที่จอส่งมา")
+                        .font(.subheadline)
                 } else {
-                    Text(signalDelayed ? "ยังไม่พบปุ่ม ลองกดสั้น ๆ แล้วปล่อย" : "รอสัญญาณครั้งแรก")
+                    Text("รอสัญญาณครั้งแรก")
+                }
+                if signalDelayed && draft.bindings.isEmpty {
+                    Button("หยุดโดยไม่บันทึก") { cancel() }
                 }
             case .first:
                 Label("ได้รับสัญญาณแล้ว ปล่อยปุ่มก่อน", systemImage: "checkmark.circle")
@@ -206,17 +231,19 @@ struct ButtonPairingView: View {
             case .different:
                 Text("ได้รับสัญญาณต่างกัน ลองกดปุ่มเดิมด้วยจังหวะเดียวกัน").foregroundStyle(.orange)
             case .duplicate:
-                Text("ปุ่มนี้จับคู่ไปแล้ว ลองปุ่มอื่นหรือข้ามขั้นนี้").foregroundStyle(.orange)
+                Text("ปุ่มนี้จับคู่ไปแล้ว ลองกดปุ่มอื่น").foregroundStyle(.orange)
             case .finished: EmptyView()
             }
             if draft.stage != .listening {
                 Button("ลองปุ่มนี้ใหม่") { change { $0.retry() } }
             }
-            if !store.forwardedButtons.canContinueTrial || signalDelayed {
-                Button("ข้ามปุ่มนี้") { change { $0.advance(skip: true) } }
+            if !draft.bindings.isEmpty && draft.stage != .finished {
+                Button("ตั้งหน้าที่เฉพาะ \(draft.bindings.count) ปุ่มที่ยืนยันแล้ว") {
+                    change { $0.reviewBindings() }
+                }
             }
         } header: {
-            Text("ปุ่มที่ \(draft.index + 1) จาก \(draft.prompts.count) · \(model.id)")
+            Text("\(model.id) · ยืนยันแล้ว \(draft.bindings.count) จาก \(draft.prompts.count) ปุ่ม")
         } footer: {
             Text("แอปจะบันทึกเฉพาะปุ่มที่กดยืนยันตรงกันสองครั้ง")
         }
@@ -226,10 +253,22 @@ struct ButtonPairingView: View {
         if draft.result == nil {
             Section {
                 Label("ยังจับคู่ปุ่มไม่ได้", systemImage: "exclamationmark.triangle")
-                Text("แอปยังไม่ได้รับสัญญาณที่ยืนยันได้ ค่าที่เคยบันทึกไว้จะยังอยู่ หากต้องการส่งผลตรวจ ให้ไปที่ปุ่มแฮนด์ › กดปุ่มแล้วไม่มีสัญญาณ")
+                Text("แอปยังไม่ได้รับสัญญาณที่ยืนยันได้ ค่าที่เคยบันทึกไว้จะยังอยู่")
                 Button("กลับไปเริ่มใหม่") { cancel() }
             }
         } else {
+            Section {
+                if let item = draft.previewBinding {
+                    Label("\(item.prompt.pairingTitle(for: model)) → \(item.action.title)", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else if draft.previewInput != nil {
+                    Text("ยังไม่ได้ตั้งค่าปุ่มนี้")
+                } else {
+                    Text("ลองกดปุ่มที่สอนเพื่อดูคำสั่งก่อนบันทึก")
+                }
+            } header: {
+                Text("ลองปุ่มโดยไม่สั่ง CarPlay")
+            }
             Section {
                 ForEach(Array(draft.bindings.enumerated()), id: \.offset) { index, item in
                     actionPicker(item) { action in change { $0.setAction(action, at: index) } }
@@ -243,18 +282,13 @@ struct ButtonPairingView: View {
             } header: {
                 Text("เลือกหน้าที่ของปุ่ม")
             } footer: {
-                Text("เมื่อบันทึก แอปจะใช้เฉพาะปุ่มที่จับคู่ในชุดนี้แทนการตั้งค่าปุ่มเดิม เลิกใช้ชุดนี้ได้ในหน้าจับคู่")
+                if model.is368GV1 {
+                    Text("เมื่อบันทึก แอปจะใช้เฉพาะปุ่ม EasyConn ที่สอนไว้ ตัวส่งเดิมยังอยู่บนจอหากเคยติดตั้งไว้ เลือก “กลับไปใช้ปุ่มแบบเดิม” ได้ที่หน้าปุ่มแฮนด์")
+                } else {
+                    Text("เมื่อบันทึก แอปจะใช้เฉพาะปุ่มที่จับคู่ในชุดนี้แทนการตั้งค่าปุ่มเดิม เลิกใช้ชุดนี้ได้ในหน้าจับคู่")
+                }
             }
         }
-    }
-
-    private func continueTesting() {
-        guard let attempt, scenePhase == .active else { return }
-        let next = DashSurvey(model: model)
-        next.begin(continuing: attempt)
-        guard next.phase == .testing else { return }
-        self.attempt = nil
-        survey = next
     }
 
     private func change(_ update: (inout ButtonPairing) -> Void) {

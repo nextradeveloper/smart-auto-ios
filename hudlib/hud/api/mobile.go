@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/charliecharlieO-o/ridedaemon-go/hud/core"
+	hudnet "github.com/charliecharlieO-o/ridedaemon-go/hud/net"
 	"github.com/charliecharlieO-o/ridedaemon-go/hud/stream"
 	"github.com/charliecharlieO-o/ridedaemon-go/internal/logging"
 )
@@ -387,6 +388,13 @@ func (ms *MobileSession) relayEvent(evt core.HudEvent) {
 	}
 
 	if ms.cb != nil {
+		// iOS immediately enqueues the callback on its serial session queue.
+		// Dispatch each navigation click in arrival order so SELECT cannot
+		// overtake NEXT on a busy phone. Never retry physical input.
+		if evt.Source == core.EventSourcePXC && command == int(hudnet.PxcNavigationKey) {
+			ms.cb.OnEvent(timestamp, src, command, payload)
+			return
+		}
 		go ms.cb.OnEvent(timestamp, src, command, payload)
 	}
 }
