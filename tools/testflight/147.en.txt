@@ -1,0 +1,9 @@
+Try pairing handlebar buttons with CarPlay on eight models.
+• MOD / SET on 368D, 368K, 350D, 350E and 150X
+• OK joystick on 368G ETC (2026, also known as V2), 368E ETC and 703F
+
+While parked, start CarPlay and wait for the image on your dashboard. Open the handlebar settings and follow the pairing guide. Press the same button twice when prompted, assign its action and save. Check that each press triggers just one action.
+
+Pairing requires a dashboard that sends button signals to the app. This build does not install a new sender on your dashboard. For 368G V1, use the existing setup.
+
+If no signal arrives, you can help by choosing to collect a dashboard report. Try each button and confirm each press even when the app receives no signal. The last confirmation starts collection and submission. You can cancel during the test. Thank you!

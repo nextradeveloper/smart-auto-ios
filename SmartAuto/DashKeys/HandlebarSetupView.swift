@@ -8,6 +8,8 @@ struct HandlebarSetupView: View {
     @StateObject private var model: HandlebarKeysSetup
     @Environment(\.dismiss) private var dismiss
     @State private var surveyModel: DashModel?
+    @State private var pairingModel: DashModel?
+    @State private var savedPairing = false
 
     init(entry: HandlebarSetupEntry) {
         _model = StateObject(wrappedValue: HandlebarKeysSetup(entry: entry))
@@ -76,6 +78,9 @@ struct HandlebarSetupView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
         .fullScreenCover(item: $surveyModel) { DashSurveyView(model: $0) }
+        .sheet(item: $pairingModel, onDismiss: { if savedPairing { dismiss() } }) { dash in
+            ButtonPairingView(model: dash) { savedPairing = true }
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -84,7 +89,10 @@ struct HandlebarSetupView: View {
     private var title: String {
         switch model.phase {
         case .chooseModel: String(localized: "รถของคุณรุ่นไหน")
-        case .notYet: String(localized: "ตัวส่งปุ่มยังไม่รองรับ \(model.dashModel?.id ?? "")")
+        case .notYet:
+            model.dashModel?.canPairButtons == true
+                ? String(localized: "จับคู่ปุ่ม \(model.dashModel?.id ?? "")")
+                : String(localized: "ตัวส่งปุ่มยังไม่รองรับ \(model.dashModel?.id ?? "")")
         case .intro: String(localized: "ใช้ปุ่มแฮนด์คุม CarPlay (BETA)")
         case .preparing: String(localized: "กำลังเตรียมจอ")
         case .backedUp: String(localized: "สำรองข้อมูลแล้ว")
@@ -102,7 +110,9 @@ struct HandlebarSetupView: View {
         case .chooseModel:
             String(localized: "เลือกให้ตรงกับรถของคุณ")
         case .notYet:
-            String(localized: "ส่งข้อมูลจอเพื่อให้ทีมตรวจสอบการรองรับปุ่มแฮนด์")
+            model.dashModel?.canPairButtons == true
+                ? String(localized: "เปิด CarPlay ให้ภาพขึ้นจอ แล้วลองจับคู่ปุ่มที่จอส่งมา")
+                : String(localized: "ส่งข้อมูลจอเพื่อให้ทีมตรวจสอบการรองรับปุ่มแฮนด์")
         case .intro:
             model.dashModel?.setup == .trial
                 ? String(localized: "แอปจะตรวจจอ 368D ก่อน ถ้าผ่านจึงจะเลือกติดตั้งได้")
@@ -187,6 +197,13 @@ struct HandlebarSetupView: View {
         }
     }
 
+    @ViewBuilder private var pairingButton: some View {
+        if let dash = model.dashModel, dash.canPairButtons {
+            Button("จับคู่ปุ่มผ่าน CarPlay") { pairingModel = dash }
+                .buttonStyle(SetupSecondaryButtonStyle())
+        }
+    }
+
     @ViewBuilder
     private var buttons: some View {
         VStack(spacing: 4) {
@@ -194,11 +211,13 @@ struct HandlebarSetupView: View {
             case .chooseModel:
                 EmptyView()
             case .notYet:
+                pairingButton
                 Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
                     .buttonStyle(VehicleActionStyle())
                 Button("เลือกรุ่นอื่น") { model.chooseAgain() }
                     .buttonStyle(SetupSecondaryButtonStyle())
             case .intro:
+                pairingButton
                 Button("ดำเนินการต่อ") { model.prepare() }
                     .buttonStyle(VehicleActionStyle())
                 Text("เปิดจอรถไว้ แอปจะต่อ Wi-Fi ของรถที่บันทึกไว้")
@@ -216,6 +235,7 @@ struct HandlebarSetupView: View {
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             case .unsupported:
+                pairingButton
                 Button("เก็บข้อมูลจอ") { surveyModel = model.dashModel }
                     .buttonStyle(VehicleActionStyle())
                 Button("ปิด") { dismiss() }
@@ -247,7 +267,7 @@ private struct SetupHero: View {
                 EmptyView()
             case .notYet:
                 if let pad = HandlebarPad(model: model.dashModel) {
-                    HandlebarGuide(pad: pad, button: nil, text: String(localized: "ตรวจแผงปุ่มให้ตรงกับรถ แล้วแตะเก็บข้อมูลจอ"))
+                    HandlebarGuide(pad: pad, button: nil, text: String(localized: "ตรวจแผงปุ่มให้ตรงกับรถก่อนเริ่ม"))
                 } else {
                     Image(systemName: "wrench.and.screwdriver")
                         .font(.system(size: 64, weight: .light))
@@ -266,7 +286,7 @@ private struct SetupHero: View {
                 DoneMark()
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
             case .tryIt:
-                LiveSwitch(pad: model.lastKey?.button == .ok ? .v2 : HandlebarPad(model: model.dashModel) ?? .v1,
+                LiveSwitch(pad: HandlebarPad(model: model.dashModel) ?? (model.lastKey?.button == .ok ? .v2 : .v1),
                            ready: model.link == .connected(.ready), lastKey: model.lastKey, presses: model.presses)
                     .transition(.opacity)
             case .unsupported, .failed:
@@ -476,7 +496,7 @@ struct ButtonLegend: View {
     }
 
     private var rows: [Row] {
-        HandlebarKey.Button.allCases.flatMap { button in
+        HandlebarKey.Button.forModel(BikeDataStore.shared.profile.model).flatMap { button in
             HandlebarGesture.allCases.compactMap { gesture -> Row? in
                 // a gesture left unused is not worth a row, except SET held: say why it is off
                 let action = HandlebarMapping.action(button, gesture)
@@ -519,8 +539,7 @@ struct ButtonLegend: View {
     }
 
     static func name(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> String {
-        let label = button == .ok ? String(localized: "OK (V2)") : button.rawValue
-        return "\(label) \(gesture.title)"
+        "\(button.displayName) \(gesture.title)"
     }
 }
 
@@ -576,7 +595,11 @@ struct DashModelList: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("ZONTES \(dash.id)")
                     .font(.headline)
-                if !dash.canCheck {
+                if dash.canPairButtons && !dash.canCheck {
+                    Text("จับคู่ปุ่มที่จอส่งมา · เบต้า")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if !dash.canCheck {
                     Text(dash.detail.isEmpty ? String(localized: "เก็บข้อมูลจอ") : dash.detail)
                         .font(.footnote)
                         .foregroundStyle(.secondary)

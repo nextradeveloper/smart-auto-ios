@@ -124,6 +124,10 @@ final class DashSurvey: ObservableObject {
     @Published private(set) var diagnostic: DashDiagnostics?
     private(set) var partialReason: String?
     @Published private(set) var trial: DashButtonTrial?
+    @Published private(set) var notice: String?
+    @Published private(set) var committing = false
+    private var checkpoint: URL?
+    private var cancelledByRider = false
     private var testID: UUID?
     private var testVehicle: UUID?
     private var testStart: TimeInterval = 0
@@ -141,18 +145,15 @@ final class DashSurvey: ObservableObject {
         "busybox 2>&1 | head -n 2",
     ]
 
-    func begin(testButtons: Bool) {
-        guard phase == .intro else { return }
+    func begin() {
+        guard phase == .intro, !cancelledByRider else { return }
         let store = BikeDataStore.shared
-        guard testButtons, store.forwardedButtons.connected, store.forwardedButtons.testID == nil else {
-            trial = DashButtonTrial(model: model, outcome: store.forwardedButtons.connected ? .skipped : .unavailable)
-            start()
-            return
-        }
+        guard store.forwardedButtons.connected, store.forwardedButtons.testID == nil else { return }
+        notice = nil
         testVehicle = store.generation
         testStart = ProcessInfo.processInfo.systemUptime
         trial = DashButtonTrial(model: model, outcome: .running)
-        store.forwardedButtons.begin { [weak self] signal in
+        store.forwardedButtons.begin(model: model) { [weak self] signal in
             guard let self, self.phase == .testing else { return }
             let ms = self.testMS
             self.trial?.record(signal, at: ms)
@@ -165,28 +166,37 @@ final class DashSurvey: ObservableObject {
         }
     }
 
-    func advance(confirmed: Bool) {
+    func confirmPress() {
         guard phase == .testing else { return }
-        guard testID == BikeDataStore.shared.forwardedButtons.testID else { endTrial(.disconnected); return }
+        guard ownsTrial else { endTrial(.disconnected); return }
         let ms = testMS
-        trial?.advance(confirmed: confirmed, at: ms)
+        trial?.advance(confirmed: true, at: ms)
         if trial?.outcome == .completed { endTrial(.completed) }
     }
 
+    private var ownsTrial: Bool {
+        let store = BikeDataStore.shared
+        return testID != nil && testID == store.forwardedButtons.testID
+            && store.forwardedButtons.connected && testVehicle == store.generation
+    }
+
     func linkChanged() {
-        if phase == .testing, testID != BikeDataStore.shared.forwardedButtons.testID {
-            endTrial(.disconnected)
-        }
+        if phase == .testing, !ownsTrial { endTrial(.disconnected) }
     }
 
     func endTrial(_ reason: DashButtonTrial.Outcome) {
         guard phase == .testing else { return }
+        task?.cancel()
         let ms = testMS
         trial?.finish(reason, at: ms)
+        let canCollect = ownsTrial && reason == .completed && trial?.permitsCollection == true
         stopListening()
-        guard testVehicle == BikeDataStore.shared.generation else {
+        guard canCollect else {
             trial = nil
-            phase = .failed(String(localized: "มีการเปลี่ยนรถ กรุณาปิดแล้วเริ่มใหม่"))
+            notice = reason == .timedOut
+                ? String(localized: "หมดเวลาลองปุ่ม ยังไม่ได้ส่งข้อมูล โปรดเริ่มใหม่")
+                : String(localized: "การลองปุ่มหยุดก่อนครบ ยังไม่ได้ส่งข้อมูล โปรดเริ่มใหม่")
+            phase = .intro
             return
         }
         start()
@@ -199,9 +209,11 @@ final class DashSurvey: ObservableObject {
     }
 
     func start() {
+        guard !cancelledByRider, trial?.permitsCollection == true else { return }
         task?.cancel()
         phase = .working
         if let packed {
+            committing = true
             if !FileManager.default.fileExists(atPath: packed.path) {
                 self.packed = nil
                 phase = .alreadyHave
@@ -210,6 +222,13 @@ final class DashSurvey: ObservableObject {
             send(packed)
             return
         }
+        guard testVehicle == BikeDataStore.shared.generation else {
+            trial = nil
+            phase = .intro
+            notice = String(localized: "รถที่เลือกเปลี่ยนไป โปรดลองปุ่มใหม่")
+            return
+        }
+        committing = false
         diagnostic = nil
         partialReason = nil
         stepTimes = [:]
@@ -224,7 +243,7 @@ final class DashSurvey: ObservableObject {
         let model = model
         let generation = BikeDataStore.shared.generation
         task = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             let observation = DashReportObservation(model: model, trial: self.trial)
             defer { observation.stop() }
             var draft: URL?
@@ -237,6 +256,11 @@ final class DashSurvey: ObservableObject {
                     return try Self.archive(key: interrupted.diagnosticKey, report: interrupted,
                                             directory: DashReports.staging(in: DashReports.folder)) { _ in }
                 }
+                if self.cancelledByRider {
+                    if let draft { try? FileManager.default.removeItem(at: draft) }
+                    return
+                }
+                self.checkpoint = draft
             }
             do {
                 try Task.checkCancellation()
@@ -287,6 +311,7 @@ final class DashSurvey: ObservableObject {
                 observation.report.programProgress = 100
                 let report = observation.report
                 let systemInfo = info
+                self.committing = true
                 let file = try await self.step("pack") {
                     try Self.pack(variant: variant, check: check, info: systemInfo, program: program, report: report)
                 }
@@ -301,7 +326,8 @@ final class DashSurvey: ObservableObject {
                 if error is CancellationError || generation != BikeDataStore.shared.generation {
                     if let draft { try? FileManager.default.removeItem(at: draft) }
                     self.trial = nil
-                    self.phase = .failed(String(localized: "มีการเปลี่ยนรถ กรุณาปิดแล้วเริ่มใหม่"))
+                    self.notice = String(localized: "รถที่เลือกเปลี่ยนไป โปรดลองปุ่มใหม่")
+                    self.phase = .intro
                     return
                 }
                 if observation.report.senderState == "connecting" && observation.report.senderIssue == nil {
@@ -325,7 +351,8 @@ final class DashSurvey: ObservableObject {
 
     /// Consent covers sending the available results even if a later step fails.
     func sendDiagnostic(replacing draft: URL? = nil) {
-        guard let report = diagnostic else { return }
+        guard !cancelledByRider, let report = diagnostic, report.buttonTrial?.permitsCollection == true else { return }
+        committing = true
         phase = .working
         steps = [.init(id: "send", title: String(localized: "ส่งผลตรวจให้ทีม Smart Auto"))]
         task = Task {
@@ -333,7 +360,7 @@ final class DashSurvey: ObservableObject {
                 let file = try await HandlebarKeysSetup.offMain {
                     try Self.archive(key: report.diagnosticKey, report: report) { _ in }
                 }
-                if let draft { try? FileManager.default.removeItem(at: draft) }
+                if let draft = draft ?? self.checkpoint { try? FileManager.default.removeItem(at: draft) }
                 try Task.checkCancellation()
                 packed = file
                 send(file)
@@ -345,6 +372,7 @@ final class DashSurvey: ObservableObject {
 
     /// Sends the packed report. Without internet it stays on the phone for later.
     private func send(_ file: URL) {
+        guard !cancelledByRider, trial?.permitsCollection == true else { return }
         let model = model
         task = Task { [weak self] in
             guard let self else { return }
@@ -368,6 +396,16 @@ final class DashSurvey: ObservableObject {
         stopListening()
         task?.cancel()
         task = nil
+    }
+
+    /// A deliberate cancellation must not leave a recoverable report in the upload queue.
+    func cancelByRider() {
+        guard !committing else { return }
+        cancelledByRider = true
+        cancel()
+        if let checkpoint { try? FileManager.default.removeItem(at: checkpoint) }
+        trial = nil
+        phase = .intro
     }
 
     private func step<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
@@ -540,7 +578,12 @@ struct DashSurveyView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if survey.phase != .working {
+                if survey.phase == .intro || survey.phase == .testing || (survey.phase == .working && !survey.committing) {
+                    Button("ยกเลิก") {
+                        survey.cancelByRider()
+                        dismiss()
+                    }.foregroundStyle(.secondary)
+                } else if survey.phase != .working {
                     Button("ปิด") { dismiss() }.foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -578,6 +621,8 @@ struct DashSurveyView: View {
         .interactiveDismissDisabled(survey.phase == .working)
         .onDisappear { survey.cancel() }
         .onChange(of: store.forwardedButtons.testID) { _ in survey.linkChanged() }
+        .onChange(of: store.forwardedButtons.connected) { _ in survey.linkChanged() }
+        .onChange(of: store.generation) { _ in survey.linkChanged() }
         .onChange(of: scenePhase) { if $0 != .active { survey.endTrial(.interrupted) } }
         .onChange(of: survey.phase) { phase in
             switch phase {
@@ -634,9 +679,13 @@ struct DashSurveyView: View {
     private var message: String {
         switch survey.phase {
         case .intro:
-            store.forwardedButtons.connected
-                ? String(localized: "จอดรถไว้ แล้วลองกดปุ่มตามภาพทีละปุ่ม")
-                : String(localized: "หากต้องการทดสอบปุ่ม ให้เปิด CarPlay จนภาพขึ้นจอรถก่อน")
+            if !store.forwardedButtons.connected {
+                String(localized: "เปิด CarPlay ให้ภาพขึ้นจอรถก่อนเริ่มลองปุ่ม")
+            } else if store.forwardedButtons.testID != nil {
+                String(localized: "จบการทดสอบปุ่มที่กำลังทำอยู่ก่อน")
+            } else {
+                String(localized: "จอดรถไว้ แล้วลองกดปุ่มตามภาพให้ครบทุกปุ่ม")
+            }
         case .testing:
             survey.trial?.current?.prompt.instruction ?? ""
         case .working:
@@ -661,12 +710,15 @@ struct DashSurveyView: View {
                 if let step = survey.trial?.current, !step.events.isEmpty {
                     Label("รับสัญญาณแล้ว", systemImage: "checkmark.circle.fill").foregroundStyle(AppTheme.accent)
                 }
-                Text("เมื่อกดที่รถแล้ว ให้แตะ “กดแล้ว” แม้แอปจะไม่เห็นสัญญาณ หากไม่มีปุ่มนี้ให้ข้าม")
+                Text("กดปุ่มที่รถก่อนยืนยันทุกครั้ง แม้แอปจะไม่ได้รับสัญญาณ หากปุ่มไม่ตรงกับรถ ให้ยกเลิกแล้วตรวจรุ่นที่เลือก")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
         case .intro:
-            Text("ส่งเวอร์ชันระบบ ส่วนของโปรแกรมหน้าปัด ผลการเชื่อมต่อ และสัญญาณปุ่มจากการทดสอบให้ทีม Smart Auto แม้อ่านได้เพียงบางส่วน ไม่แก้ไขจอ ไม่ส่งรหัส Wi-Fi หรือประวัติการเดินทาง")
+            if let notice = survey.notice {
+                Text(notice).foregroundStyle(.orange)
+            }
+            Text("เมื่อยืนยันปุ่มสุดท้าย แอปจะเก็บและส่งเวอร์ชันระบบ ส่วนของโปรแกรมหน้าปัด ผลการเชื่อมต่อ และผลลองปุ่มให้ทีม Smart Auto แม้อ่านจอได้เพียงบางส่วน ไม่แก้ไขจอ ไม่ส่งรหัส Wi-Fi หรือประวัติการเดินทาง")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -681,20 +733,15 @@ struct DashSurveyView: View {
         VStack(spacing: 4) {
             switch survey.phase {
             case .intro:
-                if store.forwardedButtons.connected {
-                    Button("ลองปุ่มแล้วเก็บและส่ง") { survey.begin(testButtons: true) }
-                        .buttonStyle(VehicleActionStyle())
-                    Button("ข้ามการลองปุ่มและส่งข้อมูลจอ") { survey.begin(testButtons: false) }
-                        .buttonStyle(SetupSecondaryButtonStyle())
-                } else {
-                    Button("เก็บและส่งให้ทีม Smart Auto") { survey.begin(testButtons: false) }
-                        .buttonStyle(VehicleActionStyle())
-                }
-            case .testing:
-                Button("กดแล้ว") { survey.advance(confirmed: true) }
+                let canBegin = store.forwardedButtons.connected && store.forwardedButtons.testID == nil
+                Button("เริ่มลองปุ่ม") { survey.begin() }
                     .buttonStyle(VehicleActionStyle())
-                Button("ข้ามปุ่มนี้") { survey.advance(confirmed: false) }
-                    .buttonStyle(SetupSecondaryButtonStyle())
+                    .disabled(!canBegin)
+                    .opacity(canBegin ? 1 : 0.45)
+            case .testing:
+                let last = survey.trial?.steps.count == survey.trial?.prompts.count
+                Button(last ? "กดแล้ว · เก็บและส่ง" : "กดแล้ว") { survey.confirmPress() }
+                    .buttonStyle(VehicleActionStyle())
             case .working:
                 Color.clear.frame(height: 52)
             case .sent, .alreadyHave:

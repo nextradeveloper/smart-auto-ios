@@ -233,6 +233,7 @@ final class BikeDataStore: ObservableObject {
         var launcher: String?
         // Optional so profiles saved before direct button mapping still decode.
         var forwardedActions: [String: HandlebarAction]?
+        var pairedButtons: PairedButtons?
 
         var model: DashModel? { DashModel.all.first { $0.id == modelID } }
         var variant: DashVariant? {
@@ -283,9 +284,44 @@ final class BikeDataStore: ObservableObject {
 
     func chooseModel(_ model: DashModel) {
         guard model.id != profile.modelID else { return }
+        if forwardedButtons.pairing != nil { forwardedButtons.finish() }
         var next = profile
         next.modelID = model.id
         next.launcher = nil
+        saveProfile(next)
+    }
+
+    var pairedButtons: PairedButtons? {
+        guard let saved = profile.pairedButtons, saved.modelID == profile.modelID,
+              profile.model?.canPairButtons == true, !saved.bindings.isEmpty else { return nil }
+        return saved
+    }
+
+    var canPersistButtons: Bool { vehicle != nil }
+
+    func savePairing(_ id: UUID) -> Bool {
+        guard forwardedButtons.connected, forwardedButtons.testID == id,
+              let result = forwardedButtons.pairing?.result, result.modelID == profile.modelID,
+              result.bindings.contains(where: { $0.action != .none }) else { return false }
+        var next = profile
+        next.pairedButtons = result
+        saveProfile(next)
+        forwardedButtons.finish()
+        return true
+    }
+
+    func setPairedAction(_ action: HandlebarAction, for prompt: DashButtonTrial.Prompt) {
+        guard var paired = pairedButtons, forwardedButtons.testID == nil,
+              let index = paired.bindings.firstIndex(where: { $0.prompt == prompt }) else { return }
+        paired.bindings[index].action = action
+        var next = profile
+        next.pairedButtons = paired
+        saveProfile(next)
+    }
+
+    func resetPairing() {
+        var next = profile
+        next.pairedButtons = nil
         saveProfile(next)
     }
 
@@ -311,6 +347,11 @@ final class BikeDataStore: ObservableObject {
         guard forwardedButtons.connected else { return nil }
         if forwardedButtons.testID != nil {
             forwardedButtons.capture(button)
+            return nil
+        }
+        if let pairedButtons { return pairedButtons.control(for: .easyConn(button)) }
+        // A ready button source owns navigation. A mirrored EasyConn press is the same gesture.
+        if forwardedButtons.buttonSourceReady && forwardedButtons.acceptsSender(profile: profile.model) {
             return nil
         }
         return action(for: button).control
@@ -409,6 +450,8 @@ final class BikeDataFeed {
     func receive(_ message: DashKeyMessage) {
         guard isCurrent else { return }
         switch message {
+        case .buttons:
+            disconnect()
         case let .hello(version):
             disconnect()
             guard (1...DashKeyClient.currentVersion).contains(version) else { return }

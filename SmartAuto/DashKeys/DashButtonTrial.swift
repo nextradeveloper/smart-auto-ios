@@ -7,7 +7,7 @@ struct DashButtonTrial: Encodable {
         case running, completed, skipped, unavailable, disconnected, timedOut, interrupted
     }
 
-    enum Prompt: String, Encodable {
+    enum Prompt: String, Codable {
         case mod, set, ok, up, down, left, right, select, next, back
 
         var instruction: String {
@@ -19,9 +19,9 @@ struct DashButtonTrial: Encodable {
             case .down: String(localized: "ดันจอย OK ลงหนึ่งครั้ง")
             case .left: String(localized: "ดันจอย OK ไปทางซ้ายหนึ่งครั้ง")
             case .right: String(localized: "ดันจอย OK ไปทางขวาหนึ่งครั้ง")
-            case .select: String(localized: "กดปุ่มยืนยันเมนูหนึ่งครั้ง ถ้าไม่มีให้ข้าม")
-            case .next: String(localized: "กดปุ่มเลื่อนเมนูหนึ่งครั้ง ถ้าไม่มีให้ข้าม")
-            case .back: String(localized: "กดปุ่มย้อนกลับหนึ่งครั้ง ถ้าไม่มีให้ข้าม")
+            case .select: String(localized: "กดปุ่มยืนยันเมนูหนึ่งครั้ง")
+            case .next: String(localized: "กดปุ่มเลื่อนเมนูหนึ่งครั้ง")
+            case .back: String(localized: "กดปุ่มย้อนกลับหนึ่งครั้ง")
             }
         }
 
@@ -64,13 +64,14 @@ struct DashButtonTrial: Encodable {
     private(set) var durationMS = 0
     var current: Step? { outcome == .running ? steps.last : nil }
     var easyConnCount: Int { steps.reduce(0) { $0 + $1.events.filter { $0.source == "easyConn" }.count } }
+    /// A silent press is useful evidence. Skipped, interrupted and incomplete trials are not submissions.
+    var permitsCollection: Bool {
+        outcome == .completed && !prompts.isEmpty && steps.map(\.prompt) == prompts
+            && steps.allSatisfy { $0.confirmed == true && $0.endMS != nil }
+    }
 
     init(model: DashModel, outcome: Outcome) {
-        switch HandlebarPad(model: model) {
-        case .v1: prompts = [.mod, .set]
-        case .v2: prompts = [.ok, .up, .down, .left, .right]
-        case nil: prompts = [.select, .next, .back]
-        }
+        prompts = HandlebarPad(model: model)?.prompts ?? [.select, .next, .back]
         self.outcome = outcome
         if outcome == .running { steps = [Step(prompt: prompts[0], startMS: 0)] }
     }

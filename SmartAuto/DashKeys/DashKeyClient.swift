@@ -16,9 +16,24 @@ enum HandlebarKeys {
     }
 }
 
-struct HandlebarKey: Equatable {
-    enum Button: String, CaseIterable { case mod = "MOD", set = "SET", ok = "OK" }
-    enum Press: String { case short = "SHORT", long = "LONG" }
+struct HandlebarKey: Equatable, Codable {
+    enum Button: String, CaseIterable, Codable {
+        case mod = "MOD", set = "SET", ok = "OK"
+        case up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT"
+
+        var isDirection: Bool {
+            switch self {
+            case .up, .down, .left, .right: return true
+            default: return false
+            }
+        }
+
+        static func forModel(_ model: DashModel?) -> [Self] {
+            guard let pad = HandlebarPad(model: model) else { return [.mod, .set, .ok] }
+            return pad.usesJoystick ? [.ok, .up, .down, .left, .right] : [.mod, .set]
+        }
+    }
+    enum Press: String, Codable { case short = "SHORT", long = "LONG" }
 
     let button: Button
     let press: Press
@@ -32,9 +47,11 @@ enum DashKeyStatus: String {
     case unsupported  // a dashboard program zt_keyd does not know: it reads nothing
 }
 
-/// One line from zt_keyd.
+/// One line from the vehicle data sender or the button-only display source.
 enum DashKeyMessage: Equatable {
     case hello(version: Int)
+    /// Dedicated display SDK sender. It never advertises an installed zt_keyd or vehicle telemetry.
+    case buttons(version: Int, model: String)
     case status(DashKeyStatus)
     case key(HandlebarKey)
     case raw(UInt8)
@@ -47,6 +64,8 @@ enum DashKeyMessage: Equatable {
     init?(line: String) {
         let words = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
         switch (words.first ?? "", words.count) {
+        case ("BUTTONS", 3):
+            self = .buttons(version: Int(words[1]) ?? -1, model: words[2])
         case ("ZTKEYD", 2):
             guard let version = Int(words[1]) else { return nil }
             self = .hello(version: version)
@@ -82,21 +101,39 @@ enum DashKeyMessage: Equatable {
 /// Require a recognised greeting and a ready sender on every TCP connection.
 struct DashSenderSession {
     private(set) var version: Int?
+    private(set) var buttonModel: DashModel?
+    let allowButtons: Bool
     private(set) var ready = false
+
+    init(allowButtons: Bool = false) {
+        self.allowButtons = allowButtons
+    }
 
     mutating func accept(_ message: DashKeyMessage) -> Bool {
         switch message {
+        case let .buttons(protocolVersion, model):
+            ready = false
+            version = nil
+            buttonModel = allowButtons && protocolVersion == 1
+                ? DashModel.all.first { $0.reportKey == model && HandlebarPad(model: $0) != nil } : nil
+            return buttonModel != nil
         case let .hello(version):
             ready = false
+            buttonModel = nil
             self.version = (1...DashKeyClient.currentVersion).contains(version) ? version : nil
             return self.version != nil
         case let .status(status):
-            guard version != nil else { return false }
+            guard version != nil || buttonModel != nil else { return false }
             ready = status == .ready
             return true
+        case .alive: return ready || buttonModel != nil
+        case .key(let key):
+            guard ready else { return false }
+            if let buttonModel { return HandlebarKey.Button.forModel(buttonModel).contains(key.button) }
+            return version != nil && !key.button.isDirection
         case .data: return ready && (version ?? 0) >= 3
         case .mode: return ready && (version ?? 0) >= 2
-        default: return ready
+        case .raw: return ready && version != nil
         }
     }
 }
@@ -125,6 +162,7 @@ final class DashKeyClient {
     private var buffer = Data()
     private var session = DashSenderSession()
     private let reconnect: Bool
+    private let allowButtons: Bool
     private var running = false
     private var lastHeard = Date()
     private var waitingReason: String?
@@ -135,10 +173,12 @@ final class DashKeyClient {
     private static let silence: TimeInterval = 12
     private static let retryDelay: TimeInterval = 3
 
-    init(host: String = HandlebarKeys.dashHost, port: UInt16 = HandlebarKeys.port, reconnect: Bool = true) {
+    init(host: String = HandlebarKeys.dashHost, port: UInt16 = HandlebarKeys.port, reconnect: Bool = true,
+         allowButtons: Bool = false) {
         self.host = host
         self.port = port
         self.reconnect = reconnect
+        self.allowButtons = allowButtons
     }
 
     deinit {
@@ -179,7 +219,7 @@ final class DashKeyClient {
         parameters.requiredInterfaceType = .wifi   // never try the dash's address over cellular
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
         self.connection = connection
-        session = DashSenderSession()
+        session = DashSenderSession(allowButtons: allowButtons)
         waitingReason = nil
         buffer.removeAll()
         lastHeard = Date()
@@ -226,11 +266,18 @@ final class DashKeyClient {
             buffer.removeSubrange(buffer.startIndex...newline)
             guard let message = DashKeyMessage(line: line) else { continue }
             guard session.accept(message) else {
-                if case .hello = message { reportIssue("unknown_sender_version") }
+                switch message {
+                case .hello, .buttons:
+                    // Clear any previously advertised source immediately on a bad greeting.
+                    if allowButtons { report(.offline) }
+                    if case .hello = message { reportIssue("unknown_sender_version") }
+                    else { reportIssue("unknown_button_source") }
+                default: break
+                }
                 continue
             }
             switch message {
-            case .hello: report(.connected(nil))
+            case .hello, .buttons: report(.connected(nil))
             case let .status(status): report(.connected(status))
             default: break
             }
@@ -241,7 +288,7 @@ final class DashKeyClient {
 
     private func checkSilence() {
         guard let connection, Date().timeIntervalSince(lastHeard) > Self.silence else { return }
-        drop(connection, reason: waitingReason ?? (session.version == nil ? "no_greeting" : "silent"))
+        drop(connection, reason: waitingReason ?? (session.version == nil && session.buttonModel == nil ? "no_greeting" : "silent"))
     }
 
     private func reportIssue(_ reason: String?) {

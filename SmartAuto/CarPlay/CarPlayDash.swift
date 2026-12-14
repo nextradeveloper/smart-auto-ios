@@ -608,7 +608,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         BikeDataStore.shared.forwardedButtons = ForwardedButtonSession(connected: true)
         let router = handlebarRouter
         router.onAction = { [weak self] button, gesture, action in
-            guard let self, BikeDataStore.shared.forwardedButtons.testID == nil else { return }
+            guard let self, BikeDataStore.shared.forwardedButtons.testID == nil,
+                  BikeDataStore.shared.pairedButtons == nil else { return }
             guard let control = action.control else {
                 EventLog.record("DASH", "Handlebar \(button.rawValue) \(gesture.rawValue): not used in CarPlay.")
                 return
@@ -619,13 +620,14 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         router.onIgnored = { key, reason in
             EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) ignored: \(reason).")
         }
-        let client = DashKeyClient()
+        let client = DashKeyClient(allowButtons: true)
         let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection
         client.onLink = { [weak self, weak client] link in
             guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
             if link == .offline {
                 feed.disconnect()
                 router.reset()
+                BikeDataStore.shared.forwardedButtons.clearSource()
             }
             EventLog.record("DASH", "Handlebar buttons: \(link)")
         }
@@ -633,9 +635,29 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
             if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
             feed.receive(message)
-            if case let .key(key) = message, BikeDataStore.shared.forwardedButtons.testID != nil {
-                BikeDataStore.shared.forwardedButtons.surveySignal?(.sender(key))
-                return
+            let store = BikeDataStore.shared
+            switch message {
+            case .hello, .buttons:
+                router.reset()
+                store.forwardedButtons.senderStatus(message)
+            case .status(let status):
+                if status != .ready { router.reset() }
+                store.forwardedButtons.senderStatus(message)
+            default: break
+            }
+            if case let .key(key) = message {
+                guard store.forwardedButtons.acceptsSender(profile: store.profile.model) else { return }
+                if store.forwardedButtons.testID != nil {
+                    store.forwardedButtons.surveySignal?(.sender(key))
+                    if router.allowsPairedButton { store.forwardedButtons.captureSender(key) }
+                    return
+                }
+                if let paired = store.pairedButtons {
+                    if router.allowsPairedButton, let control = paired.control(for: .sender(key)) {
+                        self.receiver.press(control)
+                    }
+                    return
+                }
             }
             router.receive(message)
         }
@@ -647,9 +669,12 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// A handlebar key the dash forwarded (MOD / SET on the 368G) drives CarPlay's knob. Every key
     /// is logged, mapped or not, so a ride log shows which codes this dash really sends.
     private func dashButton(code: Int, type: Int) {
-        BikeDataStore.shared.forwardedButtons.surveySignal?(.easyConn(code, type))
+        let store = BikeDataStore.shared
+        store.forwardedButtons.surveySignal?(.easyConn(code, type))
+        if (store.forwardedButtons.pairing != nil || store.pairedButtons != nil),
+           !handlebarRouter.allowsPairedButton { return }
         guard let button = ForwardedButton(code: code, type: type),
-              let control = BikeDataStore.shared.receiveForwardedButton(button) else {
+              let control = store.receiveForwardedButton(button) else {
             EventLog.record("DASH", "Handlebar key \(code) type \(type): no CarPlay action.")
             return
         }

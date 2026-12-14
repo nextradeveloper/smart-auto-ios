@@ -13,6 +13,9 @@ struct DashModel: Identifiable, Hashable {
     let setup: Setup
     var canCheck: Bool { setup != .reportOnly }
 
+    /// Local CarPlay bindings are independent of the dashboard software installer.
+    var canPairButtons: Bool { setup != .tested && HandlebarPad(model: self) != nil }
+
     static let g368ETC = DashModel(id: "368G ETC (2026)", detail: String(localized: "จอ V2 · จอย OK 5 ทิศทาง"), setup: .reportOnly)
 
     static let all: [DashModel] = [

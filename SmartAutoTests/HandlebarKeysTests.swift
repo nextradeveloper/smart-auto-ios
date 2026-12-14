@@ -4,12 +4,30 @@ import UIKit
 
 /// The handlebar buttons through zt_keyd on the dash (TCP 7790) and the installer's pieces.
 final class HandlebarKeysTests: XCTestCase {
-    func testGuideMatchesTheTwoLeftSwitchesInTheManuals() throws {
+    func testGuideMatchesTheLeftSwitchesInTheThaiManuals() throws {
         let v1 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G" }))
         let v2 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G ETC (2026)" }))
         XCTAssertEqual(v2, .v2)
-        XCTAssertEqual(DashModel.all.filter { HandlebarPad(model: $0) == .v2 }.map(\.id), ["368G ETC (2026)"])
-        XCTAssertNil(HandlebarPad(model: DashModel.all.first { $0.id == "368D" }))
+        let layouts: [HandlebarPad: Set<String>] = [
+            .v1: ["368G", "368D", "368K", "350D", "350E"],
+            .v2: ["368G ETC (2026)"],
+            .joystickFuel: ["368E ETC", "703F"],
+            .x150: ["150X"]
+        ]
+        for (pad, models) in layouts {
+            XCTAssertEqual(Set(DashModel.all.filter { HandlebarPad(model: $0) == pad }.map(\.id)), models)
+        }
+        for model in DashModel.all {
+            let pad = try XCTUnwrap(HandlebarPad(model: model))
+            let trial = DashButtonTrial(model: model, outcome: .running)
+            let joystick = ["368G ETC (2026)", "368E ETC", "703F"].contains(model.id)
+            XCTAssertEqual(trial.prompts, joystick ? [.ok, .up, .down, .left, .right] : [.mod, .set])
+            if joystick { XCTAssertNil(pad.face(for: .set)) }
+            for prompt in trial.prompts {
+                let face = try XCTUnwrap(pad.face(for: XCTUnwrap(prompt.highlight)))
+                XCTAssertTrue(CGRect(origin: .zero, size: pad.imageSize).contains(face))
+            }
+        }
         let set = try XCTUnwrap(v1.face(for: .set))
         let mod = try XCTUnwrap(v1.face(for: .mod))
         XCTAssertLessThan(set.maxY, mod.minY)
@@ -19,10 +37,16 @@ final class HandlebarKeysTests: XCTestCase {
         let ok = try XCTUnwrap(v2.face(for: .ok))
         XCTAssertGreaterThan(ok.midX, 627)
         XCTAssertGreaterThan(ok.midY, 627)
-        for pad in [v1, v2] {
+        let rocker = HandlebarPad.x150
+        let top = try XCTUnwrap(rocker.face(for: .set))
+        let bottom = try XCTUnwrap(rocker.face(for: .mod))
+        XCTAssertLessThan(top.maxY, bottom.minY)
+        XCTAssertLessThan(bottom.maxX, rocker.imageSize.width / 2)
+        XCTAssertNil(rocker.face(for: .ok))
+        for pad in HandlebarPad.allCases {
             let cg = try XCTUnwrap(UIImage(named: pad.asset)?.cgImage)
-            XCTAssertEqual(cg.width, pad == .v1 ? 1452 : 1254)
-            XCTAssertEqual(cg.height, pad == .v1 ? 1083 : 1254)
+            XCTAssertEqual(cg.width, Int(pad.imageSize.width))
+            XCTAssertEqual(cg.height, Int(pad.imageSize.height))
         }
     }
 

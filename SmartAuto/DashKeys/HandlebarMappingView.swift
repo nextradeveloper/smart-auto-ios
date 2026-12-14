@@ -8,7 +8,7 @@ struct HandlebarMappingView: View {
 
     var body: some View {
         List {
-            ForEach(HandlebarKey.Button.allCases, id: \.self) { button in
+            ForEach(HandlebarKey.Button.forModel(BikeDataStore.shared.profile.model), id: \.self) { button in
                 Section {
                     ForEach(HandlebarGesture.allCases) { gesture in
                         Picker(selection: binding(button, gesture)) {
@@ -21,7 +21,7 @@ struct HandlebarMappingView: View {
                         .pickerStyle(.menu)
                     }
                 } header: {
-                    Text(button == .ok ? String(localized: "ปุ่ม OK (จอ V2)") : String(localized: "ปุ่ม \(button.rawValue)"))
+                    Text(button.isDirection ? button.displayName : String(localized: "ปุ่ม \(button.displayName)"))
                 } footer: {
                     footer(button)
                 }

@@ -18,6 +18,8 @@ struct DashDiagnostics: Encodable {
     let senderPort = HandlebarKeys.port
     var senderState = "not_checked"
     var senderVersion: Int?
+    var buttonSourceModel: String?
+    var buttonSourceVersion: Int?
     var senderIssue: String?
     var launcherMD5: String?
     var lastCheck: String?
@@ -114,18 +116,25 @@ final class DashReportObservation {
     }
 
     func start(host: String) {
-        let client = DashKeyClient(host: host, reconnect: false)
+        let client = DashKeyClient(host: host, reconnect: false, allowButtons: true)
         report.senderState = "connecting"
         record("connecting")
         client.onMessage = { [weak self] message in
             switch message {
+            case let .buttons(version, model):
+                self?.report.buttonSourceModel = model
+                self?.report.buttonSourceVersion = version
+                self?.report.senderState = "greeting"
+                self?.record("buttons")
             case let .hello(version):
                 self?.report.senderVersion = version
                 self?.report.senderState = "greeting"
                 self?.record("greeting")
             case let .status(status):
-                self?.report.senderState = status.rawValue
-                self?.record(status.rawValue)
+                guard let self else { return }
+                let mismatch = self.report.buttonSourceModel.map { $0 != self.report.model } ?? false
+                self.report.senderState = mismatch ? "model_mismatch" : status.rawValue
+                self.record(self.report.senderState)
             default: break
             }
         }
