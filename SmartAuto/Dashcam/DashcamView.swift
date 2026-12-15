@@ -45,6 +45,7 @@ struct DashcamView: View {
                 .disabled(page == .videos ? videos.loading || videos.loadingMore : photos.loading)
             }
         }
+        .privacyLocked(.dashcam)
     }
 }
 

@@ -57,6 +57,34 @@
         }
       }
     },
+    "NSFaceIDUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto uses Face ID to open the locked dash camera and trips."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ Face ID ເພື່ອເປີດເບິ່ງກ້ອງລົດ ແລະ ທຣິບທີ່ລັອກໄວ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan Face ID untuk membuka kamera motosikal dan perjalanan yang dikunci."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 使用面容 ID 打开已锁定的行车记录仪和骑行记录。"
+          }
+        }
+      }
+    },
     "NSLocalNetworkUsageDescription": {
       "localizations": {
         "en": {

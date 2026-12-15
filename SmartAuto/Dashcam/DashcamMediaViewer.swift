@@ -176,9 +176,11 @@ struct DashcamPlayer: View {
                     .navigationBarTitleDisplayMode(.inline)
             }
             .preferredColorScheme(.dark)
+            .privacyLocked(.dashcam)
             .onAppear { OrientationLock.set(.allButUpsideDown, rotateTo: .landscapeRight) }
             .onDisappear { OrientationLock.set(.portrait, rotateTo: .portrait) }
         }
+        .privacyLocked(.dashcam)
     }
 }
 
@@ -218,6 +220,7 @@ struct DashcamPhotoViewer: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("ปิด") { dismiss() } } }
         }
         .preferredColorScheme(.dark)
+        .privacyLocked(.dashcam)
         .onAppear { OrientationLock.set(.allButUpsideDown, rotateTo: .portrait) }
         .onDisappear { OrientationLock.set(.portrait, rotateTo: .portrait) }
     }

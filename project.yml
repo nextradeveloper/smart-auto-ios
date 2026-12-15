@@ -74,6 +74,7 @@ targets:
           - _airplay._tcp
           - _tds-carkit._tcp
         NSMicrophoneUsageDescription: Smart Auto ใช้ไมโครโฟนส่งเสียงพูดกับ Siri และการโทรผ่าน CarPlay
+        NSFaceIDUsageDescription: Smart Auto ใช้ Face ID เปิดดูกล้องรถและทริปที่ล็อกไว้
         ITSAppUsesNonExemptEncryption: false
         # CarPlay on the dash keeps running behind the lock screen on silent audio and location
         # updates (audio also carries CarPlay's own sound). bluetooth-central reports the

@@ -74,6 +74,7 @@ private struct MainShellView: View {
         .onChange(of: model.vehicle?.carCode ?? model.session?.carCode) { _ in
             carPlay.stop()
         }
+        .onAppear { PrivacyLock.shared.trips = carPlay.trips }
         .tint(AppTheme.accent)
         .fullScreenCover(isPresented: Binding(
             get: { ridingWarningAccepted < AppPolicy.ridingWarningVersion },
@@ -1093,6 +1094,7 @@ private struct AccountView: View {
     @AppStorage(Analytics.enabledKey) private var analyticsEnabled = true
     @AppStorage(VehicleAlerts.leftUnlockedKey) private var leftUnlockedAlert = true
     @AppStorage(VehicleAlerts.lowBatteryKey) private var lowBatteryAlert = true
+    @ObservedObject private var privacyLock = PrivacyLock.shared
 
     var body: some View {
         NavigationStack {
@@ -1114,6 +1116,13 @@ private struct AccountView: View {
                                 DataManagementView(carPlay: carPlay, parking: parking)
                             } label: {
                                 AppLinkRow(title: String(localized: "จัดการข้อมูล"), symbol: "externaldrive")
+                            }
+                            Divider().padding(.leading, 40)
+                            NavigationLink {
+                                PrivacyLockSettingsView()
+                            } label: {
+                                AppLinkRow(title: String(localized: "ล็อกด้วยรหัส"), symbol: "lock",
+                                           value: privacyLock.hasPasscode ? String(localized: "เปิดอยู่") : String(localized: "ปิดอยู่"))
                             }
                         }
                         .buttonStyle(VehiclePressStyle())

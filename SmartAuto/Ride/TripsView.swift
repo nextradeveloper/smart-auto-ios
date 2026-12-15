@@ -65,6 +65,7 @@ struct TripsView: View {
         } message: {
             Text("ลบทริป พิกัด และข้อมูลถนนที่เลือกออกจากเครื่อง กู้คืนจากแอปไม่ได้")
         }
+        .privacyLocked(.trips)
     }
 
     private var monthSummary: some View {
@@ -275,6 +276,7 @@ struct TripDetailView: View {
         } message: {
             Text("ลบทริป พิกัด และข้อมูลถนนนี้ออกจากเครื่อง กู้คืนจากแอปไม่ได้")
         }
+        .privacyLocked(.trips)
     }
 
     @MainActor
