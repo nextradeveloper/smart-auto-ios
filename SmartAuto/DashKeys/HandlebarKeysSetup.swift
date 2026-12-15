@@ -106,11 +106,22 @@ final class HandlebarKeysSetup: ObservableObject {
     @Published private(set) var presses = 0   // changes with every press, for the animation
     @Published private(set) var dashModel: DashModel? = DashModel.saved
     @Published private(set) var portCheck: PortCheck = .idle
+    /// The joystick check sent to the team (what the dash reports while the rider pushes it).
+    @Published private(set) var keyCheck: PortCheck = .idle
 
     let entry: HandlebarSetupEntry
     private var shell: ClusterShell?
     private var keys: DashKeyClient?
     private var retry: (() -> Void)?
+    /// What zt_keyd says during the button test, with the time, for the joystick check.
+    private var heard: [String] = []
+    private var heardSince = Date()
+    @Published private(set) var dashVersion: Int?
+    private static let heardLimit = 6000
+
+    /// The joystick's four ways are not read yet: the test records what the dash reports while
+    /// the rider pushes it, and the rider sends it to the team.
+    var checksJoystick: Bool { dashModel?.pad == .joystick }
 
     nonisolated init(entry: HandlebarSetupEntry) {
         self.entry = entry
@@ -294,6 +305,7 @@ final class HandlebarKeysSetup: ObservableObject {
         client.onLink = { [weak self] in self?.link = $0 }
         client.onMessage = { [weak self] message in
             guard let self else { return }
+            hear(message)
             switch message {
             case let .key(key):
                 lastKey = key
@@ -306,8 +318,53 @@ final class HandlebarKeysSetup: ObservableObject {
                 break
             }
         }
+        if checksJoystick { client.watch(true) }
+        heard = []
+        heardSince = Date()
         client.start()
         keys = client
+    }
+
+    private func hear(_ message: DashKeyMessage) {
+        guard checksJoystick, heard.count < Self.heardLimit else { return }
+        let line: String
+        switch message {
+        case let .hello(version): dashVersion = version; line = "ZTKEYD \(version)"
+        case let .watch(text): line = text
+        case let .key(key): line = "KEY \(key.button.rawValue) \(key.press.rawValue)"
+        case let .raw(value): line = String(format: "RAW %02x", value)
+        case let .mode(mode): line = "MODE \(mode)"
+        case let .status(status): line = "STATUS \(status.rawValue)"
+        default: return
+        }
+        heard.append(String(format: "%7ld ", Int(Date().timeIntervalSince(heardSince) * 1000)) + line)
+    }
+
+    /// Whether the dash runs a zt_keyd that can report the joystick (7 and later).
+    var dashCanWatch: Bool { (dashVersion ?? 0) >= 7 }
+
+    /// The button test's record, sent to the team as `<model>-keys-<id>.zip` (or kept until the
+    /// phone has internet).
+    func sendKeyCheck() {
+        guard keyCheck == .idle || keyCheck == .kept, let model = dashModel else { return }
+        keyCheck = .working
+        let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        let text = "model \(model.id)\napp \(app)\nztkeyd \(dashVersion ?? 0)\nlines \(heard.count)\n\n"
+            + heard.joined(separator: "\n") + "\n"
+        EventLog.record("DASH", "Joystick check: \(heard.count) lines, zt_keyd \(dashVersion ?? 0)")
+        let name = "\(model.reportKey)-keys-\(DashReports.uniquePart())"
+        Task {
+            guard let file = try? DashReports.pack(name: name, files: ["keys.txt": Data(text.utf8)]) else {
+                keyCheck = .idle
+                return
+            }
+            if (try? await DashReports.upload(file)) != nil {
+                try? FileManager.default.removeItem(at: file)
+                keyCheck = .sent
+            } else {
+                keyCheck = .kept
+            }
+        }
     }
 
     private func waitUntilReading(seconds: Double) async throws {

@@ -24,7 +24,26 @@ enum HandlebarKeys {
 }
 
 struct HandlebarKey: Equatable {
-    enum Button: String, CaseIterable { case mod = "MOD", set = "SET", ok = "OK" }
+    /// MOD and SET (V1 switch), OK and the four ways of the ETC dash's joystick.
+    enum Button: String, CaseIterable {
+        case mod = "MOD", set = "SET", ok = "OK"
+        case up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT"
+
+        /// The three switches zt_keyd 1–6 knew; shown when the rider's model is not known.
+        static let classic: [Button] = [.mod, .set, .ok]
+
+        var isDirection: Bool { ![.mod, .set, .ok].contains(self) }
+
+        var title: String {
+            switch self {
+            case .mod, .set, .ok: rawValue
+            case .up: String(localized: "โยกขึ้น")
+            case .down: String(localized: "โยกลง")
+            case .left: String(localized: "โยกซ้าย")
+            case .right: String(localized: "โยกขวา")
+            }
+        }
+    }
     enum Press: String { case short = "SHORT", long = "LONG" }
 
     let button: Button
@@ -59,6 +78,10 @@ enum DashKeyMessage: Equatable {
     case mode(Int)
     /// What the dash shows of the bike, `name=value` raw (zt_keyd 3 and later): BikeReading.
     case data([String: String])
+    /// What zt_keyd 7 reports to a phone that asked to watch (`WATCH`): the dash's values as they
+    /// change (`FIELD …`), its input devices (`INPUT …`) and a summary (`WATCHING …`), kept as
+    /// written for the team.
+    case watch(String)
     case alive
 
     init?(line: String) {
@@ -85,6 +108,8 @@ enum DashKeyMessage: Equatable {
             self = .mode(mode)
         case ("ALIVE", 1):
             self = .alive
+        case ("FIELD", 2...), ("INPUT", 2...), ("WATCHING", 1...):
+            self = .watch(words.joined(separator: " "))
         case ("DATA", 2...):
             var fields: [String: String] = [:]
             for word in words.dropFirst() {
@@ -106,9 +131,11 @@ struct DashKeyUpdateCheck {
     private var profiles = 0
     private var unsupported = false
     private let latest: Int
+    private let required: Int
 
-    init(latestProfiles: Int? = DashConfig.profiles?.set) {
+    init(latestProfiles: Int? = DashConfig.profiles?.set, requiredVersion: Int = DashKeyClient.requiredVersion) {
         latest = latestProfiles ?? 0
+        required = requiredVersion
     }
 
     mutating func receive(_ message: DashKeyMessage) {
@@ -125,7 +152,7 @@ struct DashKeyUpdateCheck {
 
     var needsUpdate: Bool {
         guard let version else { return false }
-        return version < DashKeyClient.currentVersion || (unsupported && profiles < latest)
+        return version < required || (unsupported && profiles < latest)
     }
 }
 
@@ -140,7 +167,22 @@ final class DashKeyClient {
 
     /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
     /// settings screen offers the update.
-    static let currentVersion = 6
+    static let currentVersion = 7
+
+    /// The oldest zt_keyd worth asking the rider to replace. Version 7 adds only the joystick
+    /// check (WATCH), so only joystick bikes are asked to update for it.
+    static var requiredVersion: Int { DashModel.saved?.pad == .joystick ? 7 : 6 }
+
+    /// Asks zt_keyd 7 to report the dash's values as they change, on this and every later
+    /// connection, until turned off (an older zt_keyd ignores it).
+    func watch(_ on: Bool) {
+        queue.async { [self] in
+            guard watching != on else { return }
+            watching = on
+            if on, let connection, case .ready = connection.state { sendWatch(on: connection) }
+            // off: the next connection simply does not ask; zt_keyd stops when this one closes
+        }
+    }
 
     var onLink: ((Link) -> Void)?
     var onMessage: ((DashKeyMessage) -> Void)?
@@ -156,6 +198,7 @@ final class DashKeyClient {
     private var failures = 0
     private var link: Link?
     private var watchdog: DispatchSourceTimer?
+    private var watching = false
 
     /// zt_keyd says ALIVE every 5 s; this much silence means the link is gone.
     private static let silence: TimeInterval = 12
@@ -253,12 +296,17 @@ final class DashKeyClient {
             case .hello:
                 failures = 0
                 report(.connected(nil))
+                if watching, let connection { sendWatch(on: connection) }
             case let .status(status): report(.connected(status))
             default: break
             }
             DispatchQueue.main.async { [weak self] in self?.onMessage?(message) }
         }
         if buffer.count > 4096 { buffer.removeAll() }   // not zt_keyd
+    }
+
+    private func sendWatch(on connection: NWConnection) {
+        connection.send(content: Data("WATCH\n".utf8), completion: .contentProcessed { _ in })
     }
 
     private func checkSilence() {

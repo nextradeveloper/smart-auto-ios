@@ -5,7 +5,7 @@ One way in: **zt_keyd**, a small read-only program the app installs on the dash 
 dashboard program's memory and serves them on TCP 7790. Source, profiles and tests live in the
 Zontes project, `tools/zt_keyd`.
 
-zt_keyd 6 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
+zt_keyd 7 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
 are built on the same parser framework, linked at different addresses; `gen_profiles.py` finds
 each build's addresses from its report and checks them through the build's own vtables and
 relocations. On the bike zt_keyd compares the running Launcher's code with each profile and reads
@@ -22,6 +22,25 @@ nothing unless one matches in full.
 Tested: every profile against a stand-in at that build's addresses (`test_profiles.py`), and the
 real V1 Launcher in the emulator (`test_zt_keyd.py`). Not yet seen on a bike: which bits the
 368D / 368K / ETC switches set. The button test shows `RAW xx` for that.
+
+## The ETC joystick (368G ETC 2026 = 368E ETC)
+
+On these dashes only OK reaches field 0x17: pushing the joystick up, down, left or right changes
+nothing there (the rider's button test, December 2026), and the Launcher's key handler tests only
+MOD / SET / OK. Where the directions are is not known yet.
+
+- **zt_keyd 7, `WATCH`.** A phone that sends `WATCH` hears every parser field that changes
+  (`FIELD <id> <hex>`, every 20 ms at most) and every event of `/dev/input/event*`
+  (`INPUT <n> <type> <code> <value>`), read-only, never grabbed. On joystick models the app's
+  button test asks for it and sends what it heard as `<model>-keys-<id>.zip` (`keys.txt`).
+  The rider pushes each way 3 times and holds the turn-signal middle button 3 s.
+- **Next:** from that file, the field and bits of each direction (and of the turn-signal button)
+  go into the profile, and zt_keyd says `KEY UP|DOWN|LEFT|RIGHT SHORT|LONG`; the app already
+  takes those.
+- **In CarPlay** the joystick works as on add-on CarPlay modules for these bikes: it stays the
+  dash's until the rider takes it (for now OK held; the add-on modules use the turn-signal middle
+  button held 3 s), then up / down step through the list, OK picks, left goes back. OK held again
+  gives it back. Every ride starts with it on the dash.
 
 ## Dashes that refuse the installer
 

@@ -682,6 +682,14 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         router.onIgnored = { key, reason in
             EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) ignored: \(reason).")
         }
+        // joystick bikes: the joystick stays the dash's until the rider takes it (OK held)
+        router.usesControlMode = HandlebarMapping.joystick
+        router.onControlMode = { on in
+            EventLog.record("DASH", "Joystick \(on ? "works CarPlay" : "back to the dash").")
+        }
+        router.onLeftToDash = { button, gesture in
+            EventLog.record("DASH", "Handlebar \(button.rawValue) \(gesture.rawValue): left to the dash (CarPlay control off).")
+        }
         let client = DashKeyClient()
         let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection
         client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }

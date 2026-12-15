@@ -184,6 +184,11 @@ final class NativeReceiver {
             case .next: media.pressHID(CarPlayInfo.HID.media, Data([CarPlayInfo.MediaKey.next.rawValue]), release: Data([0]))
             case .siri: media.requestSiri()
             case .hookSwitch: media.pressHID(CarPlayInfo.HID.telephony, Data([CarPlayInfo.TelephonyKey.hookSwitch.rawValue]), release: Data([0]))
+            // the knob's X/Y, pushed all the way and let go (HID: up is negative Y)
+            case .nudgeUp: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(y: -127), release: knobUp)
+            case .nudgeDown: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(y: 127), release: knobUp)
+            case .nudgeLeft: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(x: -127), release: knobUp)
+            case .nudgeRight: media.pressHID(CarPlayInfo.HID.knob, CarPlayInfo.knobReport(x: 127), release: knobUp)
             }
         }
     }

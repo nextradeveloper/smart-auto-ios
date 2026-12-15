@@ -31,15 +31,15 @@ struct DashModel: Identifiable, Hashable {
     enum Pad: String, Hashable {
         case modSet, joystick
 
-        /// The buttons worth showing for this switch: the V1 switch has no OK.
+        /// The buttons of this switch: MOD and SET, or OK and the four ways of the joystick.
         var buttons: [HandlebarKey.Button] {
-            self == .modSet ? [.mod, .set] : HandlebarKey.Button.allCases
+            self == .modSet ? [.mod, .set] : [.ok, .up, .down, .left, .right]
         }
     }
 
-    /// The buttons of the rider's bike; all of them when the model is not known.
+    /// The buttons of the rider's bike; MOD, SET and OK when the model is not known.
     static var savedButtons: [HandlebarKey.Button] {
-        saved?.pad.buttons ?? HandlebarKey.Button.allCases
+        saved?.pad.buttons ?? HandlebarKey.Button.classic
     }
 
     var detail: String {

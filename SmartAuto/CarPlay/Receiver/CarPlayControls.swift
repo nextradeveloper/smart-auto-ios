@@ -5,6 +5,8 @@ enum CarPlayControl: String, CaseIterable {
     case home, back, select, knobPrevious, knobNext
     case previous, playPause, next
     case siri, hookSwitch
+    /// The knob's nudge: focus one step that way (the ETC dash's joystick).
+    case nudgeUp, nudgeDown, nudgeLeft, nudgeRight
 
     var title: String {
         switch self {
@@ -18,6 +20,10 @@ enum CarPlayControl: String, CaseIterable {
         case .next: CWL("下一曲")
         case .siri: "Siri"
         case .hookSwitch: CWL("接听/挂断")
+        case .nudgeUp: "Up"
+        case .nudgeDown: "Down"
+        case .nudgeLeft: "Left"
+        case .nudgeRight: "Right"
         }
     }
 
@@ -33,6 +39,10 @@ enum CarPlayControl: String, CaseIterable {
         case .next: "forward.fill"
         case .siri: "mic.fill"
         case .hookSwitch: "phone.fill"
+        case .nudgeUp: "arrow.up"
+        case .nudgeDown: "arrow.down"
+        case .nudgeLeft: "arrow.left"
+        case .nudgeRight: "arrow.right"
         }
     }
 }

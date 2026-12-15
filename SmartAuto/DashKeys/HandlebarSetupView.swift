@@ -134,7 +134,16 @@ struct HandlebarSetupView: View {
     private var tryItMessage: String {
         switch model.link {
         case .connected(.ready):
-            return String(localized: "กดปุ่มที่แฮนด์")
+            guard model.checksJoystick, let version = model.dashVersion else {
+                return String(localized: "กดปุ่มที่แฮนด์")
+            }
+            guard version >= 7 else { return String(localized: "อัปเดตตัวส่งบนจอก่อน") }
+            switch model.keyCheck {
+            case .idle: return String(localized: "โยกจอยทุกทิศ ทิศละ 3 ครั้ง กดปุ่มกลางไฟเลี้ยวค้าง 3 วิ แล้วกดส่งผลตรวจ")
+            case .working: return String(localized: "กำลังส่งผลตรวจ")
+            case .sent: return String(localized: "ส่งผลตรวจแล้ว ขอบคุณ")
+            case .kept: return String(localized: "ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
+            }
         case .connected(.unsupported):
             return String(localized: "ซอฟต์แวร์จอไม่รองรับ")
         case .connected:
@@ -167,7 +176,7 @@ struct HandlebarSetupView: View {
             if let backup = model.backup { BackupCard(backup: backup) }
         case .tryIt:
             VStack(spacing: 10) {
-                ButtonLegend(buttons: model.dashModel?.pad.buttons ?? HandlebarKey.Button.allCases,
+                ButtonLegend(buttons: model.dashModel?.pad.buttons ?? HandlebarKey.Button.classic,
                              lastKey: model.lastKey, presses: model.presses)
                 if let raw = model.unknownRaw {
                     // a switch the app cannot name yet: the code is what the team needs to add it
@@ -203,6 +212,19 @@ struct HandlebarSetupView: View {
                     .buttonStyle(VehicleActionStyle())
                 Button("ไม่ใช่ตอนนี้") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
+            case .tryIt where model.checksJoystick && model.dashCanWatch:
+                switch model.keyCheck {
+                case .idle, .kept:
+                    Button("ส่งผลตรวจให้ทีม") { model.sendKeyCheck() }
+                        .buttonStyle(VehicleActionStyle())
+                    Button("เสร็จสิ้น") { dismiss() }
+                        .buttonStyle(SetupSecondaryButtonStyle())
+                case .working:
+                    ProgressView().frame(height: 52)
+                case .sent:
+                    Button("เสร็จสิ้น") { dismiss() }
+                        .buttonStyle(VehicleActionStyle())
+                }
             case .tryIt, .removed:
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
@@ -596,7 +618,7 @@ private struct BackupCard: View {
 struct ButtonLegend: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The buttons this bike has (the V1 switch has no OK).
-    var buttons: [HandlebarKey.Button] = HandlebarKey.Button.allCases
+    var buttons: [HandlebarKey.Button] = HandlebarKey.Button.classic
     var lastKey: HandlebarKey?
     var presses = 0
     /// Bumped by the settings screen after a change, to read the mapping again.
@@ -616,6 +638,10 @@ struct ButtonLegend: View {
                 // a gesture left unused is not worth a row, except SET held: say why it is off
                 let action = HandlebarMapping.action(button, gesture)
                 if action == .none && !(button == .set && gesture == .long) { return nil }
+                // the joystick held does what a push does: one row for both
+                if button.isDirection && gesture == .long && action == HandlebarMapping.action(button, .short) {
+                    return nil
+                }
                 return Row(button: button, gesture: gesture)
             }
         }
@@ -650,11 +676,16 @@ struct ButtonLegend: View {
 
     private func isLast(_ row: Row) -> Bool {
         guard let lastKey, lastKey.button == row.button else { return false }
-        return lastKey.press == .long ? row.gesture == .long : row.gesture == .short
+        let gesture: HandlebarGesture = lastKey.press == .long ? .long : .short
+        if row.gesture == gesture { return true }
+        // a held joystick lights its push row when held has no row of its own
+        return gesture == .long && row.gesture == .short && !rows.contains(Row(button: row.button, gesture: .long))
     }
 
     static func name(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> String {
-        "\(button.rawValue) \(gesture.title)"
+        // a push of the joystick reads as just its way
+        if button.isDirection && gesture == .short { return button.title }
+        return "\(button.title) \(gesture.title)"
     }
 }
 

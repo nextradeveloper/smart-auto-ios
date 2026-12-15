@@ -16,6 +16,13 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(DashKeyMessage(line: "PROFILES 3"), .profiles(3))
         XCTAssertNil(DashKeyMessage(line: "PROFILES -1"))
         XCTAssertNil(DashKeyMessage(line: "PROFILES x"))
+        XCTAssertEqual(DashKeyMessage(line: "KEY UP SHORT"), .key(HandlebarKey(button: .up, press: .short)))
+        XCTAssertEqual(DashKeyMessage(line: "KEY RIGHT LONG"), .key(HandlebarKey(button: .right, press: .long)))
+        // zt_keyd 7, to a phone that asked WATCH
+        XCTAssertEqual(DashKeyMessage(line: "WATCHING fields 41 inputs 2"), .watch("WATCHING fields 41 inputs 2"))
+        XCTAssertEqual(DashKeyMessage(line: "FIELD 23 0100 00"), .watch("FIELD 23 0100 00"))
+        XCTAssertEqual(DashKeyMessage(line: "INPUT 1 1 103 1"), .watch("INPUT 1 1 103 1"))
+        XCTAssertNil(DashKeyMessage(line: "FIELD"))
         XCTAssertNil(DashKeyMessage(line: "KEY MODE SHORT"))
         XCTAssertNil(DashKeyMessage(line: "STATUS fine"))
         XCTAssertNil(DashKeyMessage(line: "RAW zz"))
@@ -44,6 +51,61 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "handlebar.action.mod.long"))
         XCTAssertEqual(HandlebarAction.previous.control, .knobPrevious)
         XCTAssertNil(HandlebarAction.none.control)
+    }
+
+    /// The joystick works as on add-on CarPlay modules: OK held takes it, up and down step,
+    /// OK picks, left goes back. Other switches keep OK held for back.
+    func testJoystickDefaults() {
+        func action(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> HandlebarAction {
+            HandlebarMapping.defaultAction(button, gesture, joystick: true)
+        }
+        XCTAssertEqual(action(.ok, .long), .controlMode)
+        XCTAssertEqual(action(.ok, .short), .select)
+        XCTAssertEqual(action(.up, .short), .previous)
+        XCTAssertEqual(action(.down, .long), .next)
+        XCTAssertEqual(action(.left, .short), .back)
+        XCTAssertEqual(action(.right, .short), .right)
+        XCTAssertEqual(action(.up, .double), .none)
+        XCTAssertEqual(HandlebarMapping.defaultAction(.ok, .long, joystick: false), .back)
+        XCTAssertNil(HandlebarAction.controlMode.control)
+        XCTAssertEqual(HandlebarAction.right.control, .nudgeRight)
+        XCTAssertEqual(HandlebarAction.up.control, .nudgeUp)
+    }
+
+    func testJoystickReachesCarPlayOnlyOnceTaken() {
+        let router = HandlebarRouter()
+        router.usesControlMode = true
+        router.actionFor = { HandlebarMapping.defaultAction($0, $1, joystick: true) }
+        var actions: [HandlebarAction] = [], left: [HandlebarKey.Button] = [], modes: [Bool] = []
+        router.onAction = { _, _, action in actions.append(action) }
+        router.onLeftToDash = { button, _ in left.append(button) }
+        router.onControlMode = { modes.append($0) }
+        func press(_ button: HandlebarKey.Button, _ press: HandlebarKey.Press = .short) {
+            router.receive(.key(HandlebarKey(button: button, press: press)))
+        }
+
+        press(.down)                       // the dash's own until taken
+        XCTAssertEqual(left, [.down])
+        XCTAssertEqual(actions, [])
+        press(.ok, .long)
+        XCTAssertEqual(modes, [true])
+        press(.down); press(.ok); press(.left)
+        XCTAssertEqual(actions, [.next, .select, .back])
+        press(.ok, .long)                  // given back
+        XCTAssertEqual(modes, [true, false])
+        press(.up)
+        XCTAssertEqual(left, [.down, .up])
+        press(.ok, .long)
+        router.reset()                     // a new ride starts with the dash
+        XCTAssertFalse(router.controlling)
+
+        // other switches: no mode, every press goes to CarPlay
+        let plain = HandlebarRouter()
+        plain.actionFor = { _, _ in .next }
+        var count = 0
+        plain.onAction = { _, _, _ in count += 1 }
+        plain.receive(.key(HandlebarKey(button: .mod, press: .short)))
+        XCTAssertEqual(count, 1)
     }
 
     func testDoublePressIsToldFromTwoSingles() {

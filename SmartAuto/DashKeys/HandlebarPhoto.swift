@@ -36,7 +36,10 @@ enum HandlebarPhoto: String, CaseIterable {
         switch (self, button) {
         case (.v1, .set): rect = CGRect(x: 1190, y: 495, width: 198, height: 84)
         case (.v1, .mod): rect = CGRect(x: 1182, y: 742, width: 198, height: 84)
-        case (.v2, .ok), (.okFuel, .ok): rect = CGRect(x: 793, y: 1021, width: 108, height: 106)
+        // the joystick: pushed any way or pressed in
+        case (.v2, .ok), (.okFuel, .ok), (.v2, .up), (.v2, .down), (.v2, .left), (.v2, .right),
+             (.okFuel, .up), (.okFuel, .down), (.okFuel, .left), (.okFuel, .right):
+            rect = CGRect(x: 793, y: 1021, width: 108, height: 106)
         case (.x150, .set): rect = CGRect(x: 266, y: 128, width: 192, height: 169)
         case (.x150, .mod): rect = CGRect(x: 266, y: 307, width: 192, height: 160)
         default: return nil

@@ -4,9 +4,18 @@ import Foundation
 enum HandlebarAction: String, CaseIterable, Identifiable, Codable {
     case none
     case next, previous, select, back, home
+    case up, down, left, right
     case playPause, nextTrack, previousTrack, siri
+    /// Joystick bikes: hands the joystick to CarPlay or back to the dash, as add-on CarPlay
+    /// modules for these bikes do.
+    case controlMode
 
     var id: String { rawValue }
+
+    /// What the rider can choose for their bike: the control mode only where it applies.
+    static var choices: [HandlebarAction] {
+        allCases.filter { $0 != .controlMode || HandlebarMapping.joystick }
+    }
 
     var control: CarPlayControl? {
         switch self {
@@ -16,10 +25,15 @@ enum HandlebarAction: String, CaseIterable, Identifiable, Codable {
         case .select: .select
         case .back: .back
         case .home: .home
+        case .up: .nudgeUp
+        case .down: .nudgeDown
+        case .left: .nudgeLeft
+        case .right: .nudgeRight
         case .playPause: .playPause
         case .nextTrack: .next
         case .previousTrack: .previous
         case .siri: .siri
+        case .controlMode: nil
         }
     }
 
@@ -31,14 +45,19 @@ enum HandlebarAction: String, CaseIterable, Identifiable, Codable {
         case .select: String(localized: "เลือก")
         case .back: String(localized: "ย้อนกลับ")
         case .home: String(localized: "หน้าหลัก CarPlay")
+        case .up: String(localized: "เลื่อนขึ้น")
+        case .down: String(localized: "เลื่อนลง")
+        case .left: String(localized: "เลื่อนซ้าย")
+        case .right: String(localized: "เลื่อนขวา")
         case .playPause: String(localized: "เล่น/หยุดเพลง")
         case .nextTrack: String(localized: "เพลงถัดไป")
         case .previousTrack: String(localized: "เพลงก่อนหน้า")
         case .siri: "Siri"
+        case .controlMode: String(localized: "เปิด/ปิดคุม CarPlay")
         }
     }
 
-    var symbol: String { control?.symbol ?? "minus" }
+    var symbol: String { self == .controlMode ? "dpad" : control?.symbol ?? "minus" }
 }
 
 /// How the button was pressed. The dash tells short from long; a double press is two short
@@ -62,10 +81,17 @@ enum HandlebarGesture: String, CaseIterable, Identifiable, Codable {
 enum HandlebarMapping {
     private static let prefix = "handlebar.action."
 
+    /// Whether the rider's bike has the joystick switch.
+    static var joystick: Bool { DashModel.saved?.pad == .joystick }
+
     /// MOD steps through the list both ways, SET (V1) or OK (V2) picks, two quick SETs go back.
-    /// SET held stays off: the dash opens its own settings menu then.
-    static func defaultAction(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> HandlebarAction {
+    /// SET held stays off: the dash opens its own settings menu then. The joystick works as on
+    /// add-on CarPlay modules: OK held takes it for CarPlay (and gives it back), up and down step
+    /// through the list, OK picks, left goes back.
+    static func defaultAction(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture,
+                              joystick: Bool = HandlebarMapping.joystick) -> HandlebarAction {
         switch (button, gesture) {
+        case (.ok, .long) where joystick: .controlMode
         case (.mod, .short): .next
         case (.mod, .long): .previous
         case (.mod, .double): .none
@@ -75,6 +101,11 @@ enum HandlebarMapping {
         case (.ok, .short): .select
         case (.ok, .long): .back
         case (.ok, .double): .none
+        case (.up, .double), (.down, .double), (.left, .double), (.right, .double): .none
+        case (.up, _): .previous
+        case (.down, _): .next
+        case (.left, _): .back
+        case (.right, _): .right
         }
     }
 
@@ -192,6 +223,16 @@ struct HandlebarGate {
 final class HandlebarRouter {
     var onAction: ((HandlebarKey.Button, HandlebarGesture, HandlebarAction) -> Void)?
     var onIgnored: ((HandlebarKey, String) -> Void)?
+    /// A press left to the dash: the joystick is not taken for CarPlay.
+    var onLeftToDash: ((HandlebarKey.Button, HandlebarGesture) -> Void)?
+    var onControlMode: ((Bool) -> Void)?
+
+    /// Joystick bikes: the joystick works the dash until the rider takes it for CarPlay.
+    var usesControlMode = false
+    /// Whether the joystick works CarPlay now. Off at the start of every ride.
+    private(set) var controlling = false
+    /// The rider's mapping; tests give their own.
+    var actionFor: (HandlebarKey.Button, HandlebarGesture) -> HandlebarAction = { HandlebarMapping.action($0, $1) }
 
     private var reader = HandlebarGestureReader()
     private var gate = HandlebarGate()
@@ -219,11 +260,20 @@ final class HandlebarRouter {
         timer = nil
         reader = HandlebarGestureReader()
         gate = HandlebarGate()
+        controlling = false
     }
 
     private func emit(_ gestures: [HandlebarGestureReader.Gesture]) {
         for gesture in gestures {
-            onAction?(gesture.button, gesture.gesture, HandlebarMapping.action(gesture.button, gesture.gesture))
+            let action = actionFor(gesture.button, gesture.gesture)
+            if usesControlMode && action == .controlMode {
+                controlling.toggle()
+                onControlMode?(controlling)
+            } else if usesControlMode && !controlling {
+                onLeftToDash?(gesture.button, gesture.gesture)
+            } else {
+                onAction?(gesture.button, gesture.gesture, action)
+            }
         }
         timer?.cancel()
         timer = nil

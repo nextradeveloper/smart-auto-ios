@@ -12,7 +12,7 @@ struct HandlebarMappingView: View {
                 Section {
                     ForEach(HandlebarGesture.allCases) { gesture in
                         Picker(selection: binding(button, gesture)) {
-                            ForEach(HandlebarAction.allCases) { action in
+                            ForEach(HandlebarAction.choices) { action in
                                 Label(action.title, systemImage: action.symbol).tag(action)
                             }
                         } label: {
@@ -21,7 +21,7 @@ struct HandlebarMappingView: View {
                         .pickerStyle(.menu)
                     }
                 } header: {
-                    Text(String(localized: "ปุ่ม \(button.rawValue)"))
+                    Text(button.isDirection ? button.title : String(localized: "ปุ่ม \(button.rawValue)"))
                 } footer: {
                     footer(button)
                 }
