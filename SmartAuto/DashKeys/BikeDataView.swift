@@ -7,11 +7,11 @@ struct BikeDataView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @EnvironmentObject private var model: ZontesAppModel
     @ObservedObject private var store = BikeDataStore.shared
-    @StateObject private var live = HandlebarKeysMonitor()
+    @StateObject private var live = BikeDataLive()
     @AppStorage("tyreUnit") private var unitRaw = PressureUnit.psi.rawValue
     @AppStorage("tyreTargetFront") private var targetFront = TyrePosition.manualKPa
     @AppStorage("tyreTargetRear") private var targetRear = TyrePosition.manualKPa
-    private var installed: Bool { store.profile.installed }
+    @State private var installed = HandlebarKeys.isInstalled
 
     private var unit: PressureUnit { PressureUnit(rawValue: unitRaw) ?? .psi }
 
@@ -19,14 +19,12 @@ struct BikeDataView: View {
         ScrollView {
             VStack(spacing: 18) {
                 TimelineView(.periodic(from: .now, by: 5)) { context in
-                    SourceLine(store: store, installed: installed, needsUpdate: store.profile.needsUpdate, now: context.date)
+                    SourceLine(store: store, installed: installed, needsUpdate: live.needsUpdate, now: context.date)
                 }
                 TyreStage(style: model.vehicleStyle,
                           front: store.reading?.front, rear: store.reading?.rear,
                           targetFront: targetFront, targetRear: targetRear, unit: unit)
-                if !installed || store.profile.needsUpdate || live.link == .connected(.unsupported) {
-                    BikeDataSetupCard()
-                }
+                if !installed || live.needsUpdate { setupCard }
                 WarningLightsPanel(reading: store.reading)
                 metrics
                 targets
@@ -37,10 +35,33 @@ struct BikeDataView: View {
         .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .navigationTitle("ลมยางและข้อมูลรถ")
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: store.generation) { await live.watch() }
+        .onAppear {
+            installed = HandlebarKeys.isInstalled
+            live.watch(installed)
+        }
+        .onDisappear { live.watch(false) }
     }
 
     // MARK: Sections
+
+    private var setupCard: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .foregroundStyle(AppTheme.accent)
+            Text(installed ? "อัปเดตตัวส่งบนจอ" : "ติดตั้งตัวส่งบนจอ")
+                .font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            NavigationLink {
+                HandlebarKeysView()
+            } label: {
+                Text(installed ? "อัปเดต" : "ติดตั้ง")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(14)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: AppTheme.cornerRadius, style: .continuous))
+    }
 
     private var metrics: some View {
         let reading = store.reading
@@ -107,6 +128,31 @@ struct BikeDataView: View {
         if volts >= 12.4 { return .green }
         if volts >= 12.0 { return .orange }
         return .red
+    }
+}
+
+/// Listens to the dash while the page is open, unless CarPlay already does.
+@MainActor
+final class BikeDataLive: ObservableObject {
+    @Published private(set) var needsUpdate = false
+    private var client: DashKeyClient?
+
+    nonisolated init() {}
+
+    func watch(_ on: Bool) {
+        client?.stop()
+        client = nil
+        guard on else { return }
+        let client = DashKeyClient()
+        let feed = BikeDataFeed()
+        var check = DashKeyUpdateCheck()
+        client.onMessage = { [weak self] message in
+            check.receive(message)
+            if self?.needsUpdate != check.needsUpdate { self?.needsUpdate = check.needsUpdate }
+            feed.receive(message)
+        }
+        client.start()
+        self.client = client
     }
 }
 

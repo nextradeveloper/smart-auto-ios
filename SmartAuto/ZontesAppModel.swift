@@ -7,7 +7,6 @@ final class ZontesAppModel: ObservableObject {
     @Published private(set) var vehicle: VehicleSnapshot? {
         didSet {
             guard oldValue?.carCode != vehicle?.carCode else { return }
-            BikeDataStore.shared.selectVehicle(vehicle?.carCode)
             selectedStyle = vehicle.flatMap { VehicleStyleStore.load(pke: $0.carCode) }
         }
     }
@@ -32,7 +31,6 @@ final class ZontesAppModel: ObservableObject {
         self.session = session
         self.vehicleLoader = vehicleLoader
         self.sessionClearer = sessionClearer
-        BikeDataStore.shared.selectVehicle(session?.carCode)
         if let session, session.isBluetoothOnly {
             vehicle = .bluetoothOnly(session)
             selectedStyle = VehicleStyleStore.load(pke: session.carCode)
@@ -57,7 +55,6 @@ final class ZontesAppModel: ObservableObject {
             let newSession = try await ZontesAPI.shared.login(account: account, password: password)
             try ZontesSessionStore.save(newSession)
             session = newSession
-            BikeDataStore.shared.selectVehicle(newSession.carCode)
             busyText = String(localized: "กำลังโหลดข้อมูลรถ…")
             await refresh()
         } catch {
@@ -126,7 +123,6 @@ final class ZontesAppModel: ObservableObject {
                 }
                 if failure == .missingVehicle {
                     vehicle = nil
-                    BikeDataStore.shared.selectVehicle(nil)
                     hasNoVehicle = true
                     return
                 }
@@ -226,7 +222,6 @@ final class ZontesAppModel: ObservableObject {
         sessionClearer()
         session = nil
         vehicle = nil
-        BikeDataStore.shared.selectVehicle(nil)
         hasNoVehicle = false
         message = nil
     }

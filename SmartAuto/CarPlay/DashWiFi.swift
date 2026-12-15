@@ -81,7 +81,7 @@ enum DashWiFi {
     /// bike is in range). iOS asks the rider once to allow it; after that the network is saved like
     /// one joined in Settings and rejoined by itself.
     @discardableResult
-    static func join(ssid: String?, password: String, forSetup: Bool = false) async throws -> String {
+    static func join(ssid: String?, password: String) async throws -> String {
         if let current = await currentSSID(), matches(current, target: ssid),
            ReceiverConfiguration.wifiIPv4Address() != nil {
             return current
@@ -95,9 +95,7 @@ enum DashWiFi {
             configuration = NEHotspotConfiguration(ssidPrefix: ssidPrefix, passphrase: password, isWEP: false)
         }
         configuration.joinOnce = false
-        let label = forSetup ? String(localized: "Wi-Fi ของรถ")
-            : (ssid ?? String(localized: "Wi-Fi ของรถ (\(String(describing: ssidPrefix))…)"))
-        let tag = forSetup ? "DASH_SETUP" : "CARPLAY"
+        let label = ssid ?? String(localized: "Wi-Fi ของรถ (\(String(describing: ssidPrefix))…)")
         // How long each stage takes, for the ride log: iOS's join, the network's name showing,
         // the dash's DHCP address. The bike's Wi-Fi has no internet, and iOS checks for it.
         let began = Date()
@@ -109,20 +107,15 @@ enum DashWiFi {
                 }
             }
         } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain {
-            if forSetup { EventLog.record(tag, "Wi-Fi join hotspot=\(error.code)") }
             switch NEHotspotConfigurationError(rawValue: error.code) ?? .unknown {
             case .alreadyAssociated: break
-            case .userDenied where forSetup: throw DashSetupWiFi.Failure.joinDenied
             case .userDenied: throw ZontesError.message(String(localized: "ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\""))
             case .invalidWPAPassphrase, .invalid:
-                if forSetup { throw DashSetupWiFi.Failure.invalidCredentials }
                 throw ZontesError.message(String(localized: "รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง"))
-            default:
-                if forSetup { throw SetupJoinError(code: error.code) }
-                throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
+            default: throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
             }
         }
-        EventLog.record(tag, "Wi-Fi join: iOS accepted the network after \(elapsed()).")
+        EventLog.record("CARPLAY", "Wi-Fi join: iOS accepted the network after \(elapsed()).")
         // apply reports success even when the password is wrong or the dash is off: check that the
         // phone really is on the network before going on.
         var current: String?
@@ -132,25 +125,18 @@ enum DashWiFi {
             if let current, matches(current, target: ssid) {
                 if !sawName {
                     sawName = true
-                    EventLog.record(tag, "Wi-Fi join: on \(forSetup ? "dash" : current) after \(elapsed()); waiting for its address.")
+                    EventLog.record("CARPLAY", "Wi-Fi join: on \(current) after \(elapsed()); waiting for its address.")
                 }
                 if ReceiverConfiguration.wifiIPv4Address() != nil {
-                    EventLog.record(tag, "Wi-Fi join: address from the dash after \(elapsed()).")
+                    EventLog.record("CARPLAY", "Wi-Fi join: address from the dash after \(elapsed()).")
                     return current
                 }
             }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
-        EventLog.record(tag, "Wi-Fi join: gave up after \(elapsed()) (\(forSetup ? "setup" : current ?? "no Wi-Fi")).")
+        EventLog.record("CARPLAY", "Wi-Fi join: gave up after \(elapsed()) (\(current ?? "no Wi-Fi")).")
         if let current, matches(current, target: ssid) {
-            if forSetup { throw DashSetupWiFi.Failure.noAddress }
             throw ZontesError.message(String(localized: "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)"))
-        }
-        // A failed setup attempt must not forget a previously configured CarPlay network.
-        if forSetup {
-            if current?.isEmpty != false { throw DashSetupWiFi.Failure.networkNameUnavailable }
-            if let current, isDash(current) { throw DashSetupWiFi.Failure.otherBike }
-            throw DashSetupWiFi.Failure.joinTimedOut
         }
         // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
         if let ssid {
@@ -168,9 +154,14 @@ enum DashWiFi {
     static func gatewayIsDash(timeout: TimeInterval = 2) async -> Bool {
         guard let host = DashLocator.wifiGatewayGuess(),
               let port = NWEndpoint.Port(rawValue: AppConstants.easyConnPort) else { return false }
-        let parameters = NWParameters.tcp
-        parameters.requiredInterfaceType = .wifi
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: parameters)
+        let tcp = NWProtocolTCP.Options()
+        tcp.connectionTimeout = Int(timeout)
+        tcp.noDelay = true
+        // Not tied to the Wi-Fi interface: on some dashes (368G ETC 2026) iOS calls a Wi-Fi-only
+        // path "down" while the plain route to the dash works. A home router refuses this port; the
+        // dash accepts it. Other waiting (ENETDOWN and the like) keeps trying until the deadline.
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: port,
+                                      using: ClusterShell.parameters(tcp))
         let queue = DispatchQueue(label: "smartauto.dashcheck")
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             // Every callback below runs on `queue`, so `answered` needs no lock.
@@ -184,19 +175,13 @@ enum DashWiFi {
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready: finish(true)
-                case .failed, .cancelled: finish(false)
+                case .failed, .cancelled: finish(false) // refused, no route, no permission
+                case .waiting(.posix(.ECONNREFUSED)): finish(false) // a router, not a dash
                 default: break
                 }
             }
             connection.start(queue: queue)
             queue.asyncAfter(deadline: .now() + timeout) { finish(false) }
-        }
-    }
-
-    struct SetupJoinError: LocalizedError {
-        let code: Int
-        var errorDescription: String? {
-            String(localized: "iPhone ต่อ Wi-Fi ของรถไม่ได้ (รหัส \(code)) ลองเลือก Wi-Fi ของรถจากการตั้งค่า iPhone")
         }
     }
 

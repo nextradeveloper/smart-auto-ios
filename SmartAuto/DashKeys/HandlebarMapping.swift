@@ -75,11 +75,6 @@ enum HandlebarMapping {
         case (.ok, .short): .select
         case (.ok, .long): .back
         case (.ok, .double): .none
-        case (.up, .short): .previous
-        case (.down, .short): .next
-        case (.left, .short): .back
-        case (.right, .short): .home
-        case (.up, _), (.down, _), (.left, _), (.right, _): .none
         }
     }
 
@@ -203,8 +198,6 @@ final class HandlebarRouter {
     private var timer: DispatchWorkItem?
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-
-    var allowsPairedButton: Bool { gate.allows(at: now) }
 
     func receive(_ message: DashKeyMessage) {
         switch message {

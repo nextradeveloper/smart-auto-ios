@@ -1,122 +1,83 @@
-# การทดสอบปุ่มแฮนด์บนจอแต่ละรุ่น
+# Handlebar buttons and bike data: which dashes
 
-## ภาพแฮนด์ซ้ายและการจับคู่ปุ่ม
+One way in: **zt_keyd**, a small read-only program the app installs on the dash over telnet
+(port 23). It reads the buttons (field 0x17), the page shown and the bike's values from the
+dashboard program's memory and serves them on TCP 7790. Source, profiles and tests live in the
+Zontes project, `tools/zt_keyd`.
 
-หน้าตัวอย่างและหน้าตั้งค่าปุ่มใช้ผังปุ่มเดียวกันตามรุ่นที่เลือก เลขหน้าในตารางนับจากหน้าแรกของไฟล์ PDF ใน[ศูนย์คู่มือ Zontes ประเทศไทย](https://www.zontes.co.th/owner-manual-zontes/)
+zt_keyd 6 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
+are built on the same parser framework, linked at different addresses; `gen_profiles.py` finds
+each build's addresses from its report and checks them through the build's own vtables and
+relocations. On the bike zt_keyd compares the running Launcher's code with each profile and reads
+nothing unless one matches in full.
 
-| รุ่น | ปุ่มที่ใช้ | หน้าคู่มือ |
-|---|---|---|
-| 368G V1 | SET ด้านบนและ MOD ด้านล่าง | [23](https://www.zontes.co.th/wp-content/uploads/2025/05/Owner-manual-Users-Manual-368G.pdf#page=23) |
-| 368G ETC (2026) หรือ V2 | จอย OK ห้าทิศทาง | [16](https://www.zontes.co.th/wp-content/uploads/2026/03/Owner-Manual-368-G%EF%BC%88ETC%EF%BC%892026.pdf#page=16) |
-| 368D | SET และ MODE | [16](https://www.zontes.co.th/wp-content/uploads/2025/07/Owner-Manual-368D.pdf#page=16) |
-| 368K | SET และ Mode | [16](https://www.zontes.co.th/wp-content/uploads/2025/06/Owner-manual-Users-Manual-368K.pdf#page=16) |
-| 350D | SET และ MOD | [13](https://www.zontes.co.th/wp-content/uploads/2025/05/Owner-manual-Users-Manual-350D.pdf#page=13) |
-| 350E | SET และ MOD | [22](https://www.zontes.co.th/wp-content/uploads/2025/05/Owner-manual-Users-Manual-350E.pdf#page=22) |
-| 150X | สวิตช์กระดกด้านซ้ายบน ครึ่งบน SET ครึ่งล่าง MOD | [16](https://www.zontes.co.th/wp-content/uploads/2026/05/Owner-Manual-150X-TH.pdf#page=16) |
-| 368E ETC | จอย OK ห้าทิศทาง ภาพสวิตช์มีปุ่ม FUEL ด้านบน | [14](https://www.zontes.co.th/wp-content/uploads/2026/11/Owner-Manual-368E-ETC.pdf#page=14) |
-| 703F | จอย OK ห้าทิศทาง ภาพสวิตช์มีปุ่ม FUEL ด้านบน | [18](https://www.zontes.co.th/wp-content/uploads/2026/12/Owner-Manual-Zontes-703-ETC.pdf#page=18) |
-
-สำหรับรถที่มีจอย OK ให้ใช้จอยด้านล่างเท่านั้น ปุ่ม SET ด้านบนเป็นของระบบควบคุมความเร็ว ภาพในแอปเป็นภาพประกอบตามตำแหน่งปุ่มในคู่มือ รุ่นที่ใช้แผงแบบเดียวกันใช้ภาพร่วมกัน
-
-1. จอดรถและเปิด CarPlay ให้ภาพขึ้นจอ เลือกรุ่นให้ตรงกับรถ แล้วเข้า **จอรถ › ปุ่มแฮนด์คุม CarPlay › ตั้งค่าปุ่มแฮนด์** แล้วแตะ **เริ่มสอนปุ่ม** สำหรับ 368G V1 ให้เลือก **ทดลองปุ่มผ่าน EasyConn**
-2. เลือก **ปุ่มที่จะสอน** กดตามภาพแล้วปล่อย แตะ **พร้อมกดซ้ำ** แล้วกดปุ่มเดิมอีกครั้ง เมื่อแอปรับรหัสตรงกันให้แตะ **ใช้ปุ่มนี้** จะเริ่มที่ทิศใดก็ได้
-3. ถ้าบางปุ่มเงียบ ลองเลือกปุ่มอื่น หรือไปตั้งหน้าที่เฉพาะปุ่มที่ยืนยันแล้วได้ทันที เลือกหน้าที่แล้วกดปุ่มจริงเพื่อตรวจว่าคำสั่งตรงใจ ระหว่างสอนและตรวจคำสั่ง แอปจะไม่ส่งคำสั่งไปยัง CarPlay
-4. แตะ **บันทึกสำหรับรถคันนี้** เพื่อเก็บชุดใหม่แทนชุดเดิมใน iPhone แยกตามรถที่เลือก หากยังไม่มีรถในบัญชี ใช้ชั่วคราวได้ การปิดก่อนบันทึกไม่เปลี่ยนชุดเดิม
-
-แอปจำรหัสและจังหวะที่รับได้จาก EasyConn หรือตัวส่งที่พร้อมใช้งาน เลือกได้หนึ่งช่องทางต่อชุดเพื่อป้องกันคำสั่งซ้ำ การสอนปุ่มไม่ติดตั้งซอฟต์แวร์ลงจอ ไม่อ่านไฟล์โปรแกรมหน้าปัด และไม่ส่งรายงาน แอปหยุดส่งไฟล์ค้างของรุ่นก่อนโดยเก็บไฟล์เดิมไว้ การเห็นภาพ CarPlay อย่างเดียวยังยืนยันการรับปุ่มไม่ได้
-
-## ทดลอง 368G V1 โดยยังใช้ตัวส่งเดิมได้
-
-เปิด CarPlay ให้ภาพขึ้นจอก่อน เลือก 368G V1 แล้วแตะ **ทดลองปุ่มผ่าน EasyConn › เริ่มสอนปุ่ม** กด MOD และ SET สั้น ๆ ตามคำแนะนำ ไม่ต้องถอดตัวส่งเดิมออก ตัวเลขในหน้าสอนนับแยกระหว่างสัญญาณ EasyConn กับตัวส่งเดิมผ่าน Wi-Fi เฉพาะการกดสั้นที่แอปได้รับในหน้าฉายภาพเท่านั้นที่ใช้ฝึกได้
-
-- ถ้าเห็นเฉพาะตัวส่งเดิม ให้ปิดหน้าทดลอง ค่าปุ่มเดิมยังอยู่
-- เมื่อยืนยันปุ่ม EasyConn ได้ ให้เลือกหน้าที่ ลองกดตรวจคำสั่ง แล้วจึงบันทึก ชุดใหม่ใช้เฉพาะปุ่มที่ยืนยันแล้วและหยุดคำสั่งปุ่มจากตัวส่งเดิมเพื่อป้องกันการสั่งซ้ำ ข้อมูลรถยังใช้ช่องทางเดิม
-- เลือก **กลับไปใช้ปุ่มแบบเดิม** ที่หน้าปุ่มแฮนด์ได้แม้ไม่ได้เชื่อมต่อรถ ไม่ต้องถอนหรือติดตั้งโปรแกรมลงจอเพื่อทดลอง
-
-## ดูรหัสสด
-
-ถ้าจอมีตัวส่งเดิมทำงานอยู่แล้ว รุ่น 368D และ 368K จะเริ่มสอนผ่าน Wi-Fi ได้เมื่อได้รับ MOD หรือ SET แบบกดสั้นจริง ส่วน 368G ETC (2026) ใช้เฉพาะ OK กลางเมื่อช่องทางเดิมส่ง OK มา จังหวะที่ตรวจพบก่อนเริ่มสอนไม่นับเป็นการยืนยัน เมื่อเข้าสู่เมนูจอ ให้รอจนออกจากเมนูแล้วจึงลองใหม่ การเชื่อมต่อใหม่ต้องตรวจสัญญาณใหม่ทุกครั้ง ตัวส่งที่ระบุรุ่นและ EasyConn ยังสอนจอยได้ห้าทิศตามสัญญาณที่ได้รับ
-
-การรับปุ่มจากตัวส่งเดิมไม่ได้เปลี่ยนสิทธิ์การติดตั้ง รุ่นที่มีเพียงรายงานและรุ่นที่เคยตรวจไม่ผ่านยังต้องใช้ผลตรวจแยกต่างหาก ชื่อรุ่นใน ZIP และรหัสไฟล์ที่ตรงกันไม่ยืนยันชนิดสวิตช์บนรถ
-
-จอดรถแล้วเปิด **จอรถ › ปุ่มแฮนด์คุม CarPlay** ดูแถว **ปุ่มล่าสุด** ขณะกดและปล่อยปุ่มนำทาง หากตัวส่งบนจอพร้อมผ่าน Wi-Fi ของรถ แอปอ่านได้ก่อนเริ่ม CarPlay หากมีเพียง EasyConn ต้องเปิด CarPlay และรอจนเชื่อมต่อแล้ว แอปใช้การเชื่อมต่อของ CarPlay แทนตัวอ่านหน้าตั้งค่าทันทีที่เชื่อมต่อสำเร็จ
-
-- ตัวส่งที่แจ้งรุ่นตรงกับรถและพร้อมรับปุ่มสามารถใช้สอนผ่าน Wi-Fi ได้ การกดตอนสอนจะไม่สั่ง CarPlay กรณีตัวส่งเดิมของ V1 ใช้เมนูเดิม
-- รหัส RAW ที่แสดงเป็นค่าสุดท้ายที่ไม่ใช่ศูนย์ เพื่อให้อ่านทันหลังปล่อยปุ่ม แอปแยกค่าเหล่านี้ออกจากการนับคำสั่งและการบันทึกหน้าที่ ปิดหน้าแล้วค่าตัวอย่างจะถูกล้าง การดูสดไม่เริ่มส่งรายงาน
-- [คลิปตัวอย่าง](https://www.facebook.com/reel/2206374473611832) แสดงการสอนรหัส 0x10 และ 0x01 เพื่อสลับข้อมูลหน้าปัด ช่องทางส่งรหัสและเวอร์ชันซอฟต์แวร์ของรถในคลิปยังไม่ได้รับการยืนยัน จึงไม่กำหนดหน้าที่ตามตัวเลขนี้
-- ใน Zontes Smart 1.12 ที่ตรวจบนเครื่อง ตัวรับ ECP_C2P_SEND_BTN_EVENT_TO_PHONE อ่าน code และ type จากข้อความ EasyConn ส่วน EcBridge ส่งต่อให้ MultifunctionKey เฉพาะจังหวะที่รองรับ รหัสตัวเลขของรีโมต BLE ใน BleDispatcher เป็นอีกบริบทหนึ่ง ตัวเลขที่ตรงกันจึงระบุช่องทางไม่ได้
-
-## ถ้าจอไม่ส่งปุ่ม
-
-เมื่อรอ 4 วินาที แอปจะแจ้งว่ายังไม่ได้รับปุ่ม ผู้ใช้เลือกปุ่มอื่น หยุดโดยไม่บันทึก หรือรอต่อได้ หากมีข้อมูลว่าเมนูรถรับปุ่มอยู่ รุ่นไม่ตรง หรือรูปแบบสัญญาณยังไม่รองรับ แอปจะบอกตามสิ่งที่ตรวจพบ การตอบรับสถานะ การส่งภาพ และค่า RAW ไม่ใช้เป็นคำสั่ง
-
-จากรายงานเดิมถึง 14 ธันวาคม 2569 เวลา 17:21 น. บิลด์ 148 มี 23 รายงาน ผู้ใช้ยืนยันรวม 88 ขั้น มีข้อความตอบรับสถานะแอป 536 ครั้ง ยังไม่พบเหตุการณ์ปุ่มหรือค่า RAW ในขั้นที่บันทึก แบ่งเป็น 368G ETC 11 รายงาน 368D 4 รายงาน 368K 3 รายงาน 368E ETC 3 รายงาน และ 150X 2 รายงาน รุ่นมาจากตัวเลือกในแอปและอาจมีการส่งซ้ำ จึงยังระบุจำนวนรถจริงหรือความสามารถของจอทุกเวอร์ชันไม่ได้
-
-## ตัวส่งปุ่มฝั่งจอที่กำลังทดสอบ
-
-สำหรับ 368G V1, 368D และ 368K มี [ไลบรารีรับเหตุการณ์ MODE และ SET จากโฮสต์](../tools/dash_sender/DK.md) แล้ว โฮสต์ต้องยืนยันรุ่น ระบุรหัสปุ่มของรุ่นนั้น รับสถานะการกดและสิทธิ์ควบคุม และจัดการส่งผ่าน EasyConn ตัวเชื่อมรองรับเฉพาะการกดสั้น เมื่อมีเหตุการณ์ระบุชื่อปุ่ม แอปจะเตือนถ้ากดปุ่มไม่ตรงกับภาพ รหัสที่ไม่ได้ระบุชื่อยังต้องสอนและยืนยันบนเครื่อง
-
-ทดสอบบน Linux ARM64 จำลองด้วย ID ปุ่มสมมติคนละชุด กด 200 ครั้งต่อรุ่น ผ่านการทดสอบส่งข้อมูลจำลองจาก C ผ่าน Go ไปยังโค้ด Swift บน Windows ยังไม่มี SDK จอจริง แพ็กเกจที่ติดตั้งจาก iPhone ได้ หรือผลยืนยันการส่งปุ่มผ่าน EasyConn จากจอทั้งสามรุ่น
-
-[ตัวส่งสำหรับ Linux และไลบรารี C](../tools/dash_sender/README.md) มีผังปุ่มทั้ง 9 รุ่นข้างต้น ต้องเชื่อมกับเหตุการณ์ปุ่มที่ซอฟต์แวร์จออนุญาตและทดสอบกับรถแต่ละรุ่นก่อนเปิดใช้จริง การทดสอบจำลองยืนยันเฉพาะเส้นทางส่งและรับปุ่ม การมีไฟล์รายงานหรือเปิดพอร์ตได้ยังยืนยันไม่ได้ว่าปุ่มบนรถส่งเหตุการณ์เข้ามาแล้ว
-
-เมื่อมี `buttonSourceModel` และ `buttonSourceVersion` ให้อ่านเป็นข้อมูลจากตัวส่งปุ่มอย่างเดียว แยกจาก `senderVersion` ของตัวส่งเดิม หากรุ่นที่จอแจ้งไม่ตรงกับรุ่นที่เลือก แอปจะไม่ใช้ปุ่มจากตัวส่งนั้นควบคุม CarPlay
-
-## วิธีอ่านผลจากไฟล์ที่ได้รับในบิลด์ 148 และก่อนหน้า
-
-ใน 368G V1 ที่ทดสอบ จอเดิมไม่ส่ง MOD และ SET ผ่าน EasyConn แอปจึงใช้ตัวส่งบนจอเป็นช่องทางหลัก ตรวจสถานะตัวส่งในไฟล์ diagnostics.json ก่อน
-
-| ผลที่เห็น | การตีความ |
-|---|---|
-| not_checked | ยังยืนยันเครือข่ายรถไม่ได้ ตรวจ failedStep และ failure ก่อน |
-| unconfirmed หรือ connecting ในบิลด์ 143 | ยังไม่ได้รับการยืนยันจากตัวส่งเมื่อจบการตรวจ ดู senderIssue แยกจากผลอ่านจอ |
-| greeting, waiting, searching | ตัวส่งเริ่มตอบแล้ว ยังไม่มีผลยืนยันว่าพร้อมอ่านปุ่ม |
-| model_mismatch | รุ่นที่จอแจ้งไม่ตรงกับรุ่นที่ผู้ใช้เลือก ดูค่า model และ buttonSourceModel |
-| unsupported | ตัวส่งรายงานว่าไม่รู้จักซอฟต์แวร์จอ ตรวจเวอร์ชันตัวส่งและกลุ่ม Launcher |
-| ready | ทดสอบ MOD, SET หรือ OK จากเมนูทดสอบปุ่ม แล้วตรวจผลบนรถจริง |
-
-lastCheck คือผลตรวจที่แอปเคยเก็บไว้ ส่วน senderState คือสิ่งที่สังเกตได้รอบนี้ wifiAction บอกวิธีที่แอปตรวจ Wi-Fi โดยไม่บันทึกชื่อเครือข่าย buttonTestCount นับเฉพาะสัญญาณ EasyConn ถ้าเป็น 0 ให้ดู events ที่มี source เป็น sender หรือ control ด้วย หากไม่มีฟิลด์นี้จะยังสรุปผลทดสอบไม่ได้
-
-ตั้งแต่บิลด์ 145 รายงานเต็มมีชื่อแบบ `<รุ่น>-r3-<รหัสสุ่ม>.zip` เก็บ info.txt, launcher.json, launcher.parts และ diagnostics.json ส่วนรายงานที่อ่านได้บางส่วนใช้ `<รุ่น>-diag-r3-<รหัสสุ่ม>.zip` เก็บผลใน diagnostics.json รวมถึงข้อมูลระบบที่อ่านสำเร็จก่อนขาดการเชื่อมต่อ รหัสสุ่มใช้เฉพาะรอบที่ผู้ใช้เลือกส่ง การส่งไฟล์ค้างใช้รหัสเดิม จึงเก็บรายงาน r2 และไฟล์เก่าไว้เปรียบเทียบได้
-
-ใน `buttonTrial.steps` ให้ดู `prompt` ควบคู่กับ `confirmed` และ `events` รายงานใหม่ต้องมีค่า true ครบทุกขั้น ในรายงานเก่าค่า false คือข้าม หากไม่มีค่าแปลว่าหยุดกลางขั้น ข้อมูลเวลานับจากเริ่มลองปุ่ม สัญญาณแยกตาม EasyConn และตัวส่งปุ่ม เก็บไม่เกิน 32 เหตุการณ์ต่อขั้นและนับส่วนเกินใน `dropped` การกดที่ผู้ใช้ยืนยันแต่ไม่มีเหตุการณ์ไม่ได้พิสูจน์ว่าจอทั้งรุ่นไม่รองรับ ตรวจ `outcome` และสถานะการเชื่อมต่อร่วมด้วย
-
-แอปเก็บสำเนาผลลองปุ่มไว้ชั่วคราวก่อนอ่านจอ หาก iOS หยุดแอปกลางทาง แอปจะกู้ผลที่มีเมื่อเปิดครั้งถัดไป ขณะเก็บรายงานไม่มีการติดตั้งซอฟต์แวร์หรือเปลี่ยนระบบจอ
-
-## ตรวจการสอนปุ่มสำหรับ 368D, 368K และ 368G ETC (2026)
-
-โหมดรหัสนำทางใช้กับตัวส่งรุ่นทดลอง ดูค่า `controlLayout` กับเหตุการณ์ `source = control` ในรายงานที่ผู้ใช้เลือกส่ง ค่ารหัสที่แอปได้รับเป็นรหัสปุ่มนำทางของแอปจอ แอปไม่เดาว่ารหัสใดเป็น MOD หรือ SET จากรุ่นรถ
-
-1. ตรวจว่าเมื่อกดตามภาพ แอปไม่สั่ง CarPlay ระหว่างสอน เมื่อยืนยันปุ่มเดิมซ้ำและบันทึกแล้ว ให้ตรวจว่าหนึ่งการกดได้หนึ่งคำสั่งตามที่เลือก
-2. ปิดแล้วเชื่อมต่อใหม่กับรถคันเดิม ตรวจว่าค่าที่บันทึกยังอยู่ เมื่อเปลี่ยนรถหรือเปลี่ยนเลขรุ่นผังต้องไม่เรียกคำสั่งเดิม
-3. ถ้าไม่มีสัญญาณ ให้ตรวจว่าหน้า CarPlay ยังทำงาน หากยังไม่ได้รับสัญญาณ ให้ปิดการตั้งค่า ค่าที่บันทึกก่อนหน้าต้องยังอยู่ และต้องไม่สร้างหรืออัปโหลดไฟล์
-
-## รายงานที่มี buttonTrial.evidenceVersion เท่ากับ 1
-
-- events เก็บข้อความปุ่มที่ถอดได้มากสุด 32 รายการต่อขั้น จังหวะที่สอนไม่ได้มีหมายเหตุใน issues และ dropped นับส่วนเกิน
-- samples เก็บค่า RAW แยกจาก events สูงสุด 32 ค่าต่อขั้น รวมค่า 0 เมื่อมีการส่งมา sampleCount นับทั้งหมด จึงไม่บวกสองกลุ่มเป็นจำนวนครั้งที่กด
-- issues สรุปจำนวนและเวลาครั้งแรกกับครั้งสุดท้ายที่ข้อมูลอ่านไม่ได้ ถูกปฏิเสธ หรือยังไม่รองรับ แอปไม่ส่งเนื้อหาข้อความที่อ่านไม่ได้
-- senderAtStart และ senderAtEnd เป็นสถานะขณะลองปุ่ม ส่วน senderState ใน diagnostics.json วัดระหว่างเก็บข้อมูลหลังจบการลอง
-- appStatusAcks กับ otherAppMessages เป็นจำนวนกิจกรรมบนช่อง EasyConn ที่ส่งถึงแอป ไม่ระบุว่ามาจากปุ่ม หากไม่มีเหตุการณ์ในช่วงนั้น สรุปได้เพียงว่าแอปไม่พบข้อความปุ่มในช่องที่ตรวจ
-
-วิเคราะห์ ZIP บนเครื่องด้วย `python -I -X utf8 tools/review_button_trials.py <โฟลเดอร์รายงาน>` เครื่องมืออ่านเฉพาะ diagnostics.json จัดกลุ่มตามรุ่นที่เลือก บิลด์ และรหัสไฟล์ Launcher ถ้ามี รหัสไฟล์ไม่ยืนยันเลขเวอร์ชันเฟิร์มแวร์ หากรายงานเดิมไม่มีข้อมูลส่วนนี้จะแสดงว่าขาดข้อมูลแทนการเติมค่าเป็นศูนย์
-
-## กลุ่มรายงานที่ได้รับวันที่ 13 ธันวาคม 2026
-
-| MD5 ของ Launcher แบบย่อ | รุ่นที่ผู้ส่งเลือก | ข้อมูลจากรายงาน | สิ่งที่ต้องยืนยันบนรถ |
+| Launcher (md5) | Reported on | Buttons + fields | Tyres, service, altitude |
 |---|---|---|---|
-| 088745f0 | 368G ETC (2026) หรือ V2 | ส่วนที่เก็บมาในบิลด์ 142 ตรงกับต้นฉบับของ V1 ผลตรวจเป็น unknown | ตรวจการรับปุ่ม OK และแต่ละทิศของจอยบนรถจริง |
-| 81a3b48c | 368D | ขนาดไฟล์เท่ากลุ่ม e2c80c3f แต่ข้อมูลที่เก็บมาต่างกัน ผลตรวจเดิมเป็น unsupported | ทดสอบแยกจาก e2c80c3f |
-| bfe15f82 | 368D และ 368G | โค้ดที่เก็บมาตรงกัน ตัวส่งรุ่น 4 รายงานว่าไม่รองรับทั้งคู่ | ทดสอบทั้งสองรุ่นแยกกัน โดยเทียบรหัสและชนิดการกดที่ส่งจากปุ่มจริง |
-| f25364be | 368G | โค้ดต่างจากกลุ่มแรก ตัวส่งรุ่น 4 รายงานว่าไม่รองรับ | บันทึกว่ารถใช้แผงปุ่มแบบใด แล้วทดสอบปุ่มที่มีจริง ยังยืนยันรุ่น V2 จากไฟล์ไม่ได้ |
-| e2c80c3f | 368D และ 368K | โค้ดที่เก็บมาตรงกัน รายงานเก่าไม่มีผลตรวจ อีกไฟล์ระบุ unknown | ทดสอบการส่งปุ่มตรงทั้งสองรุ่น สำหรับ 368D ใช้การตรวจความเข้ากันได้ที่มีอยู่ ส่วน 368K ยังไม่เปิดให้ติดตั้งตัวส่ง |
+| 088745f0, 13c10c55 | 368G (V1, MODE / SET) | yes, used on bikes | yes |
+| bfe15f82, f25364be | 368G (later firmware), one 368D | yes | yes |
+| 81a3b48c, e2c80c3f | 368D, 368K | yes | yes |
+| 58674363 | 368K | yes | yes |
+| e0a133c4 | 368G ETC 2026 = 368E ETC (same dash, OK joystick) | yes | no (its decoder differs) |
 
-## เมื่อจอไม่ส่งปุ่มผ่าน EasyConn
+Tested: every profile against a stand-in at that build's addresses (`test_profiles.py`), and the
+real V1 Launcher in the emulator (`test_zt_keyd.py`). Not yet seen on a bike: which bits the
+368D / 368K / ETC switches set. The button test shows `RAW xx` for that.
 
-รายงาน 350D จากบิลด์ 143 เชื่อมต่อ EasyConn อยู่และนับปุ่มได้ 0 ครั้ง จอปฏิเสธการเชื่อมต่อเพื่ออ่านข้อมูลและการเชื่อมต่อกับตัวส่ง ส่วน 368K ล้มเหลวก่อนเริ่มตรวจตัวส่ง รหัส error_code=0 ในบิลด์นี้ระบุสาเหตุย่อยไม่ได้ ทั้งสองไฟล์เป็นผลตรวจเฉพาะครั้ง จึงยังสรุปรวมทั้งรุ่นไม่ได้
+## Dashes that refuse the installer
 
-แยกบันทึกปัญหา TCP และ Wi-Fi ในกลุ่ม DASH_SETUP ออกจากผลทดสอบปุ่ม ถ้าเชื่อมต่อเพื่อเก็บข้อมูลไม่ได้ ให้ดูขั้นที่ล้มเหลว รหัสข้อผิดพลาด และเวลาที่ใช้ แอปสอนปุ่มได้โดยไม่ต้องผ่านขั้นเก็บข้อมูล
+150X, 350D, 350E, and some 368E ETC dashes: every report so far ended with the dash refusing
+port 23 (ECONNREFUSED) while its Wi-Fi and the projection link worked. With telnet closed nothing
+can be installed. Pressing the buttons during projection sends the phone nothing either (EasyConn
+button events: none in any report). The way forward is another way in:
 
-หากจอไม่ส่งเหตุการณ์ปุ่มซ้ำหลายรอบทั้งที่ภาพยังทำงาน ให้ตรวจว่าผู้ผลิตมีการตั้งค่า เฟิร์มแวร์ หรือช่องทางส่งคำสั่งปุ่มเดิมที่รองรับสำหรับจอรุ่นนั้นหรือไม่ การเปิดหน้าสอนปุ่มเพียงอย่างเดียวไม่ทำให้จอส่งปุ่ม
+1. **Find what else the dash listens on.** The app now offers "send check to team" there: a
+   connect-only scan of a few ports (ssh, adb, alternate telnet, web, RTSP, EasyConn), sent as
+   `<model>-ports-<id>.zip`.
+2. If none is open: a one-time unlock with physical access (the dash's serial console or USB),
+   or a firmware build from ZONTES with telnet on. Once a shell is reachable, the same report
+   (`<model>-fw-<md5>.zip`) gives what `gen_profiles.py` needs.
 
-แยกผลทดสอบตามรุ่นรถจริง แผงปุ่ม เวอร์ชันจอ และเวอร์ชันตัวส่ง ใช้ค่า MD5 สำหรับจัดกลุ่มงานตรวจซ้ำเท่านั้น การติดตั้งยังต้องผ่านการตรวจความเข้ากันได้บนจอจริงทุกครั้ง ชื่อรุ่นในรายงานมาจากตัวเลือกในแอป ไฟล์เก่าที่ไม่มี `buttonTrial` ใช้ยืนยันการกดรายปุ่มไม่ได้
+## The 368G ETC 2026 "network down" failures
+
+44 of 46 setup attempts on that dash failed with posix 50 (ENETDOWN) with Wi-Fi joined and
+projection running. The installer required the Wi-Fi interface (`requiredInterfaceType = .wifi`);
+the projection, which works, sets no interface. The installer and the button link now only
+prohibit cellular.
+
+## Reports
+
+Each Launcher build is reported once: `<model>-fw-<md5>.zip` (info.txt, launcher.json,
+launcher.parts: the program without its theme data). A rider whose dash runs a new build gets
+"new dash software" with a button to send it.
+
+## Supporting a new build or model without an app update
+
+The app takes two things from Supabase (`supabase/dash_config.sql`, run once), fetched whenever
+the phone has internet and kept for the bike's Wi-Fi:
+
+- **Table `dash_models`**: the models the installer lists, their status (works / trial / closed /
+  unknown) and switch (modSet / joystick). Edit rows in Table Editor; the app shows them at its
+  next launch.
+- **Bucket `dash-config`, file `zt_keyd.prof`**: the profiles as a signed text file. zt_keyd 6
+  reads `/etc/zt_keyd.prof` first and falls back to the builds it was made with; the app sends
+  the newest file it has at every install, and offers "update" when the dash cannot read its
+  Launcher and the app has a newer set. A file whose signature is not good is ignored by the app;
+  zt_keyd refuses a damaged one whole and keeps its own profiles.
+
+A new build, from the Zontes project's folder:
+
+    python -I tools/zt_keyd/gen_profiles.py --version <N> bike_backup/Launcher_stock_md5_088745f0 <reports folder>
+    python -I tools/zt_keyd/test_profiles.py
+    python -I tools/zt_keyd/sign_profiles.py sign tools/zt_keyd/zt_keyd.prof %USERPROFILE%\.smartauto\ztprof_ed25519.key
+
+`<N>` is the set number: one more than the one in Supabase now (the first line of
+`zt_keyd.prof`, `ZTPROF 1 <N>`). Upload the signed `zt_keyd.prof` to Storage › dash-config,
+replacing the old one, then set the model's status in `dash_models`. Copy it into the app's
+`ztkeyd/` too, so the next app version carries it.
+
+The signing key is `%USERPROFILE%\.smartauto\ztprof_ed25519.key` on the developer's PC. Keep a
+copy offline: without it no new file can be signed for this app (a new key needs an app update
+with its public key in `DashConfig.profilesKey`). Never commit or upload it.
+
+A change to zt_keyd itself (a new field, a different switch) still needs an app update: the app
+carries the program.

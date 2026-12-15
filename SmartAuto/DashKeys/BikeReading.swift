@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// What the dash knows of the bike, from zt_keyd 3's DATA line (Zontes project:
@@ -219,37 +218,7 @@ final class BikeDataStore: ObservableObject {
     /// When a zt_keyd that sends DATA was last heard from (it says ALIVE every 5 s).
     @Published private(set) var heard: Date?
 
-    /// Never associate the old phone-wide cache with a bike on a guess.
-    @Published private(set) var generation = UUID()
-    @Published private(set) var profile = Profile()
-    @Published var forwardedButtons = ForwardedButtonSession()
-    private var vehicle: String?
-    private var liveSource: UUID?
-
-    struct Profile: Codable, Equatable {
-        var modelID: String?
-        var installed = false
-        var senderVersion: Int?
-        var launcher: String?
-        // Optional so profiles saved before direct button mapping still decode.
-        var forwardedActions: [String: HandlebarAction]?
-        var pairedButtons: PairedButtons?
-        // Older builds can still decode the profile when they don't know the new input case.
-        var learnedControls: PairedButtons?
-
-        mutating func setBindings(_ bindings: PairedButtons?) {
-            pairedButtons = bindings?.controlLayout == nil ? bindings : nil
-            learnedControls = bindings?.controlLayout != nil ? bindings : nil
-        }
-
-        var model: DashModel? { DashModel.all.first { $0.id == modelID } }
-        var variant: DashVariant? {
-            guard let model, let launcher else { return nil }
-            return DashVariant(model: model, checksum: launcher)
-        }
-        var needsUpdate: Bool { senderVersion.map { $0 < DashKeyClient.currentVersion } ?? false }
-    }
-
+    nonisolated private static let key = "dashBikeReading"
     private struct Saved: Codable {
         var reading: BikeReading
         var updated: Date
@@ -259,202 +228,9 @@ final class BikeDataStore: ObservableObject {
 
     nonisolated init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-    }
-
-    func selectVehicle(_ code: String?) {
-        let code = code?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
-        let next = code.isEmpty ? nil : SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
-        guard next != vehicle else { return }
-        vehicle = next
-        generation = UUID()
-        forwardedButtons = ForwardedButtonSession()
-        liveSource = nil
-        heard = nil
-        let saved = next.flatMap { defaults.data(forKey: "dashBikeReading." + $0) }
-            .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
-        reading = saved?.reading
-        updated = saved?.updated
-        var restored = next.flatMap { defaults.data(forKey: "dashProfile." + $0) }
-            .flatMap { try? JSONDecoder().decode(Profile.self, from: $0) } ?? Profile()
-        // Build 143 offered the same bike under two names. Keep its Launcher and button mappings.
-        if restored.modelID == "368G V2" { restored.modelID = DashModel.g368ETC.id }
-        profile = restored
-    }
-
-    private func saveProfile(_ next: Profile) {
-        guard profile != next else { return }
-        profile = next
-        if let vehicle, let data = try? JSONEncoder().encode(next) {
-            defaults.set(data, forKey: "dashProfile." + vehicle)
-        }
-    }
-
-    func chooseModel(_ model: DashModel) {
-        guard model.id != profile.modelID else { return }
-        if forwardedButtons.pairing != nil { forwardedButtons.finish() }
-        var next = profile
-        next.modelID = model.id
-        next.launcher = nil
-        saveProfile(next)
-    }
-
-    var pairedButtons: PairedButtons? {
-        guard let saved = profile.learnedControls ?? profile.pairedButtons, saved.modelID == profile.modelID,
-              let model = profile.model, model.canPairButtons, !saved.bindings.isEmpty,
-              !model.is368GV1 || saved.onlyEasyConnClicks else { return nil }
-        return saved
-    }
-
-    var canPersistButtons: Bool { vehicle != nil }
-
-    func savePairing(_ id: UUID) -> Bool {
-        guard let model = profile.model, forwardedButtons.canStartPairing(for: model),
-              forwardedButtons.testID == id,
-              let result = forwardedButtons.pairing?.result, result.modelID == profile.modelID,
-              !model.is368GV1 || result.onlyEasyConnClicks,
-              result.bindings.contains(where: { $0.action != .none }) else { return false }
-        var next = profile
-        next.setBindings(result)
-        saveProfile(next)
-        forwardedButtons.finish()
-        return true
-    }
-
-    func setPairedAction(_ action: HandlebarAction, for prompt: DashButtonTrial.Prompt) {
-        guard var paired = pairedButtons, forwardedButtons.testID == nil,
-              let index = paired.bindings.firstIndex(where: { $0.prompt == prompt }) else { return }
-        paired.bindings[index].action = action
-        var next = profile
-        next.setBindings(paired)
-        saveProfile(next)
-    }
-
-    func resetPairing() {
-        var next = profile
-        next.setBindings(nil)
-        saveProfile(next)
-    }
-
-    func action(for button: ForwardedButton) -> HandlebarAction {
-        profile.forwardedActions?[button.id] ?? button.defaultAction
-    }
-
-    func setAction(_ action: HandlebarAction, for button: ForwardedButton) {
-        var next = profile
-        var actions = next.forwardedActions ?? [:]
-        actions[button.id] = action == button.defaultAction ? nil : action
-        next.forwardedActions = actions.isEmpty ? nil : actions
-        saveProfile(next)
-    }
-
-    func resetForwardedActions() {
-        var next = profile
-        next.forwardedActions = nil
-        saveProfile(next)
-    }
-
-    func observeButton(_ signal: DashButtonTrial.Signal) {
-        if let record = forwardedButtons.surveySignal {
-            record(signal)
-        } else if forwardedButtons.previewID != nil {
-            switch signal {
-            case .appStatusAck, .otherAppMessage: break
-            default: forwardedButtons.show(signal)
-            }
-        }
-    }
-
-    /// Only the visible settings screen owns this route. It can never press a CarPlay control.
-    /// When CarPlay connects its own client takes over and this subscription is ignored.
-    func receivePreview(_ message: DashKeyMessage, id: UUID) {
-        guard !forwardedButtons.connected, forwardedButtons.previewID == id else { return }
-        switch message {
-        case .hello, .buttons, .controls, .status:
-            forwardedButtons.senderStatus(message)
-        case .raw(let value):
-            guard forwardedButtons.directReady(for: profile.model), forwardedButtons.legacyVersion != nil else { return }
-            observeButton(.raw(value))
-        case .key(let key):
-            let model = profile.model
-            forwardedButtons.previewKey(key, model: model, at: ProcessInfo.processInfo.systemUptime)
-        case .mode(let mode):
-            forwardedButtons.previewPage(mode, at: ProcessInfo.processInfo.systemUptime)
-        case .control(let code, let press):
-            guard forwardedButtons.directReady(for: profile.model), forwardedButtons.controlLayout != nil else { return }
-            _ = receiveDisplayControl(code: code, press: press)
-        default: break
-        }
-    }
-
-    /// Only a confirmed short press in this bike's saved layout may drive CarPlay.
-    func receiveDisplayControl(code: UInt16, press: HandlebarKey.Press, allowsControl: Bool = true) -> CarPlayControl? {
-        guard code != 0, let layout = forwardedButtons.controlLayout else { return nil }
-        guard forwardedButtons.acceptsSender(profile: profile.model) else {
-            observeButton(.rejected(.control, .differentModel))
-            return nil
-        }
-        observeButton(.control(code, press))
-        // The instrument page can still report a button. Show it, but never bind or act on it.
-        guard allowsControl else {
-            observeButton(.rejected(.control, .focusBlocked))
-            return nil
-        }
-        if forwardedButtons.testID != nil {
-            if press == .short { forwardedButtons.captureControl(code: code) }
-            return nil
-        }
-        guard forwardedButtons.connected, press == .short else { return nil }
-        return pairedButtons?.control(for: .control(layout: layout, code: code))
-    }
-
-    func receiveForwardedButton(_ button: ForwardedButton, allowsControl: Bool = true) -> CarPlayControl? {
-        guard forwardedButtons.connected else { return nil }
-        guard allowsControl else {
-            observeButton(.rejected(.easyConn, .focusBlocked))
-            return nil
-        }
-        if forwardedButtons.testID != nil {
-            forwardedButtons.capture(button)
-            return nil
-        }
-        if let pairedButtons { return pairedButtons.control(for: .easyConn(button)) }
-        // Before explicit V1 opt-in, the original sender owns navigation when ready.
-        // Otherwise a single press could run both the legacy and projected actions.
-        if profile.model?.is368GV1 == true, forwardedButtons.legacyVersion != nil,
-           forwardedButtons.buttonSourceStatus == .ready { return nil }
-        // A ready button source owns navigation. A mirrored EasyConn press is the same gesture.
-        if forwardedButtons.controlLayout == nil, forwardedButtons.buttonSourceReady,
-           forwardedButtons.acceptsSender(profile: profile.model) {
-            return nil
-        }
-        return action(for: button).control
-    }
-
-    func setInstalled(_ installed: Bool, version: Int? = nil) {
-        var next = profile
-        next.installed = installed
-        next.senderVersion = installed ? version : nil
-        if !installed {
-            liveSource = nil
-            heard = nil
-            generation = UUID()
-        }
-        saveProfile(next)
-    }
-
-    /// Share only check results between matching software variants, never vehicle data.
-    func remember(_ variant: DashVariant, result: DashCompatibility? = nil) {
-        guard profile.modelID == variant.model.id else { return }
-        if let result {
-            defaults.set(result.rawValue, forKey: "dashCheck.\(DashKeyClient.currentVersion).\(variant.reportKey)")
-        }
-        var next = profile
-        next.launcher = variant.checksum
-        saveProfile(next)
-    }
-
-    func compatibility(of variant: DashVariant, sender: Int = DashKeyClient.currentVersion) -> DashCompatibility? {
-        defaults.string(forKey: "dashCheck.\(sender).\(variant.reportKey)").flatMap(DashCompatibility.init(rawValue:))
+        let saved = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        _reading = Published(initialValue: saved?.reading)
+        _updated = Published(initialValue: saved?.updated)
     }
 
     /// Live while the dash is connected: DATA comes only when a value changes, ALIVE every 5 s.
@@ -463,29 +239,19 @@ final class BikeDataStore: ObservableObject {
         return now.timeIntervalSince(heard) < 12
     }
 
-    func markHeard(from source: UUID, at date: Date = Date()) {
-        liveSource = source
+    func markHeard(at date: Date = Date()) {
         heard = date
     }
 
-    func disconnected(_ source: UUID) {
-        guard liveSource == source else { return }
-        liveSource = nil
-        heard = nil
-    }
-
-    @discardableResult
-    func record(_ fields: [String: String], at date: Date = Date(), source: UUID = UUID()) -> Bool {
+    func record(_ fields: [String: String], at date: Date = Date()) {
         let new = BikeReading(fields: fields, at: date)
-        guard new != BikeReading() else { return false }
         let merged = reading.map { $0.merged(with: new) } ?? new
         reading = merged
         updated = date
-        markHeard(from: source, at: date)
-        if let vehicle, let data = try? JSONEncoder().encode(Saved(reading: merged, updated: date)) {
-            defaults.set(data, forKey: "dashBikeReading." + vehicle)
+        heard = date
+        if let data = try? JSONEncoder().encode(Saved(reading: merged, updated: date)) {
+            defaults.set(data, forKey: Self.key)
         }
-        return true
     }
 
     /// The odometer, if the dash gave it within `age` seconds.
@@ -501,52 +267,23 @@ final class BikeDataStore: ObservableObject {
 final class BikeDataFeed {
     private(set) var version: Int?
     private let store: BikeDataStore
-    private let generation: UUID
-    private let source = UUID()
-    private var ready = false
-    private var receivedData = false
 
     init(store: BikeDataStore = .shared) {
         self.store = store
-        generation = store.generation
     }
 
-    var isCurrent: Bool { generation == store.generation }
-
-    func disconnect() {
-        version = nil
-        ready = false
-        receivedData = false
-        store.disconnected(source)
-    }
+    var sendsData: Bool { (version ?? 0) >= BikeDataFeed.firstVersion }
+    static let firstVersion = 3
 
     func receive(_ message: DashKeyMessage) {
-        guard isCurrent else { return }
         switch message {
-        case .buttons, .controls:
-            disconnect()
         case let .hello(version):
-            disconnect()
-            guard (1...DashKeyClient.currentVersion).contains(version) else { return }
             self.version = version
-        case let .status(status):
-            guard let version else { return }
-            ready = status == .ready
-            if ready {
-                // A legacy greeting contains no model or installation receipt.
-                // Keep discovery for the tested V1 and previously installed bikes.
-                if store.profile.installed || store.profile.model?.setup == .tested || store.profile.model == nil {
-                    store.setInstalled(true, version: version)
-                }
-            } else {
-                receivedData = false
-                store.disconnected(source)
-            }
+            if sendsData { store.markHeard() }
         case let .data(fields):
-            guard ready, (version ?? 0) >= 3 else { return }
-            if store.record(fields, source: source) { receivedData = true }
+            store.record(fields)
         default:
-            if receivedData { store.markHeard(from: source) }
+            if sendsData { store.markHeard() }
         }
     }
 }

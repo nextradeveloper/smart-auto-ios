@@ -24108,6 +24108,538 @@
           }
         }
       }
+    },
+    "จอนี้ปิดช่องติดตั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This dash's setup port is closed"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈໍນີ້ປິດຊ່ອງຕິດຕັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port pemasangan paparan ini ditutup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此仪表的安装端口已关闭"
+          }
+        }
+      }
+    },
+    "เปิดสิทธิ์เครือข่ายภายใน (Local Network) ให้ Smart Auto ในการตั้งค่า iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Local Network for Smart Auto in iPhone Settings"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດສິດເຄືອຂ່າຍພາຍໃນ (Local Network) ໃຫ້ Smart Auto ໃນການຕັ້ງຄ່າ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benarkan Rangkaian Setempat (Local Network) untuk Smart Auto dalam Tetapan iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 iPhone 设置中允许 Smart Auto 使用本地网络"
+          }
+        }
+      }
+    },
+    "ทดลอง · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trial · %@"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ທົດລອງ · %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percubaan · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试用 · %@"
+          }
+        }
+      }
+    },
+    "จอย OK": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK joystick"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈອຍ OK"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joystik OK"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK 摇杆"
+          }
+        }
+      }
+    },
+    "จอปิดช่องติดตั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup port closed"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈໍປິດຊ່ອງຕິດຕັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port pemasangan ditutup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装端口已关闭"
+          }
+        }
+      }
+    },
+    "ซอฟต์แวร์จอรุ่นใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New dash software"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຊອບແວຈໍລຸ້ນໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perisian paparan baharu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新版仪表软件"
+          }
+        }
+      }
+    },
+    "จอย OK คุม CarPlay": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The OK joystick controls CarPlay"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈອຍ OK ຄວບຄຸມ CarPlay"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joystik OK mengawal CarPlay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 OK 摇杆控制 CarPlay"
+          }
+        }
+      }
+    },
+    "ยังไม่ได้ติดตั้ง ส่งข้อมูลจอให้ทีมเพื่อรองรับ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing installed. Send the dash data so the team can support it"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຍັງບໍ່ໄດ້ຕິດຕັ້ງ ສົ່ງຂໍ້ມູນຈໍໃຫ້ທີມເພື່ອຮອງຮັບ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum dipasang. Hantar data paparan kepada pasukan untuk sokongan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装。请将仪表数据发送给团队以获得支持"
+          }
+        }
+      }
+    },
+    "ติดตั้งไม่ได้จนกว่าจะเปิดช่องนี้ ส่งผลตรวจให้ทีมหาทางอื่น": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't install until this port opens. Send the check so the team can find another way"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕິດຕັ້ງບໍ່ໄດ້ຈົນກວ່າຈະເປີດຊ່ອງນີ້ ສົ່ງຜົນກວດໃຫ້ທີມຫາທາງອື່ນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak boleh dipasang sehingga port ini dibuka. Hantar hasil semakan supaya pasukan mencari cara lain"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此端口打开前无法安装。请发送检测结果，让团队寻找其他方法"
+          }
+        }
+      }
+    },
+    "ส่งผลตรวจแล้ว ขอบคุณ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check sent. Thank you"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສົ່ງຜົນກວດແລ້ວ ຂອບໃຈ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hasil semakan dihantar. Terima kasih"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测结果已发送，谢谢"
+          }
+        }
+      }
+    },
+    "ส่งข้อมูลจอ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send dash data"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສົ່ງຂໍ້ມູນຈໍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hantar data paparan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送仪表数据"
+          }
+        }
+      }
+    },
+    "ส่งผลตรวจให้ทีม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send check to team"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສົ່ງຜົນກວດໃຫ້ທີມ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hantar semakan kepada pasukan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送检测结果"
+          }
+        }
+      }
+    },
+    "ชื่อไฟล์รายงานไม่ถูกต้อง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid report file name"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຊື່ໄຟລ໌ລາຍງານບໍ່ຖືກຕ້ອງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nama fail laporan tidak sah"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告文件名无效"
+          }
+        }
+      }
+    },
+    "ตรวจรุ่นจอไม่สำเร็จ ลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check the dash model. Try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກວດລຸ້ນຈໍບໍ່ສຳເລັດ ລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal menyemak model paparan. Cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表型号检测失败，请重试"
+          }
+        }
+      }
+    },
+    "สำรองข้อมูลไม่สำเร็จ ลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup failed. Try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສຳຮອງຂໍ້ມູນບໍ່ສຳເລັດ ລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandaran gagal. Cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份失败，请重试"
+          }
+        }
+      }
+    },
+    "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install failed. The dash is unchanged"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕິດຕັ້ງບໍ່ສຳເລັດ ຈໍຍັງຄືເດີມ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemasangan gagal. Paparan tidak berubah"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装失败，仪表未作更改"
+          }
+        }
+      }
+    },
+    "ถอนไม่สำเร็จ ลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't remove. Try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຖອນບໍ່ສຳເລັດ ລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal membuang. Cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除失败，请重试"
+          }
+        }
+      }
+    },
+    "ส่งผลตรวจให้ทีมเพื่อหาทางรองรับ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send the check so the team can add support"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສົ່ງຜົນກວດໃຫ້ທີມເພື່ອຫາທາງຮອງຮັບ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hantar semakan supaya pasukan boleh menambah sokongan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送检测结果，让团队添加支持"
+          }
+        }
+      }
+    },
+    "ปุ่มนี้ยังไม่รองรับ (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This button isn't supported yet (%@)"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ປຸ່ມນີ້ຍັງບໍ່ຮອງຮັບ (%@)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Butang ini belum disokong (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持此按键 (%@)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

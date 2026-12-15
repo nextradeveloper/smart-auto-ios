@@ -56,6 +56,8 @@ private struct MainShellView: View {
                 }
                 .onAppear { offerSetup() }
                 .onChange(of: model.vehicle?.carCode) { _ in offerSetup() }
+                // supported models and dash profiles, kept for the bike's Wi-Fi (no internet)
+                .task { await DashConfig.refresh() }
 
             CarPlayTabView(carPlay: carPlay)
                 .tabItem { TabIcon.dash; Text("จอรถ") }

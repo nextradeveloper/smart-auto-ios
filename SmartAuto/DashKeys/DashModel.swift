@@ -1,35 +1,84 @@
 import Foundation
 
-/// The bikes ZONTES Thailand sells, as the handlebar-button installer sees them: which dash each
-/// has, and whether zt_keyd has been built and tested for it. Names match the Thai line-up
-/// (ThaiMotorCatalog), so the rider's chosen colour can pick the model.
+/// The bikes ZONTES Thailand sells, as the handlebar-button installer sees them. Names match the
+/// Thai line-up (ThaiMotorCatalog), so the rider's chosen colour can pick the model.
+///
+/// No model is turned away by name: the installer checks every dash live. zt_keyd reads a dash
+/// only when its dashboard program is one of the builds it knows (zt_keyd_profiles.h in the
+/// Zontes project, made from the riders' dash reports), and a dash that keeps its telnet port
+/// closed gets nothing installed. `status` is only what the reports so far say.
+///
+/// The list itself is kept in Supabase (table dash_models, see DashConfig), so a model can be
+/// added or its status changed without an app update; `bundled` is used until it has been fetched.
 struct DashModel: Identifiable, Hashable {
     /// The Thai line-up's model name.
     let id: String
-    let detail: String
-    /// A model can enter the compatibility check without being a tested installation.
-    /// Only the sender's live verdict permits proceeding to backup on either path.
-    enum Setup: Hashable { case tested, trial, reportOnly }
-    let setup: Setup
-    var canCheck: Bool { setup != .reportOnly }
+    let status: Status
+    let pad: Pad
 
-    /// Local CarPlay bindings are independent of the dashboard software installer.
-    var is368GV1: Bool { id == "368G" }
-    var canPairButtons: Bool { (is368GV1 || setup != .tested) && HandlebarPad(model: self) != nil }
+    enum Status: String, Hashable {
+        /// Installed and used on real bikes.
+        case works
+        /// zt_keyd knows this dash's builds from reports; not yet confirmed on a bike.
+        case trial
+        /// Every report so far: the dash refused the installer's connection.
+        case closed
+        /// No report yet.
+        case unknown
+    }
 
-    static let g368ETC = DashModel(id: "368G ETC (2026)", detail: String(localized: "จอ V2 · จอย OK 5 ทิศทาง"), setup: .reportOnly)
+    /// The left handlebar switch: MOD and SET (V1), or the ETC dash's 5-way joystick.
+    enum Pad: String, Hashable {
+        case modSet, joystick
 
-    static let all: [DashModel] = [
-        DashModel(id: "368G", detail: String(localized: "จอ V1 · ปุ่ม MOD / SET"), setup: .tested),
-        g368ETC,
-        DashModel(id: "368E ETC", detail: "", setup: .reportOnly),
-        DashModel(id: "368K", detail: "", setup: .reportOnly),
-        DashModel(id: "368D", detail: String(localized: "ทดสอบความเข้ากันได้กับจอ · เบต้า"), setup: .trial),
-        DashModel(id: "703F", detail: "", setup: .reportOnly),
-        DashModel(id: "350E", detail: "", setup: .reportOnly),
-        DashModel(id: "350D", detail: "", setup: .reportOnly),
-        DashModel(id: "150X", detail: "", setup: .reportOnly),
+        /// The buttons worth showing for this switch: the V1 switch has no OK.
+        var buttons: [HandlebarKey.Button] {
+            self == .modSet ? [.mod, .set] : HandlebarKey.Button.allCases
+        }
+    }
+
+    /// The buttons of the rider's bike; all of them when the model is not known.
+    static var savedButtons: [HandlebarKey.Button] {
+        saved?.pad.buttons ?? HandlebarKey.Button.allCases
+    }
+
+    var detail: String {
+        let buttons = pad == .joystick ? String(localized: "จอย OK") : "MOD / SET"
+        switch status {
+        case .works: return buttons
+        case .trial: return String(localized: "ทดลอง · \(buttons)")
+        case .closed: return String(localized: "ยังไม่รองรับ")
+        case .unknown: return String(localized: "ยังไม่มีข้อมูล")
+        }
+    }
+
+    /// Supabase's list once fetched, else the app's own.
+    static var all: [DashModel] { DashConfig.models ?? bundled }
+
+    static let bundled: [DashModel] = [
+        DashModel(id: "368G", status: .works, pad: .modSet),
+        // the same ETC dash, sold under two names
+        DashModel(id: "368G ETC (2026)", status: .trial, pad: .joystick),
+        DashModel(id: "368E ETC", status: .trial, pad: .joystick),
+        DashModel(id: "368K", status: .trial, pad: .modSet),
+        DashModel(id: "368D", status: .trial, pad: .modSet),
+        DashModel(id: "703F", status: .unknown, pad: .modSet),
+        DashModel(id: "350E", status: .closed, pad: .modSet),
+        DashModel(id: "350D", status: .closed, pad: .modSet),
+        DashModel(id: "150X", status: .closed, pad: .modSet),
     ]
+
+    private static let savedKey = "dashModel"
+
+    /// The model the rider said they ride, in the first-run set-up or the installer.
+    static var saved: DashModel? {
+        get {
+            UserDefaults.standard.string(forKey: savedKey).flatMap { id in
+                all.first { $0.id == id } ?? bundled.first { $0.id == id }
+            }
+        }
+        set { UserDefaults.standard.set(newValue?.id, forKey: savedKey) }
+    }
 
     /// The model whose colour the rider picked, by the Thai line-up the colour belongs to.
     static func model(of style: MotorStyle?, in catalog: [MotorCategory]) -> DashModel? {
@@ -37,47 +86,5 @@ struct DashModel: Identifiable, Hashable {
               let category = catalog.first(where: { $0.styles.contains { $0.itemCode == style.itemCode } })
         else { return nil }
         return all.first { $0.id == category.name }
-    }
-}
-
-/// The checksum identifies the Launcher file, including any theme. It never grants install access.
-struct DashVariant: Equatable {
-    static let checksumCommand = "md5sum /usr/bin/Launcher"
-    let model: DashModel
-    let checksum: String
-
-    init?(model: DashModel, checksum: String) {
-        guard checksum.utf8.count == 32, checksum.utf8.allSatisfy({
-            (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0)
-        }) else { return nil }
-        self.model = model
-        self.checksum = checksum.lowercased()
-    }
-
-    init?(model: DashModel, output: String) {
-        for line in output.split(whereSeparator: { $0.isNewline }) {
-            let words = line.split(whereSeparator: { $0.isWhitespace })
-            if words.count == 2, words[1] == "/usr/bin/Launcher",
-               let variant = Self(model: model, checksum: String(words[0])) {
-                self = variant
-                return
-            }
-        }
-        return nil
-    }
-
-    var reportKey: String { "\(model.reportKey)-fw-\(checksum)" }
-}
-
-/// The last definitive result for a particular sender build. A new install always checks again.
-enum DashCompatibility: String, Codable {
-    case compatible, unsupported
-
-    init?(verdict: String) {
-        switch verdict {
-        case "OK check": self = .compatible
-        case "FAIL unsupported": self = .unsupported
-        default: return nil
-        }
     }
 }

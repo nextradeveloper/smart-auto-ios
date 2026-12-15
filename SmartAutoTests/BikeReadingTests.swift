@@ -82,7 +82,6 @@ final class BikeReadingTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "BikeReadingTests"))
         defaults.removePersistentDomain(forName: "BikeReadingTests")
         let store = BikeDataStore(defaults: defaults)
-        store.selectVehicle("bike-a")
         let ride = Date(timeIntervalSince1970: 1_000)
         store.record(["odo": "123460", "tpf": "230", "ttf": "82", "tpr": "250", "ttr": "85"], at: ride)
         // parked: the tyre sensors stop reporting, the odometer is still there
@@ -96,137 +95,23 @@ final class BikeReadingTests: XCTestCase {
         XCTAssertNil(store.recentOdometer(within: 1800, now: ride.addingTimeInterval(4000)))
 
         let again = BikeDataStore(defaults: defaults)
-        again.selectVehicle("BIKE-A")
         XCTAssertEqual(again.reading, store.reading)
         XCTAssertFalse(again.isLive())   // heard is not kept: nothing is live after a restart
         defaults.removePersistentDomain(forName: "BikeReadingTests")
     }
 
     @MainActor
-    func testOnlyReadyDataIsLiveAndHeartbeatsDoNotReviveOldValues() throws {
+    func testOnlyAVersion3ProgramCountsAsLive() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "BikeReadingFeedTests"))
         defaults.removePersistentDomain(forName: "BikeReadingFeedTests")
         let store = BikeDataStore(defaults: defaults)
         let old = BikeDataFeed(store: store)
         old.receive(.hello(version: 2))
-        old.receive(.status(.ready))
-        XCTAssertTrue(store.profile.installed)
-        XCTAssertTrue(store.profile.needsUpdate)
-        old.receive(.data(["odo": "200"]))
         old.receive(.alive)
         XCTAssertFalse(store.isLive())
         let new = BikeDataFeed(store: store)
         new.receive(.hello(version: 3))
-        new.receive(.status(.ready))
-        new.receive(.alive)
-        XCTAssertFalse(store.isLive())
-        new.receive(.data(["odo": "800"]))
         XCTAssertTrue(store.isLive())
-        new.disconnect()
-        new.receive(.alive)
-        XCTAssertFalse(store.isLive())
-        XCTAssertEqual(store.reading?.odometerKm, 80)
         defaults.removePersistentDomain(forName: "BikeReadingFeedTests")
-    }
-
-    @MainActor
-    func testV2ProfileRestoresAsETCWithoutLosingButtonsOrLauncher() throws {
-        let name = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let store = BikeDataStore(defaults: defaults)
-        store.selectVehicle("my-bike")
-        store.chooseModel(.g368ETC)
-        let key = try XCTUnwrap(defaults.dictionaryRepresentation().keys.first { $0.hasPrefix("dashProfile.") })
-        var old = store.profile
-        old.modelID = "368G V2"
-        old.launcher = "088745f08f76c09d6771476c23bf5c02"
-        old.forwardedActions = ["4359.2": .back]
-        defaults.set(try JSONEncoder().encode(old), forKey: key)
-
-        store.selectVehicle(nil)
-        store.selectVehicle("my-bike")
-        XCTAssertEqual(store.profile.modelID, "368G ETC (2026)")
-        XCTAssertEqual(store.profile.model, .g368ETC)
-        XCTAssertEqual(store.profile.variant?.checksum, old.launcher)
-        XCTAssertEqual(store.profile.forwardedActions, old.forwardedActions)
-        XCTAssertFalse(store.profile.installed)
-    }
-
-    @MainActor
-    func testIndependentBikesAndFreshPhoneDiscovery() throws {
-        let name = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set(true, forKey: "handlebarKeysInstalled")
-        let store = BikeDataStore(defaults: defaults)
-        let model = try XCTUnwrap(DashModel.all.first { $0.id == "368G" })
-        let first = try XCTUnwrap(DashVariant(model: model, checksum: String(repeating: "a", count: 32)))
-        let second = try XCTUnwrap(DashVariant(model: model, checksum: String(repeating: "b", count: 32)))
-        store.selectVehicle("private-a")
-        store.chooseModel(model)
-        store.remember(first, result: .compatible)
-        let feed = BikeDataFeed(store: store)
-        feed.receive(.status(.ready))
-        feed.receive(.hello(version: 4))
-        feed.receive(.status(.unsupported))
-        feed.receive(.data(["odo": "555"]))
-        XCTAssertFalse(store.profile.installed)
-        XCTAssertNil(store.reading)
-        feed.receive(.status(.ready))
-        XCTAssertTrue(store.profile.installed)
-        XCTAssertEqual(store.profile.senderVersion, 4)
-        feed.receive(.data(["odo": "1000", "tpf": "230", "ttf": "80"]))
-        store.selectVehicle("private-b")
-        XCTAssertNil(store.reading)
-        XCTAssertNil(store.updated)
-        XCTAssertFalse(store.isLive())
-        XCTAssertFalse(store.profile.installed)
-        XCTAssertNil(store.profile.model)
-        XCTAssertEqual(store.compatibility(of: first), .compatible)
-        XCTAssertNil(store.compatibility(of: second))
-        XCTAssertNil(store.compatibility(of: first, sender: 99))
-        store.chooseModel(model)
-        store.remember(second, result: .unsupported)
-        store.record(["odo": "9900"])
-        feed.receive(.status(.ready))
-        feed.receive(.data(["odo": "1050"]))
-        XCTAssertEqual(store.reading?.odometerKm, 990)
-        XCTAssertNil(store.reading?.front)
-        XCTAssertFalse(store.profile.installed)
-        store.selectVehicle(" PRIVATE-A ")
-        XCTAssertEqual(store.profile.variant, first)
-        XCTAssertTrue(store.profile.installed)
-        XCTAssertFalse(store.isLive())
-        feed.receive(.data(["odo": "2000"]))
-        XCTAssertEqual(store.reading?.odometerKm, 100)
-        XCTAssertEqual(store.reading?.front?.kPa, 230)
-        store.selectVehicle(nil)
-        XCTAssertNil(store.reading)
-        XCTAssertFalse(store.profile.installed)
-        let again = BikeDataStore(defaults: defaults)
-        again.selectVehicle("private-b")
-        XCTAssertEqual(again.profile.variant, second)
-        XCTAssertEqual(again.compatibility(of: second), .unsupported)
-        XCTAssertEqual(again.reading?.odometerKm, 990)
-        XCTAssertFalse(defaults.dictionaryRepresentation().keys.contains { $0.uppercased().contains("PRIVATE-") })
-    }
-
-    func testSenderRequiresAKnownVersionAndReadyOnEachConnection() {
-        var session = DashSenderSession()
-        XCTAssertFalse(session.accept(.status(.ready)))
-        XCTAssertFalse(session.accept(.hello(version: 0)))
-        XCTAssertFalse(session.accept(.hello(version: DashKeyClient.currentVersion + 1)))
-        XCTAssertTrue(session.accept(.hello(version: 2)))
-        XCTAssertFalse(session.accept(.mode(1)))
-        XCTAssertTrue(session.accept(.status(.ready)))
-        XCTAssertTrue(session.accept(.mode(1)))
-        XCTAssertFalse(session.accept(.data(["odo": "123"])))
-        XCTAssertTrue(session.accept(.hello(version: 4)))
-        XCTAssertFalse(session.accept(.data(["odo": "123"])))
-        XCTAssertTrue(session.accept(.status(.ready)))
-        XCTAssertTrue(session.accept(.data(["odo": "123"])))
-        XCTAssertTrue(session.accept(.status(.unsupported)))
-        XCTAssertFalse(session.accept(.data(["odo": "123"])))
     }
 }

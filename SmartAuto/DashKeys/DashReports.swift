@@ -7,110 +7,141 @@ enum SupabaseProject {
     static let url = URL(string: "https://hhoccgagqcqzxxajncqw.supabase.co")!
     static let publishableKey = "sb_publishable_KWhL71r9eRjYwF2dJMYt9A_xJoQ_UsG"
 
-    static func request(_ path: String, method: String = "GET") -> URLRequest {
-        var request = URLRequest(url: url.appendingPathComponent(path), timeoutInterval: 60)
+    static func request(_ path: String, method: String = "GET", query: [URLQueryItem] = []) -> URLRequest {
+        var address = url.appendingPathComponent(path)
+        if !query.isEmpty, var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) {
+            parts.queryItems = query
+            address = parts.url ?? address
+        }
+        var request = URLRequest(url: address, timeoutInterval: 60)
         request.httpMethod = method
         request.setValue(publishableKey, forHTTPHeaderField: "apikey")
         return request
     }
 }
 
-/// Offline compatibility with saved files from earlier releases. Local pairing
-/// never reads, queues, recovers or uploads a report.
+/// Dash reports in Supabase Storage (bucket dash-reports), each under its own name: one per
+/// dashboard-program build (`<model>-fw-<md5>`), so a firmware update is reported again, and the
+/// port checks of dashes that refuse the installer. A report that could not be sent (the phone
+/// had no internet on the bike's Wi-Fi) waits in Documents/DashReports/<name>.zip until it is.
 enum DashReports {
+    enum Outcome: Equatable {
+        case sent
+        /// A report by this name is in already.
+        case alreadyHave
+    }
+
     static var folder: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DashReports", isDirectory: true)
     }
 
-    static let schema = 3
-
-    /// Staging stays outside the upload queue until the final report exists.
-    static func staging(in folder: URL) -> URL {
-        folder.appendingPathComponent("InProgress", isDirectory: true)
+    /// The names of the reports in already, without ".zip".
+    static func collected() async throws -> Set<String> {
+        var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{}".utf8)
+        request.timeoutInterval = 10
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
+              let names = try JSONSerialization.jsonObject(with: data) as? [String]
+        else { throw URLError(.badServerResponse) }
+        return Set(names)
     }
 
-    /// Explicit recovery for legacy archives only.
-    static func recoverInterrupted(in folder: URL = DashReports.folder) {
-        let files = FileManager.default
-        guard let drafts = try? files.contentsOfDirectory(at: staging(in: folder), includingPropertiesForKeys: nil),
-              let queued = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        let completed = Set(queued.compactMap { Report(file: $0)?.key })
-        for draft in drafts {
-            guard let report = Report(file: draft), report.key.contains("-diag-r3-") else { continue }
-            let full = report.key.replacingOccurrences(of: "-diag-r3-", with: "-r3-")
-            if completed.contains(full) || completed.contains(report.key) {
-                try? files.removeItem(at: draft)
-            } else {
-                try? files.moveItem(at: draft, to: folder.appendingPathComponent(draft.lastPathComponent))
-            }
+    /// What the bucket's policy takes (supabase/dash_reports.sql): ASCII letters and digits in
+    /// parts joined by single dashes.
+    static func isValidName(_ name: String) -> Bool {
+        let parts = name.split(separator: "-", omittingEmptySubsequences: false)
+        return !parts.isEmpty && parts.allSatisfy { part in
+            !part.isEmpty && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
         }
     }
 
-    /// Build 143 could queue or upload a 368G ETC report under the V2 label.
-    static func canonicalKey(_ key: String) -> String {
-        let legacy = "368G-V2"
-        guard key == legacy || key.hasPrefix(legacy + "-") else { return key }
-        return "\(DashModel.g368ETC.reportKey)\(key.dropFirst(legacy.count))"
-    }
-
-    struct Report {
-        let file: URL
-        let model: DashModel
-        let key: String
-
-        /// Keep pre-upgrade reports deliverable without assigning them a guessed version.
-        init?(file: URL) {
-            guard file.pathExtension == "zip" else { return nil }
-            let name = file.deletingPathExtension().lastPathComponent
-            guard name.hasPrefix("dash-"), name.count > 21,
-                  String(name.suffix(16)).range(of: #"^-[0-9]{8}-[0-9]{6}$"#, options: .regularExpression) != nil
-            else { return nil }
-            let key = DashReports.canonicalKey(String(name.dropFirst(5).dropLast(16)))
-            let session = key.components(separatedBy: "-r3-")
-            if session.count > 1 {
-                guard session.count == 2, session[1].range(of: #"^[0-9a-f]{32}$"#, options: .regularExpression) != nil,
-                      let model = DashModel.all.first(where: { session[0] == $0.reportKey || session[0] == $0.reportKey + "-diag" })
-                else { return nil }
-                self.model = model
-                self.file = file
-                self.key = key
-                return
-            }
-            let diagnostic = key.components(separatedBy: "-diag-r2-")
-            if diagnostic.count == 2 {
-                guard let model = DashModel.all.first(where: { $0.reportKey == diagnostic[0] }),
-                      diagnostic[1].range(of: #"^[0-9]+-[A-Za-z0-9]{1,64}$"#, options: .regularExpression) != nil
-                else { return nil }
-                self.model = model
-                self.file = file
-                self.key = key
-                return
-            }
-            let versioned = key.hasSuffix("-r2")
-            let parts = (versioned ? String(key.dropLast(3)) : key).components(separatedBy: "-fw-")
-            guard let model = DashModel.all.first(where: { $0.reportKey == parts[0] }) else { return nil }
-            if parts.count == 1 && !versioned {
-                self.key = model.reportKey
-            } else if parts.count == 2, let variant = DashVariant(model: model, checksum: parts[1]) {
-                self.key = versioned ? variant.reportKey + "-r2" : variant.reportKey
-            } else { return nil }
-            self.model = model
-            self.file = file
+    /// Sends Documents/DashReports/<name>.zip as <name>.zip.
+    static func upload(_ file: URL) async throws -> Outcome {
+        let name = file.deletingPathExtension().lastPathComponent
+        guard isValidName(name) else { throw SetupError(String(localized: "ชื่อไฟล์รายงานไม่ถูกต้อง")) }
+        var request = SupabaseProject.request("storage/v1/object/dash-reports/\(name).zip", method: "POST")
+        request.setValue("application/zip", forHTTPHeaderField: "Content-Type")
+        request.setValue("false", forHTTPHeaderField: "x-upsert")
+        request.timeoutInterval = 180
+        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if (200 ... 299).contains(http.statusCode) { return .sent }
+        // Storage answers a taken name with "Duplicate" (409, sometimes inside a 400)
+        let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let error = "\(body["error"] ?? "") \(body["statusCode"] ?? "") \(body["message"] ?? "")"
+        if http.statusCode == 409 || error.contains("Duplicate") || error.contains("409") || error.contains("already exists") {
+            return .alreadyHave
         }
+        throw SetupError(String(localized: "ส่งข้อมูลไม่สำเร็จ (\(http.statusCode))"))
     }
 
-    static func pending() -> [Report] {
+    /// Reports kept on the phone that have not gone out yet.
+    static func pending() -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.compactMap(Report.init(file:))
+        return files.filter { $0.pathExtension == "zip" && isValidName($0.deletingPathExtension().lastPathComponent) }
+    }
+
+    /// Sends what waits; one Supabase has already is dropped too.
+    @discardableResult
+    static func sendPending() async -> Int {
+        var sent = 0
+        for file in pending() {
+            guard let outcome = try? await upload(file) else { continue }
+            try? FileManager.default.removeItem(at: file)
+            if outcome == .sent { sent += 1 }
+        }
+        return sent
+    }
+
+    /// Documents/DashReports/<name>.zip holding `files`, zipped by the system: a folder read
+    /// "for uploading" comes back as a .zip.
+    static func pack(name: String, files: [String: Data]) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (file, data) in files {
+            try data.write(to: folder.appendingPathComponent(file))
+        }
+        var zipped: URL?
+        var copyError: Error?
+        var coordinationError: NSError?
+        let destination = self.folder.appendingPathComponent(name + ".zip")
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &coordinationError) { zip in
+            do {
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.copyItem(at: zip, to: destination)
+                zipped = destination
+            } catch {
+                copyError = error
+            }
+        }
+        if let error = (coordinationError as Error?) ?? copyError { throw error }
+        guard let zipped else { throw SetupError(String(localized: "รวมไฟล์ไม่สำเร็จ")) }
+        return zipped
+    }
+
+    /// A short random part for names that must not collide between riders.
+    static func uniquePart() -> String {
+        String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
     }
 }
 
 extension DashModel {
-    /// The report's name in Supabase: letters, digits and dashes ("368G ETC (2026)" → 368G-ETC-2026).
+    /// The model in report names: letters, digits and dashes ("368G ETC (2026)" → 368G-ETC-2026).
     var reportKey: String {
         id.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map(String.init)
             .joined(separator: "-")
+    }
+
+    /// The report of one dashboard-program build, by the md5 of /usr/bin/Launcher.
+    func reportName(build md5: String?) -> String {
+        if let md5, md5.count == 32, md5.allSatisfy(\.isHexDigit) { return "\(reportKey)-fw-\(md5.lowercased())" }
+        return "\(reportKey)-\(DashReports.uniquePart())"
     }
 }

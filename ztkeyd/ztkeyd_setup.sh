@@ -4,21 +4,25 @@
 #   sh ztkeyd_setup.sh check      can zt_keyd read this cluster's Launcher? (reads only)
 #   sh ztkeyd_setup.sh backup     record what is there now (always before install)
 #   sh ztkeyd_setup.sh install    needs a backup, and zt_keyd + S97ztkeyd + md5.txt in $SRC
+#                                 (and zt_keyd.prof, the newest profiles the app has, if any)
 #   sh ztkeyd_setup.sh status
 #   sh ztkeyd_setup.sh remove     puts everything back as the backup recorded it
 #
-# Everything install adds: /usr/bin/zt_keyd and /etc/init.d/S97ztkeyd. It
-# changes no file that was there before: not the Launcher (which is also the
-# dashboard theme), not another init script. remove deletes exactly those two
-# files. The last line is "OK <command>" or "FAIL <reason>".
+# Everything install adds: /usr/bin/zt_keyd, /etc/init.d/S97ztkeyd and
+# /etc/zt_keyd.prof. It changes no file that was there before: not the Launcher
+# (which is also the dashboard theme), not another init script. remove deletes
+# exactly those files. The last line is "OK <command>" or "FAIL <reason>".
 BAK=/data/bootbak/ztkeyd
 BIN=/usr/bin/zt_keyd
 INIT=/etc/init.d/S97ztkeyd
+PROF=/etc/zt_keyd.prof
 SRC=${ZT_SRC:-/tmp/ztkeyd}
 
 fail() { echo "FAIL $*"; exit 1; }
 md5() { md5sum < "$1" | cut -d' ' -f1; }
-installed() { [ -e $BIN ] || [ -e $INIT ]; }
+installed() { [ -e $BIN ] || [ -e $INIT ] || [ -e $PROF ]; }
+# zt_keyd's profile option when the app sent a profile file
+profile_opt() { [ -s $SRC/zt_keyd.prof ] && echo "-f $SRC/zt_keyd.prof"; }
 stop_daemon() {
     for p in $(pidof zt_keyd); do kill $p; done
     for _ in 1 2 3 4 5; do pidof zt_keyd > /dev/null || return 0; sleep 1; done
@@ -35,10 +39,10 @@ case "$1" in
 check)
     [ -s $SRC/zt_keyd ] || fail "$SRC/zt_keyd missing"
     chmod 755 $SRC/zt_keyd
-    out=$($SRC/zt_keyd -c 2>&1); code=$?
+    out=$($SRC/zt_keyd $(profile_opt) -c 2>&1); code=$?
     if [ $code -eq 126 ] || [ $code -eq 127 ]; then   # /tmp may not allow running programs
         mkdir -p $BAK && cp $SRC/zt_keyd $BAK/zt_keyd.check && chmod 755 $BAK/zt_keyd.check
-        out=$($BAK/zt_keyd.check -c 2>&1); code=$?
+        out=$($BAK/zt_keyd.check $(profile_opt) -c 2>&1); code=$?
         rm -f $BAK/zt_keyd.check
     fi
     echo "$out"
@@ -64,7 +68,9 @@ backup)
 install)
     [ -s $BAK/before.txt ] || fail "no backup yet"
     for f in zt_keyd S97ztkeyd md5.txt; do [ -s $SRC/$f ] || fail "$SRC/$f missing"; done
-    for f in zt_keyd S97ztkeyd; do
+    files="zt_keyd S97ztkeyd"
+    [ -s $SRC/zt_keyd.prof ] && files="$files zt_keyd.prof"
+    for f in $files; do
         [ "$(md5 $SRC/$f)" = "$(awk -v f=$f '$2 == f { print $1 }' $SRC/md5.txt)" ] || fail "$f damaged in transfer"
     done
     cp $SRC/zt_keyd $BIN.new && chmod 755 $BIN.new || { rm -f $BIN.new; fail "cannot write $BIN"; }
@@ -74,12 +80,16 @@ install)
     mv -f $BIN.new $BIN || fail "cannot write $BIN"
     cp $SRC/S97ztkeyd $INIT.new && chmod 755 $INIT.new && mv -f $INIT.new $INIT || {
         rm -f $BIN $BIN.new; sync; fail "cannot write $INIT"; }
+    if [ -s $SRC/zt_keyd.prof ]; then
+        cp $SRC/zt_keyd.prof $PROF.new && mv -f $PROF.new $PROF || {
+            rm -f $BIN $INIT $PROF.new; sync; fail "cannot write $PROF"; }
+    fi
     sync
     $INIT start
     sleep 2
     if ! pidof zt_keyd > /dev/null; then
         log=$(tail -n 3 /tmp/zt_keyd.log 2>/dev/null | tr '\n' ' ')
-        rm -f $BIN $INIT; sync
+        rm -f $BIN $INIT $PROF; sync
         fail "zt_keyd did not start, nothing left installed: $log"
     fi
     rm -rf $SRC
@@ -89,6 +99,7 @@ install)
 status)
     if [ -e $BIN ]; then echo "binary $(md5 $BIN)"; else echo "binary none"; fi
     if [ -e $INIT ]; then echo "init $(md5 $INIT)"; else echo "init none"; fi
+    if [ -e $PROF ]; then echo "profiles $(head -n 1 $PROF)"; else echo "profiles none"; fi
     echo "running $(pidof zt_keyd || echo no)"
     [ -s $BAK/before.txt ] && echo "backup yes" || echo "backup no"
     tail -n 5 /tmp/zt_keyd.log 2>/dev/null | sed 's/^/log /'
@@ -97,9 +108,9 @@ status)
 
 remove)
     stop_daemon
-    rm -f $BIN $BIN.new $INIT $INIT.new
+    rm -f $BIN $BIN.new $INIT $INIT.new $PROF $PROF.new
     sync
-    installed && fail "could not remove $BIN / $INIT"
+    installed && fail "could not remove $BIN / $INIT / $PROF"
     # compare the init scripts with the record from before the install
     if [ -s $BAK/before.txt ]; then
         grep -v '^#' $BAK/before.txt | while read sum f; do

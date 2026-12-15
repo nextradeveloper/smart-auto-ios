@@ -1,55 +1,8 @@
 import XCTest
-import UIKit
 @testable import SmartAuto
 
 /// The handlebar buttons through zt_keyd on the dash (TCP 7790) and the installer's pieces.
 final class HandlebarKeysTests: XCTestCase {
-    func testGuideMatchesTheLeftSwitchesInTheThaiManuals() throws {
-        let v1 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G" }))
-        let v2 = try XCTUnwrap(HandlebarPad(model: DashModel.all.first { $0.id == "368G ETC (2026)" }))
-        XCTAssertEqual(v2, .v2)
-        let layouts: [HandlebarPad: Set<String>] = [
-            .v1: ["368G", "368D", "368K", "350D", "350E"],
-            .v2: ["368G ETC (2026)"],
-            .joystickFuel: ["368E ETC", "703F"],
-            .x150: ["150X"]
-        ]
-        for (pad, models) in layouts {
-            XCTAssertEqual(Set(DashModel.all.filter { HandlebarPad(model: $0) == pad }.map(\.id)), models)
-        }
-        for model in DashModel.all {
-            let pad = try XCTUnwrap(HandlebarPad(model: model))
-            let trial = DashButtonTrial(model: model, outcome: .running)
-            let joystick = ["368G ETC (2026)", "368E ETC", "703F"].contains(model.id)
-            XCTAssertEqual(trial.prompts, joystick ? [.ok, .up, .down, .left, .right] : [.mod, .set])
-            if joystick { XCTAssertNil(pad.face(for: .set)) }
-            for prompt in trial.prompts {
-                let face = try XCTUnwrap(pad.face(for: XCTUnwrap(prompt.highlight)))
-                XCTAssertTrue(CGRect(origin: .zero, size: pad.imageSize).contains(face))
-            }
-        }
-        let set = try XCTUnwrap(v1.face(for: .set))
-        let mod = try XCTUnwrap(v1.face(for: .mod))
-        XCTAssertLessThan(set.maxY, mod.minY)
-        XCTAssertNil(v1.face(for: .ok))
-        XCTAssertNil(v2.face(for: .set)) // the V2 SET rocker is cruise control
-        XCTAssertNil(v2.face(for: .mod))
-        let ok = try XCTUnwrap(v2.face(for: .ok))
-        XCTAssertGreaterThan(ok.midX, 627)
-        XCTAssertGreaterThan(ok.midY, 627)
-        let rocker = HandlebarPad.x150
-        let top = try XCTUnwrap(rocker.face(for: .set))
-        let bottom = try XCTUnwrap(rocker.face(for: .mod))
-        XCTAssertLessThan(top.maxY, bottom.minY)
-        XCTAssertLessThan(bottom.maxX, rocker.imageSize.width / 2)
-        XCTAssertNil(rocker.face(for: .ok))
-        for pad in HandlebarPad.allCases {
-            let cg = try XCTUnwrap(UIImage(named: pad.asset)?.cgImage)
-            XCTAssertEqual(cg.width, Int(pad.imageSize.width))
-            XCTAssertEqual(cg.height, Int(pad.imageSize.height))
-        }
-    }
-
     func testParsesWhatZtKeydSays() {
         XCTAssertEqual(DashKeyMessage(line: "ZTKEYD 1"), .hello(version: 1))
         XCTAssertEqual(DashKeyMessage(line: "STATUS ready\r"), .status(.ready))
@@ -59,6 +12,9 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(DashKeyMessage(line: "KEY OK SHORT"), .key(HandlebarKey(button: .ok, press: .short)))
         XCTAssertEqual(DashKeyMessage(line: "RAW 0a"), .raw(0x0A))
         XCTAssertEqual(DashKeyMessage(line: "ALIVE"), .alive)
+        XCTAssertEqual(DashKeyMessage(line: "PROFILES 3"), .profiles(3))
+        XCTAssertNil(DashKeyMessage(line: "PROFILES -1"))
+        XCTAssertNil(DashKeyMessage(line: "PROFILES x"))
         XCTAssertNil(DashKeyMessage(line: "KEY MODE SHORT"))
         XCTAssertNil(DashKeyMessage(line: "STATUS fine"))
         XCTAssertNil(DashKeyMessage(line: "RAW zz"))
@@ -149,6 +105,50 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(second.replies, Data([255, 252, 24]))
     }
 
+    /// A dash that keeps refusing the installer is told apart from a phone that cannot reach it,
+    /// and a connection that waits for the network and then comes up is not given up on.
+    func testRefusedDashIsToldApartFromNoNetwork() {
+        let refused = DashConnectionWait(refusedFor: 0)
+        refused.update(.waiting(.posix(.ECONNREFUSED)))
+        XCTAssertThrowsError(try refused.wait(seconds: 1)) { error in
+            guard let failure = error as? ClusterShell.Failure, case .refused = failure else { return XCTFail("\(error)") }
+        }
+        let down = DashConnectionWait()
+        down.update(.waiting(.posix(.ENETDOWN)))
+        XCTAssertThrowsError(try down.wait(seconds: 0.6)) { error in
+            guard let failure = error as? ClusterShell.Failure, case .network(.some(.posix(.ENETDOWN))) = failure else {
+                return XCTFail("\(error)")
+            }
+        }
+        let settles = DashConnectionWait()
+        settles.update(.waiting(.posix(.ENETDOWN)))
+        settles.update(.ready)
+        XCTAssertNoThrow(try settles.wait(seconds: 1))
+        let denied = DashConnectionWait()
+        denied.fail(.localNetworkDenied)
+        XCTAssertThrowsError(try denied.wait(seconds: 1)) { error in
+            guard let failure = error as? ClusterShell.Failure, case .localNetworkDenied = failure else {
+                return XCTFail("\(error)")
+            }
+        }
+    }
+
+    /// Only a press the app cannot name shows its code; MOD, SET and OK never do.
+    func testOnlyUnknownSwitchesShowTheirCode() {
+        for known: UInt8 in [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x05] {
+            XCTAssertFalse(HandlebarKey.isUnknown(raw: known), String(format: "%02x", known))
+        }
+        for unknown: UInt8 in [0x40, 0x80, 0x03, 0x0C, 0x30] {
+            XCTAssertTrue(HandlebarKey.isUnknown(raw: unknown), String(format: "%02x", unknown))
+        }
+    }
+
+    /// The V1 switch has no OK, so its rider is never shown one.
+    func testButtonsFollowTheSwitch() {
+        XCTAssertEqual(DashModel.Pad.modSet.buttons, [.mod, .set])
+        XCTAssertEqual(DashModel.Pad.joystick.buttons, [.mod, .set, .ok])
+    }
+
     func testReadsTheScriptsAnswers() {
         XCTAssertEqual(HandlebarKeysSetup.verdict("supported: Launcher pid 9, buttons byte 00\nOK check\n"), "OK check")
         XCTAssertEqual(HandlebarKeysSetup.verdict("FAIL no backup yet"), "FAIL no backup yet")
@@ -172,5 +172,35 @@ final class HandlebarKeysTests: XCTestCase {
         let sums = String(decoding: payload.checksums, as: UTF8.self)
         XCTAssertTrue(sums.contains("\(ClusterShell.md5(payload.binary))  zt_keyd\n"))
         XCTAssertTrue(sums.contains("  S97ztkeyd\n"))
+        // the app's own profile file goes along, signed and checked like the rest
+        let profiles = try XCTUnwrap(payload.profiles)
+        XCTAssertTrue(sums.contains("\(ClusterShell.md5(profiles))  zt_keyd.prof\n"))
+        XCTAssertEqual(payload.files.map(\.name), ["zt_keyd", "S97ztkeyd", "ztkeyd_setup.sh", "zt_keyd.prof", "md5.txt"])
+        XCTAssertFalse(profiles.contains(0x0D))
+    }
+
+    func testWithoutProfilesNoneAreListed() {
+        let payload = HandlebarKeysPayload(binary: Data([1]), initScript: Data([2]), setupScript: Data([3]))
+        XCTAssertFalse(String(decoding: payload.checksums, as: UTF8.self).contains("zt_keyd.prof"))
+        XCTAssertEqual(payload.files.map(\.name), ["zt_keyd", "S97ztkeyd", "ztkeyd_setup.sh", "md5.txt"])
+    }
+
+    /// The update is offered when it helps: an older zt_keyd, or a dash it cannot read while the
+    /// app has newer profiles than the dash.
+    func testUpdateOnlyWhenItHelps() {
+        var check = DashKeyUpdateCheck(latestProfiles: 3)
+        XCTAssertFalse(check.needsUpdate)
+        check.receive(.hello(version: 5))
+        XCTAssertTrue(check.needsUpdate)
+        check.receive(.hello(version: DashKeyClient.currentVersion))
+        check.receive(.profiles(1))
+        check.receive(.status(.ready))
+        XCTAssertFalse(check.needsUpdate)
+        check.receive(.status(.unsupported))
+        XCTAssertTrue(check.needsUpdate)
+        check.receive(.hello(version: DashKeyClient.currentVersion))
+        check.receive(.profiles(3))
+        check.receive(.status(.unsupported))
+        XCTAssertFalse(check.needsUpdate)
     }
 }

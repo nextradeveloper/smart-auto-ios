@@ -7,6 +7,13 @@ import Network
 /// them on TCP 7790.
 enum HandlebarKeys {
     static let port: UInt16 = 7790
+    private static let installedKey = "handlebarKeysInstalled"
+
+    /// Set by the installer; CarPlay listens for the buttons only then.
+    static var isInstalled: Bool {
+        get { UserDefaults.standard.bool(forKey: installedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: installedKey) }
+    }
 
     /// The dash, found the way the CarPlay screen finds it.
     static var dashHost: String {
@@ -16,27 +23,19 @@ enum HandlebarKeys {
     }
 }
 
-struct HandlebarKey: Equatable, Codable {
-    enum Button: String, CaseIterable, Codable {
-        case mod = "MOD", set = "SET", ok = "OK"
-        case up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT"
-
-        var isDirection: Bool {
-            switch self {
-            case .up, .down, .left, .right: return true
-            default: return false
-            }
-        }
-
-        static func forModel(_ model: DashModel?) -> [Self] {
-            guard let pad = HandlebarPad(model: model) else { return [.mod, .set, .ok] }
-            return pad.usesJoystick ? [.ok, .up, .down, .left, .right] : [.mod, .set]
-        }
-    }
-    enum Press: String, Codable { case short = "SHORT", long = "LONG" }
+struct HandlebarKey: Equatable {
+    enum Button: String, CaseIterable { case mod = "MOD", set = "SET", ok = "OK" }
+    enum Press: String { case short = "SHORT", long = "LONG" }
 
     let button: Button
     let press: Press
+
+    /// zt_keyd names bits 0-5 of the buttons byte (MOD, SET, OK; 1 short, 2 long each). Any other
+    /// bit, or both bits of a pair, is a switch this app does not know yet.
+    static func isUnknown(raw: UInt8) -> Bool {
+        if (raw & 0xC0) != 0 { return true }
+        return [0, 2, 4].contains { shift in ((raw >> shift) & 0x03) == 0x03 }
+    }
 }
 
 /// zt_keyd's state, as it reports it.
@@ -47,14 +46,12 @@ enum DashKeyStatus: String {
     case unsupported  // a dashboard program zt_keyd does not know: it reads nothing
 }
 
-/// One line from the vehicle data sender or the button-only display source.
+/// One line from zt_keyd.
 enum DashKeyMessage: Equatable {
     case hello(version: Int)
-    /// Dedicated display SDK sender. It never advertises an installed zt_keyd or vehicle telemetry.
-    case buttons(version: Int, model: String)
-    /// Unnamed projection controls never imply a default action.
-    case controls(model: String, layout: UInt16)
-    case control(code: UInt16, press: HandlebarKey.Press)
+    /// The set of the profile file zt_keyd read; 0 when it uses only the builds it was made with
+    /// (zt_keyd 6 and later).
+    case profiles(Int)
     case status(DashKeyStatus)
     case key(HandlebarKey)
     case raw(UInt8)
@@ -67,23 +64,12 @@ enum DashKeyMessage: Equatable {
     init?(line: String) {
         let words = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init)
         switch (words.first ?? "", words.count) {
-        case ("CONTROLS", _):
-            // A malformed greeting must also invalidate any previous session.
-            guard words.count == 4, words[1] == "1", let layout = UInt16(words[3]),
-                  layout != 0, String(layout) == words[3] else {
-                self = .controls(model: "", layout: 0)
-                return
-            }
-            self = .controls(model: words[2], layout: layout)
-        case ("CONTROL", 3):
-            guard let code = UInt16(words[1]), code != 0, String(code) == words[1],
-                  let press = HandlebarKey.Press(rawValue: words[2]) else { return nil }
-            self = .control(code: code, press: press)
-        case ("BUTTONS", 3):
-            self = .buttons(version: Int(words[1]) ?? -1, model: words[2])
         case ("ZTKEYD", 2):
             guard let version = Int(words[1]) else { return nil }
             self = .hello(version: version)
+        case ("PROFILES", 2):
+            guard let set = Int(words[1]), set >= 0 else { return nil }
+            self = .profiles(set)
         case ("STATUS", 2):
             guard let status = DashKeyStatus(rawValue: words[1]) else { return nil }
             self = .status(status)
@@ -92,8 +78,7 @@ enum DashKeyMessage: Equatable {
                   let press = HandlebarKey.Press(rawValue: words[2]) else { return nil }
             self = .key(HandlebarKey(button: button, press: press))
         case ("RAW", 2):
-            guard words[1].utf8.count == 2, words[1].allSatisfy(\.isHexDigit),
-                  let value = UInt8(words[1], radix: 16) else { return nil }
+            guard let value = UInt8(words[1], radix: 16) else { return nil }
             self = .raw(value)
         case ("MODE", 2):
             guard let mode = Int(words[1]), (0 ... 255).contains(mode) else { return nil }
@@ -114,73 +99,33 @@ enum DashKeyMessage: Equatable {
     }
 }
 
-/// Require a recognised greeting and a ready sender on every TCP connection.
-struct DashSenderSession {
-    private(set) var version: Int?
-    private(set) var buttonModel: DashModel?
-    private(set) var controlLayout: UInt16?
-    let allowButtons: Bool
-    private(set) var ready = false
+/// Whether the dash should get the installer again: it runs an older zt_keyd than the app
+/// carries, or it cannot read this dashboard program while the app has newer profiles than it.
+struct DashKeyUpdateCheck {
+    private var version: Int?
+    private var profiles = 0
+    private var unsupported = false
+    private let latest: Int
 
-    init(allowButtons: Bool = false) {
-        self.allowButtons = allowButtons
+    init(latestProfiles: Int? = DashConfig.profiles?.set) {
+        latest = latestProfiles ?? 0
     }
 
-    /// Only classify rejected button records. Never retain the line or classify DATA as a key.
-    func rejectedButton(line: String, message: DashKeyMessage?) -> DashButtonTrial.Signal? {
-        let source: DashButtonTrial.Source
-        switch line.split(whereSeparator: { $0.isWhitespace }).first {
-        case "KEY": source = .sender
-        case "CONTROL": source = .control
-        case "RAW": source = .raw
-        default: return nil
-        }
-        guard message != nil else { return .rejected(source, .malformed) }
-        if version == nil && buttonModel == nil { return .rejected(source, .noGreeting) }
-        if !ready { return .rejected(source, .notReady) }
-        if (source == .control) != (controlLayout != nil) || (source == .raw && version == nil) {
-            return .rejected(source, .wrongProtocol)
-        }
-        return .rejected(source, .unsupportedButton)
-    }
-
-    mutating func accept(_ message: DashKeyMessage) -> Bool {
+    mutating func receive(_ message: DashKeyMessage) {
         switch message {
-        case let .controls(model, layout):
-            ready = false
-            version = nil
-            buttonModel = allowButtons && layout != 0 && ["368D", "368K", DashModel.g368ETC.reportKey].contains(model)
-                ? DashModel.all.first { $0.reportKey == model && $0.canPairButtons } : nil
-            controlLayout = buttonModel != nil ? layout : nil
-            return buttonModel != nil
-        case let .control(code, _):
-            return ready && controlLayout != nil && code != 0
-        case let .buttons(protocolVersion, model):
-            controlLayout = nil
-            ready = false
-            version = nil
-            buttonModel = allowButtons && protocolVersion == 1
-                ? DashModel.all.first { $0.reportKey == model && HandlebarPad(model: $0) != nil } : nil
-            return buttonModel != nil
         case let .hello(version):
-            controlLayout = nil
-            ready = false
-            buttonModel = nil
-            self.version = (1...DashKeyClient.currentVersion).contains(version) ? version : nil
-            return self.version != nil
-        case let .status(status):
-            guard version != nil || buttonModel != nil else { return false }
-            ready = status == .ready
-            return true
-        case .alive: return ready || buttonModel != nil
-        case .key(let key):
-            guard ready, controlLayout == nil else { return false }
-            if let buttonModel { return HandlebarKey.Button.forModel(buttonModel).contains(key.button) }
-            return version != nil && !key.button.isDirection
-        case .data: return ready && (version ?? 0) >= 3
-        case .mode: return ready && (version ?? 0) >= 2
-        case .raw: return ready && version != nil
+            self.version = version
+            profiles = 0
+            unsupported = false
+        case let .profiles(set): profiles = set
+        case let .status(status): unsupported = status == .unsupported
+        default: break
         }
+    }
+
+    var needsUpdate: Bool {
+        guard let version else { return false }
+        return version < DashKeyClient.currentVersion || (unsupported && profiles < latest)
     }
 }
 
@@ -195,37 +140,33 @@ final class DashKeyClient {
 
     /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
     /// settings screen offers the update.
-    static let currentVersion = 4
+    static let currentVersion = 6
 
     var onLink: ((Link) -> Void)?
     var onMessage: ((DashKeyMessage) -> Void)?
-    var onIssue: ((String?) -> Void)?
-    var onRejectedButton: ((DashButtonTrial.Signal) -> Void)?
 
     private let host: String
     private let port: UInt16
     private let queue = DispatchQueue(label: "smartauto.dash-keys")
     private var connection: NWConnection?
     private var buffer = Data()
-    private var session = DashSenderSession()
-    private let reconnect: Bool
-    private let allowButtons: Bool
     private var running = false
     private var lastHeard = Date()
-    private var waitingReason: String?
+    private var startedAt = Date()
+    private var failures = 0
     private var link: Link?
     private var watchdog: DispatchSourceTimer?
 
     /// zt_keyd says ALIVE every 5 s; this much silence means the link is gone.
     private static let silence: TimeInterval = 12
-    private static let retryDelay: TimeInterval = 3
+    /// A connection not ready by then starts over (a waiting one retries by itself meanwhile).
+    private static let connectWindow: TimeInterval = 8
+    /// Soon after a drop, then less often while the dash stays away.
+    private static func retryDelay(after failures: Int) -> TimeInterval { failures < 3 ? 1 : 3 }
 
-    init(host: String = HandlebarKeys.dashHost, port: UInt16 = HandlebarKeys.port, reconnect: Bool = true,
-         allowButtons: Bool = false) {
+    init(host: String = HandlebarKeys.dashHost, port: UInt16 = HandlebarKeys.port) {
         self.host = host
         self.port = port
-        self.reconnect = reconnect
-        self.allowButtons = allowButtons
     }
 
     deinit {
@@ -262,29 +203,25 @@ final class DashKeyClient {
         let tcp = NWProtocolTCP.Options()
         tcp.connectionTimeout = 4
         tcp.noDelay = true
-        let parameters = NWParameters(tls: nil, tcp: tcp)
-        parameters.requiredInterfaceType = .wifi   // never try the dash's address over cellular
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
+        // never over cellular (ClusterShell.parameters)
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: ClusterShell.parameters(tcp))
         self.connection = connection
-        session = DashSenderSession(allowButtons: allowButtons)
-        waitingReason = nil
         buffer.removeAll()
         lastHeard = Date()
+        startedAt = Date()
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection, connection === self.connection else { return }
             switch state {
             case .ready:
-                if self.waitingReason != nil { self.reportIssue(nil) }
-                self.waitingReason = nil
                 self.lastHeard = Date()
                 self.receive(on: connection)
-            case let .waiting(error):
-                // DHCP can finish before the route becomes usable. The watchdog bounds the wait.
-                self.waitingReason = ClusterShell.Failure.code(error)
-                self.reportIssue(self.waitingReason)
-            case let .failed(error):
-                self.drop(connection, reason: ClusterShell.Failure.code(error))
+            case .failed, .waiting(.posix(.ECONNREFUSED)):
+                // refused: zt_keyd is not listening yet (the dash is still starting). A fresh try
+                // in a second beats waiting, as Network framework retries only on a path change.
+                self.drop(connection)
             default:
+                // .waiting: the phone may still be settling on the bike's Wi-Fi; Network
+                // framework tries again when the path changes, the watchdog bounds the wait
                 break
             }
         }
@@ -300,7 +237,7 @@ final class DashKeyClient {
                 self.readLines()
             }
             if isComplete || error != nil {
-                self.drop(connection, reason: error.map(ClusterShell.Failure.code) ?? "closed")
+                self.drop(connection)
             } else {
                 self.receive(on: connection)
             }
@@ -311,24 +248,11 @@ final class DashKeyClient {
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = String(decoding: buffer[buffer.startIndex..<newline], as: UTF8.self)
             buffer.removeSubrange(buffer.startIndex...newline)
-            let parsed = DashKeyMessage(line: line)
-            guard let message = parsed, session.accept(message) else {
-                if allowButtons, let signal = session.rejectedButton(line: line, message: parsed) {
-                    DispatchQueue.main.async { [weak self] in self?.onRejectedButton?(signal) }
-                }
-                guard let message = parsed else { continue }
-                switch message {
-                case .hello, .buttons, .controls:
-                    // Clear any previously advertised source immediately on a bad greeting.
-                    if allowButtons { report(.offline) }
-                    if case .hello = message { reportIssue("unknown_sender_version") }
-                    else { reportIssue("unknown_button_source") }
-                default: break
-                }
-                continue
-            }
+            guard let message = DashKeyMessage(line: line) else { continue }
             switch message {
-            case .hello, .buttons, .controls: report(.connected(nil))
+            case .hello:
+                failures = 0
+                report(.connected(nil))
             case let .status(status): report(.connected(status))
             default: break
             }
@@ -338,22 +262,21 @@ final class DashKeyClient {
     }
 
     private func checkSilence() {
-        guard let connection, Date().timeIntervalSince(lastHeard) > Self.silence else { return }
-        drop(connection, reason: waitingReason ?? (session.version == nil && session.buttonModel == nil ? "no_greeting" : "silent"))
+        guard let connection else { return }
+        if case .ready = connection.state {
+            if Date().timeIntervalSince(lastHeard) > Self.silence { drop(connection) }
+        } else if Date().timeIntervalSince(startedAt) > Self.connectWindow {
+            drop(connection)
+        }
     }
 
-    private func reportIssue(_ reason: String?) {
-        DispatchQueue.main.async { [weak self] in self?.onIssue?(reason) }
-    }
-
-    private func drop(_ connection: NWConnection, reason: String) {
+    private func drop(_ connection: NWConnection) {
         guard connection === self.connection else { return }
-        reportIssue(reason)
         connection.cancel()
         self.connection = nil
         report(.offline)
-        guard reconnect else { return }
-        queue.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in self?.connect() }
+        failures += 1
+        queue.asyncAfter(deadline: .now() + Self.retryDelay(after: failures)) { [weak self] in self?.connect() }
     }
 
     private func report(_ new: Link) {

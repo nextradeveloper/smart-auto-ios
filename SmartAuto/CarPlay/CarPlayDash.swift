@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import Network
 import NetworkExtension
 import UIKit
 
@@ -93,7 +94,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var transcoder: CarPlayTranscoder?
     /// The handlebar buttons from zt_keyd on the dash, when the rider installed it.
     private var handlebar: DashKeyClient?
-    private var handlebarFeed: BikeDataFeed?
     private let handlebarRouter = HandlebarRouter()
     /// Where the receiver queue sends each access unit.
     private let sink = VideoSink()
@@ -104,6 +104,12 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var recovery = CarPlayLinkRecovery()
     private var appActive = true
     private var observers: [NSObjectProtocol] = []
+    /// Every network change, so CarPlay starts as soon as the phone lands on the dash's Wi-Fi.
+    private let pathMonitor = NWPathMonitor()
+    private var lastWiFiAddress: String?
+    /// The rider pressed Stop: a Wi-Fi change alone does not start CarPlay again until they press
+    /// Start or the app next comes to the front (which auto-starts, as before).
+    private var riderStopped = false
 
     init(identityProvider: MFiIdentityProvider = RemoteMFiIdentityProvider()) {
         self.identityProvider = identityProvider
@@ -156,6 +162,14 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 Task { @MainActor in self?.appActive = false }
             },
         ]
+        // Read en0's address on each change rather than trusting the path's status: on some
+        // dashes iOS calls the Wi-Fi path down while the route to the dash works.
+        lastWiFiAddress = ReceiverConfiguration.wifiIPv4Address()
+        pathMonitor.pathUpdateHandler = { [weak self] _ in
+            let address = ReceiverConfiguration.wifiIPv4Address()
+            Task { @MainActor in self?.wifiChanged(address) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "smartauto.carplay.path"))
         loadIdentityFromKeychain()
         if password.isEmpty { password = Self.savedPassword(for: ssid) }
         if ssid.isEmpty { detectWiFi() }
@@ -256,6 +270,23 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    /// The phone joined or left a Wi-Fi. Joining one with the app open usually means the bike was
+    /// just switched on: start now, not when the app next comes to the front. During a ride it
+    /// tells the dash link to look again at once instead of finishing its pause.
+    private func wifiChanged(_ address: String?) {
+        guard address != lastWiFiAddress else { return }
+        lastWiFiAddress = address
+        guard let address else { return }
+        if isRunning {
+            EventLog.record("CARPLAY", "Wi-Fi address now \(address) during the ride; looking for the dash now.")
+            dash?.retryNow()
+            return
+        }
+        guard appActive, !isJoiningWiFi, !riderStopped else { return }
+        EventLog.record("CARPLAY", "Wi-Fi address now \(address); checking for the dash.")
+        if ssid.isEmpty { detectWiFi() } else { attemptAutoStart() }
+    }
+
     /// The dash's Wi-Fi read from its QR code: fill it in, keep it and join it.
     func useScanned(_ code: DashWiFiCode) {
         guard !isJoiningWiFi, !isRunning else { return }
@@ -353,6 +384,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// automatic one waits.
     func start(automatic: Bool = false) {
         guard !isRunning, !isJoiningWiFi else { return }
+        if !automatic { riderStopped = false }
         Task { @MainActor in
             let current = await DashWiFi.currentSSID()
             let name = ssid.trimmingCharacters(in: .whitespaces)
@@ -487,6 +519,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func stop() {
         guard isRunning else { return }
+        riderStopped = true
         EventLog.record("CARPLAY", "Stopped after \(dash?.framesPushed ?? 0) frames to the dash.")
         tearDown()
         phase = .idle
@@ -523,7 +556,9 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         transcoder = nil
         dash?.stop()
         dash = nil
-        stopHandlebar()
+        handlebar?.stop()
+        handlebar = nil
+        handlebarRouter.reset()
         keepAlive.stop()
         locationManager.stopUpdatingLocation()
         locationManager.allowsBackgroundLocationUpdates = false
@@ -575,47 +610,34 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                     // Next time CarPlay is drawn in the dash's shape, so the picture fills it.
                     UserDefaults.standard.set([width, height], forKey: Self.dashAreaKey)
                     transcoder.resize(width: width, height: height)
-                case .linkUp(let host):
-                    self.startHandlebar(host: host)
+                case .linkUp:
                     self.updateStatus()
                     fallthrough
                 case .streamStart, .needKeyFrame:
                     if let transcoder = self.transcoder { transcoder.requestKeyFrame() }
                     else { self.receiver.requestKeyFrame(reason: "dash needs a key frame") }
-                case .button(.key(let code, let type)):
+                case let .button(code, type):
                     self.dashButton(code: code, type: type)
-                case .button(.invalid(let failure)):
-                    BikeDataStore.shared.observeButton(.invalidEasyConn(failure))
-                case .appStatusAck:
-                    BikeDataStore.shared.observeButton(.appStatusAck)
-                case .otherAppMessage:
-                    BikeDataStore.shared.observeButton(.otherAppMessage)
                 }
             }
         }
         self.dash = dash
         sink.set(dash: dash, transcoder: transcoder)
         dash.start()
+        startHandlebar()
         return true
     }
 
-    private func stopHandlebar() {
-        BikeDataStore.shared.forwardedButtons = ForwardedButtonSession()
+    /// MOD / SET read by zt_keyd (Settings › Handlebar buttons) drive CarPlay as the rider set
+    /// them, except while the dash shows its own settings. Every press is logged, used or not.
+    private func startHandlebar() {
         handlebar?.stop()
         handlebar = nil
-        handlebarFeed?.disconnect()
-        handlebarFeed = nil
         handlebarRouter.reset()
-    }
-
-    /// Discover an existing sender only after EasyConn has confirmed the dash.
-    private func startHandlebar(host: String) {
-        guard handlebar == nil else { return }
-        BikeDataStore.shared.forwardedButtons = ForwardedButtonSession(connected: true)
+        guard HandlebarKeys.isInstalled else { return }
         let router = handlebarRouter
         router.onAction = { [weak self] button, gesture, action in
-            guard let self, BikeDataStore.shared.forwardedButtons.testID == nil,
-                  BikeDataStore.shared.pairedButtons == nil else { return }
+            guard let self else { return }
             guard let control = action.control else {
                 EventLog.record("DASH", "Handlebar \(button.rawValue) \(gesture.rawValue): not used in CarPlay.")
                 return
@@ -626,77 +648,22 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         router.onIgnored = { key, reason in
             EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) ignored: \(reason).")
         }
-        // Follow the actual projection peer. A new gateway guess can change during Wi-Fi handoff.
-        let client = DashKeyClient(host: host, allowButtons: true)
+        let client = DashKeyClient()
         let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection
-        client.onLink = { [weak self, weak client] link in
-            guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
-            if link == .offline {
-                feed.disconnect()
-                router.reset()
-                BikeDataStore.shared.forwardedButtons.clearSource()
-            }
-            EventLog.record("DASH", "Handlebar buttons: \(link)")
-        }
-        client.onRejectedButton = { [weak self, weak client] signal in
-            guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
-            BikeDataStore.shared.observeButton(signal)
-        }
-        client.onMessage = { [weak self, weak client] message in
-            guard let self, let client, self.handlebar === client, feed.isCurrent else { return }
+        client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }
+        client.onMessage = { message in
             if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
             feed.receive(message)
-            let store = BikeDataStore.shared
-            switch message {
-            case .raw(let value):
-                store.observeButton(.raw(value))
-                return
-            case .control(let code, let press):
-                if let control = store.receiveDisplayControl(code: code, press: press,
-                                                             allowsControl: router.allowsPairedButton) {
-                    self.receiver.press(control)
-                }
-                return
-            case .hello, .buttons, .controls:
-                router.reset()
-                store.forwardedButtons.senderStatus(message)
-            case .status(let status):
-                if status != .ready { router.reset() }
-                store.forwardedButtons.senderStatus(message)
-            default: break
-            }
-            if case let .key(key) = message {
-                guard store.forwardedButtons.acceptsSender(profile: store.profile.model) else {
-                    store.observeButton(.rejected(.sender, .differentModel))
-                    return
-                }
-                store.observeButton(.sender(key))
-                if store.forwardedButtons.testID != nil {
-                    if router.allowsPairedButton { store.forwardedButtons.captureSender(key) }
-                    else { store.observeButton(.rejected(.sender, .focusBlocked)) }
-                    return
-                }
-                if let paired = store.pairedButtons {
-                    if router.allowsPairedButton, let control = paired.control(for: .sender(key)) {
-                        self.receiver.press(control)
-                    }
-                    return
-                }
-            }
             router.receive(message)
         }
         client.start()
         handlebar = client
-        handlebarFeed = feed
     }
 
     /// A handlebar key the dash forwarded (MOD / SET on the 368G) drives CarPlay's knob. Every key
     /// is logged, mapped or not, so a ride log shows which codes this dash really sends.
     private func dashButton(code: Int, type: Int) {
-        let store = BikeDataStore.shared
-        store.observeButton(.easyConn(code, type))
-        guard let button = ForwardedButton(code: code, type: type),
-              let control = store.receiveForwardedButton(button, allowsControl: handlebarRouter.allowsPairedButton) else {
+        guard let control = CarPlayControl(dashKey: code, press: type) else {
             EventLog.record("DASH", "Handlebar key \(code) type \(type): no CarPlay action.")
             return
         }
@@ -709,7 +676,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         if state != dashState { EventLog.record("STATE", "\(state.rawValue): \(text)") }
         dashState = state
         dashMessage = text
-        if state == .reconnecting { stopHandlebar() }
         if state == .reconnecting, recovery.linkLost() {
             transcoder?.setDashConnected(false)
             // A second power-off during negotiation must not let the probe's timeout end the ride.
@@ -763,6 +729,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func becameActive() {
         if #available(iOS 18.0, *) { CarPlayRemoteActivity.shared.startIfNeeded() }
         if !isRunning {
+            riderStopped = false
             if ssid.isEmpty { detectWiFi() }
             else { attemptAutoStart() }
             return

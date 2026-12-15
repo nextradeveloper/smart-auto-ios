@@ -78,8 +78,12 @@ enum DashLocator {
                 case let .noAnswer(reason), let .failed(reason):
                     lastError = reason
                     log("Wake probe as \"\(identity)\" attempt \(attempt)/\(attempts): \(reason)")
+                case let .unreachable(reason):
+                    // Every name goes to the same host: the rest of the ladder would wait the same.
+                    log("Wake probe as \"\(identity)\": network not ready (\(reason)).")
+                    return .failure(.noAcknowledgement(host: host, lastError: reason))
                 }
-                if attempt < attempts { Thread.sleep(forTimeInterval: 1) }
+                if attempt < attempts { Thread.sleep(forTimeInterval: 0.5) }
             }
         }
         return .failure(.noAcknowledgement(host: host, lastError: lastError))
@@ -135,6 +139,8 @@ enum DashLocator {
         case acknowledged
         case noAnswer(String)
         case failed(String)
+        /// The network never let the connection start (still waiting after the grace period).
+        case unreachable(String)
     }
 
     static func probeFrame(identity: String) -> Data {
@@ -162,7 +168,10 @@ enum DashLocator {
         let tcp = NWProtocolTCP.Options()
         tcp.connectionTimeout = 3
         tcp.noDelay = true
+        // Never cellular, but not Wi-Fi-only: iOS can call the dash's Wi-Fi path "down"
+        // (ENETDOWN) while the plain route to it works.
         let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.prohibitedInterfaceTypes = [.cellular]
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { return .failed("bad port") }
         let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
 
@@ -170,6 +179,7 @@ enum DashLocator {
         let done = DispatchSemaphore(value: 0)
         let lock = NSLock()
         var finished = false
+        var connected = false
         var outcome: ProbeOutcome = .noAnswer("timeout")
 
         func finish(_ result: ProbeOutcome) {
@@ -205,15 +215,28 @@ enum DashLocator {
             }
         }
 
+        var waitingArmed = false
         connection.stateUpdateHandler = { state in
             switch state {
             case .ready:
+                lock.lock(); connected = true; lock.unlock()
                 connection.send(content: probeFrame(identity: identity), completion: .contentProcessed { error in
                     if let error { finish(.failed("send: \(error)")); return }
                     readAck()
                 })
             case let .waiting(error):
-                finish(.failed("\(error)"))
+                if case .posix(.ECONNREFUSED) = error {
+                    // A definite answer (the dash's EasyConn not up yet): fail now, retry soon.
+                    finish(.failed("\(error)"))
+                } else if !waitingArmed {
+                    // No route yet (ENETDOWN and the like), often brief right after joining: give
+                    // it a moment to turn ready, but not the whole probe budget.
+                    waitingArmed = true
+                    queue.asyncAfter(deadline: .now() + 4) {
+                        lock.lock(); let isConnected = connected; lock.unlock()
+                        if !isConnected { finish(.unreachable("\(error)")) }
+                    }
+                }
             case let .failed(error):
                 finish(.failed("\(error)"))
             default:

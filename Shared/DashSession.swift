@@ -17,12 +17,10 @@ final class DashSession {
         /// The Go queue is waiting for an IDR the host must make its source send.
         case needKeyFrame
         /// The EasyConn session came up; the dash will ask for video next.
-        case linkUp(host: String)
+        case linkUp
         /// A handlebar key the dash forwarded (ECP_C2P_SEND_BTN_EVENT_TO_PHONE): `code` is an
         /// EasyConn ECP_BTN_KEY_* value, `type` 2 click, 3 double click, 4 long press.
-        case button(EasyConnButtonPacket)
-        /// Link activity is context only. Its contents are not button evidence.
-        case appStatusAck, otherAppMessage
+        case button(code: Int, type: Int)
     }
 
     /// ECP_C2P_SEND_BTN_EVENT_TO_PHONE, JSON `{"code": Int, "type": Int}`. Go acks it (0x10351).
@@ -30,8 +28,9 @@ final class DashSession {
 
     /// The key in a 0x10350 body, or nil if the body is not that JSON.
     static func parseButtonEvent(_ payload: Data) -> (code: Int, type: Int)? {
-        guard case let .key(code, type) = EasyConnButtonPacket(payload) else { return nil }
-        return (code, type)
+        guard let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let code = (json["code"] as? NSNumber)?.intValue else { return nil }
+        return (code, (json["type"] as? NSNumber)?.intValue ?? 0)
     }
 
     /// How the frames reach the dash.
@@ -58,6 +57,8 @@ final class DashSession {
     private var currentEnded: DispatchSemaphore?
     private var generation = 0
     private var stopping = false
+    /// Set by `retryNow()`: the next pause between attempts ends at once.
+    private var nudged = false
     private var linkUp = false
     private var pushedFrames = 0
     /// Log the first keyframe after each STREAM_START, so a field log shows what the dash got.
@@ -131,6 +132,9 @@ final class DashSession {
 
     private func connectLoop() {
         var attempt = 0
+        // Consecutive failed locates: retry quickly at first (a dash still booting, Wi-Fi just
+        // joined), then back off so a bike that is off does not keep the radio busy.
+        var misses = 0
         while !isStopping {
             attempt += 1
             emit(.state(attempt == 1 ? .searching : .reconnecting, String(localized: "หาจอรถ (ครั้งที่ \(String(describing: attempt)))")))
@@ -138,24 +142,58 @@ final class DashSession {
             switch located {
             case let .failure(failure):
                 if case .cancelled = failure { return }
-                log("Locate failed: \(failure)")
+                misses += 1
+                log("Locate failed (\(misses) in a row): \(failure)")
                 emit(.state(.reconnecting, failure.description))
-                pause(seconds: 3)
+                if pause(seconds: Self.retryDelay(afterMisses: misses)) {
+                    log("Network changed; looking for the dash again now.")
+                    misses = 0
+                }
             case let .success(endpoint):
+                misses = 0
                 runSession(to: endpoint)
                 if !isStopping {
                     emit(.state(.reconnecting, String(localized: "การเชื่อมต่อกับจอหลุด กำลังต่อใหม่")))
-                    pause(seconds: 2)
+                    // The dash was just here: a short blip, so come straight back.
+                    pause(seconds: 1)
                 }
             }
         }
     }
 
-    private func pause(seconds: Double) {
+    /// 1 s for the first two misses, 2 s for the next two, then 4 s.
+    static func retryDelay(afterMisses misses: Int) -> Double {
+        switch misses {
+        case ...2: return 1
+        case 3...4: return 2
+        default: return 4
+        }
+    }
+
+    /// The phone's network just changed (Wi-Fi back, new address): stop waiting between attempts
+    /// and look for the dash now. A session that is up is left alone.
+    func retryNow() {
+        lock.lock()
+        nudged = true
+        lock.unlock()
+    }
+
+    private func takeNudge() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let wasNudged = nudged
+        nudged = false
+        return wasNudged
+    }
+
+    /// Waits `seconds`, less if the broadcast stops or `retryNow()` is called; true when nudged.
+    @discardableResult
+    private func pause(seconds: Double) -> Bool {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end, !isStopping {
+            if takeNudge() { return true }
             Thread.sleep(forTimeInterval: 0.2)
         }
+        return false
     }
 
     private func makeConfig() -> ApiMobileConfig? {
@@ -246,7 +284,7 @@ final class DashSession {
         }
         log("EasyConn session is up; waiting for the dash to request video.")
         emit(.state(.waitingForDash, String(localized: "เชื่อมต่อจอแล้ว รอจอขอภาพ")))
-        emit(.linkUp(host: endpoint.host))
+        emit(.linkUp)
 
         ended.wait()
         clear(generation: myGeneration)
@@ -331,18 +369,23 @@ final class DashSession {
                 emit(.state(.waitingForDash, String(localized: "จอยังไม่ขอภาพ ลองเลือกเมนูเชื่อมต่อมือถือ (ฉายภาพ) บนจอรถ")))
             }
         case (2, Self.buttonEventCommand):
-            emit(.button(EasyConnButtonPacket(payload)))
+            guard let key = Self.parseButtonEvent(payload) else {
+                log("Dash key event with an unreadable body: \(String(decoding: payload.prefix(200), as: UTF8.self))")
+                return
+            }
+            emit(.button(code: key.code, type: key.type))
         case (2, 0x201D1):
             log("Dash acknowledged SWITCH_FRONT (0x201D1).")
         case (2, 0x20021):
-            emit(.appStatusAck)
             appStatusAcksLogged += 1
             if appStatusAcksLogged <= 3 {
                 log("Dash acknowledged the app state (0x20021): it knows the phone app is open.")
             }
         case (2, _):
-            emit(.otherAppMessage)
-            log("PXC 0x\(String(command, radix: 16, uppercase: true)), \(payload.count) bytes")
+            // CLIENT_INFO in full: its mirrorMode and supportFunction decide what the official
+            // app sends this dash.
+            let text = String(decoding: payload.prefix(command == 0x10010 ? 4000 : 400), as: UTF8.self)
+            log("PXC 0x\(String(command, radix: 16, uppercase: true)): \(text)")
         case (4, 2):
             // Video pulls: [phase, u64 BE]. Phase 1 = the dash pulled its first frame.
             if let phase = payload.first {

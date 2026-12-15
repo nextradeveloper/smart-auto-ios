@@ -210,7 +210,7 @@ struct VehicleSetupView: View {
     private func save() {
         guard let style, let category else { return }
         model.selectStyle(style)
-        if let dash = DashModel.all.first(where: { $0.id == category.name }) { BikeDataStore.shared.chooseModel(dash) }
+        if let dash = DashModel.all.first(where: { $0.id == category.name }) { DashModel.saved = dash }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         page = .done
     }

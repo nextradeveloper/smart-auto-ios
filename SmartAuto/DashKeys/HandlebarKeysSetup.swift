@@ -5,6 +5,9 @@ struct HandlebarKeysPayload {
     let binary: Data
     let initScript: Data
     let setupScript: Data
+    /// The newest signed zt_keyd profile file (DashConfig): the app's own or a newer one from
+    /// Supabase. zt_keyd reads it first and falls back to the builds it was made with.
+    var profiles: Data? = nil
 
     static func load(from bundle: Bundle = .main) throws -> HandlebarKeysPayload {
         func file(_ name: String) throws -> Data {
@@ -14,12 +17,23 @@ struct HandlebarKeysPayload {
             return try Data(contentsOf: url)
         }
         return HandlebarKeysPayload(binary: try file("zt_keyd"), initScript: try file("S97ztkeyd"),
-                                    setupScript: try file("ztkeyd_setup.sh"))
+                                    setupScript: try file("ztkeyd_setup.sh"), profiles: DashConfig.profiles?.file)
     }
 
     /// md5.txt: ztkeyd_setup.sh refuses to install files that do not match it.
     var checksums: Data {
-        Data("\(ClusterShell.md5(binary))  zt_keyd\n\(ClusterShell.md5(initScript))  S97ztkeyd\n".utf8)
+        var lines = "\(ClusterShell.md5(binary))  zt_keyd\n\(ClusterShell.md5(initScript))  S97ztkeyd\n"
+        if let profiles { lines += "\(ClusterShell.md5(profiles))  zt_keyd.prof\n" }
+        return Data(lines.utf8)
+    }
+
+    /// The files sent to the dash, in order.
+    var files: [(name: String, data: Data)] {
+        var files: [(name: String, data: Data)] = [("zt_keyd", binary), ("S97ztkeyd", initScript),
+                                                   ("ztkeyd_setup.sh", setupScript)]
+        if let profiles { files.append(("zt_keyd.prof", profiles)) }
+        files.append(("md5.txt", checksums))
+        return files
     }
 }
 
@@ -45,20 +59,23 @@ enum HandlebarSetupEntry: String, Identifiable {
 @MainActor
 final class HandlebarKeysSetup: ObservableObject {
     enum Phase: Hashable {
-        case chooseModel   // which bikes can run the live check
-        case notYet        // a model zt_keyd has not been made for: offer to collect its dash's data
+        case chooseModel   // which bike (every model is checked live; this sets the words)
         case intro
         case preparing     // connect, upload to /tmp, check the model, back up
         case backedUp      // nothing changed yet; waiting for "install"
         case installing
         case tryIt
-        case unsupported
+        case unsupported   // a dashboard program zt_keyd does not know: offer to report it
+        case closed        // the dash refused the installer's telnet: offer to report its ports
         case failed(String)
         case removing
         case removed
     }
 
     enum StepState { case waiting, running, done, failed }
+
+    /// The port check of a dash that refused the installer (DashPorts), sent to the team.
+    enum PortCheck: Equatable { case idle, working, sent, kept }
 
     struct Step: Identifiable, Equatable {
         let id: String
@@ -81,18 +98,18 @@ final class HandlebarKeysSetup: ObservableObject {
     @Published private(set) var steps: [Step] = []
     @Published private(set) var progress: Double = 0
     @Published private(set) var backup: Backup?
-    @Published private(set) var notes: [RemovalNote] = []
     @Published private(set) var link: DashKeyClient.Link = .offline
     @Published private(set) var lastKey: HandlebarKey?
+    /// The buttons byte of a press the app cannot name (a switch it does not know yet), so the
+    /// rider can tell the team; nil once a known button is pressed.
+    @Published private(set) var unknownRaw: UInt8?
     @Published private(set) var presses = 0   // changes with every press, for the animation
-    @Published private(set) var dashModel: DashModel?
-    @Published private(set) var variant: DashVariant?
-    private var vehicleGeneration: UUID?
+    @Published private(set) var dashModel: DashModel? = DashModel.saved
+    @Published private(set) var portCheck: PortCheck = .idle
 
     let entry: HandlebarSetupEntry
     private var shell: ClusterShell?
     private var keys: DashKeyClient?
-    private var keyFeed: BikeDataFeed?
     private var retry: (() -> Void)?
 
     nonisolated init(entry: HandlebarSetupEntry) {
@@ -108,17 +125,10 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     func start() {
-        if vehicleGeneration != nil { return } // Returning from the report sheet.
-        let store = BikeDataStore.shared
-        vehicleGeneration = store.generation
-        dashModel = store.profile.model
         switch entry {
+        // an update of what is installed needs no new choice
         case .setup:
-            if let dashModel {
-                phase = dashModel.canCheck ? .intro : .notYet
-            } else {
-                phase = .chooseModel
-            }
+            phase = HandlebarKeys.isInstalled ? .intro : .chooseModel
         case .test: showButtonTest()
         case .remove: remove()
         }
@@ -128,9 +138,6 @@ final class HandlebarKeysSetup: ObservableObject {
     func close() {
         keys?.stop()
         keys = nil
-        keyFeed?.disconnect()
-        keyFeed = nil
-        link = .offline
         guard let shell else { return }
         self.shell = nil
         let installed = phase == .tryIt
@@ -144,23 +151,15 @@ final class HandlebarKeysSetup: ObservableObject {
 
     func choose(_ model: DashModel) {
         dashModel = model
-        BikeDataStore.shared.chooseModel(model)
-        phase = model.canCheck ? .intro : .notYet
+        DashModel.saved = model
+        phase = .intro
     }
 
     func chooseAgain() { phase = .chooseModel }
 
-    private func log(_ event: String) {
-        let checksum = variant.map { String($0.checksum.prefix(12)) } ?? "unknown"
-        EventLog.record("DASH_SETUP", "model=\(dashModel?.reportKey ?? "unknown") launcher=\(checksum) sender=\(DashKeyClient.currentVersion) \(event)")
-    }
-
     // MARK: Setup
 
     func prepare() {
-        guard let model = dashModel, model.canCheck else { phase = .chooseModel; return }
-        variant = nil
-        backup = nil
         retry = { [weak self] in self?.prepare() }
         phase = .preparing
         progress = 0
@@ -173,9 +172,7 @@ final class HandlebarKeysSetup: ObservableObject {
         Task {
             do {
                 let payload = try HandlebarKeysPayload.load()
-                let shell = try await Self.connectToDash(operation: "check", model: model, generation: vehicleGeneration) {
-                    mark("connect", $0)
-                }
+                let shell = try await perform("connect") { try Self.connectToDash() }
                 self.shell = shell
                 progress = 0.08
                 try await perform("upload") {
@@ -183,43 +180,64 @@ final class HandlebarKeysSetup: ObservableObject {
                         Task { @MainActor [weak self] in self?.progress = 0.08 + 0.67 * fraction }
                     }
                 }
-                let check = try await perform("check") {
-                    try shell.run("\(DashVariant.checksumCommand); sh \(DashPaths.script) check", timeout: 120).output
-                }
-                let verdict = Self.verdict(check)
-                let result = DashCompatibility(verdict: verdict)
-                variant = DashVariant(model: model, output: check)
-                if let variant, vehicleGeneration == BikeDataStore.shared.generation {
-                    BikeDataStore.shared.remember(variant, result: result)
-                }
-                let outcome = result?.rawValue ?? (verdict == "FAIL starting" ? "starting" : "failed")
-                log("check=\(outcome)")
-                switch verdict {
+                let check = try await perform("check") { try shell.run("sh \(DashPaths.script) check", timeout: 60).output }
+                switch Self.verdict(check) {
                 case "OK check":
                     break
                 case "FAIL unsupported":
-                    close()
                     phase = .unsupported
                     return
                 case "FAIL starting":
                     throw SetupError(String(localized: "หน้าปัดยังเปิดไม่เสร็จ รอสักครู่แล้วลองอีกครั้ง"))
                 default:
-                    throw SetupError(String(localized: "ตรวจรุ่นจอไม่สำเร็จ (\(verdict))"))
+                    throw Self.failure(check, String(localized: "ตรวจรุ่นจอไม่สำเร็จ ลองอีกครั้ง"))
                 }
                 progress = 0.85
                 let record = try await perform("backup") { try shell.run("sh \(DashPaths.script) backup", timeout: 120).output }
-                guard Self.verdict(record) == "OK backup" else { throw SetupError(Self.reason(record)) }
+                guard Self.verdict(record) == "OK backup" else {
+                    throw Self.failure(record, String(localized: "สำรองข้อมูลไม่สำเร็จ ลองอีกครั้ง"))
+                }
                 backup = try Self.save(record)
                 progress = 1
                 phase = .backedUp
+            } catch let failure as ClusterShell.Failure {
+                switch failure {
+                // no way in on this dash: say so plainly and offer the port check
+                case .refused, .passwordProtected: phase = .closed
+                default: fail(failure)
+                }
             } catch {
                 fail(error)
             }
         }
     }
 
+    /// Which ports the dash that refused the installer answers on, sent to the team (or kept
+    /// on the phone until it has internet).
+    func sendPortCheck() {
+        guard portCheck == .idle || portCheck == .kept else { return }
+        portCheck = .working
+        let model = dashModel
+        let host = HandlebarKeys.dashHost
+        Task {
+            let answers = (try? await Self.offMain { DashPorts.scan(host: host) }) ?? [:]
+            let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+            let text = "model \(model?.id ?? "?")\napp \(app)\nports \(DashPorts.summary(answers))\n"
+            let name = "\(model?.reportKey ?? "unknown")-ports-\(DashReports.uniquePart())"
+            guard let file = try? DashReports.pack(name: name, files: ["ports.txt": Data(text.utf8)]) else {
+                portCheck = .idle
+                return
+            }
+            if (try? await DashReports.upload(file)) != nil {
+                try? FileManager.default.removeItem(at: file)
+                portCheck = .sent
+            } else {
+                portCheck = .kept
+            }
+        }
+    }
+
     func install() {
-        guard phase == .backedUp, backup != nil, vehicleGeneration == BikeDataStore.shared.generation else { return }
         guard let shell else { return prepare() }
         retry = { [weak self] in self?.prepare() }
         phase = .installing
@@ -232,15 +250,15 @@ final class HandlebarKeysSetup: ObservableObject {
             var installed = false
             do {
                 let out = try await perform("install") { try shell.run("sh \(DashPaths.script) install", timeout: 120).output }
-                guard Self.verdict(out) == "OK install" else { throw SetupError(Self.reason(out)) }
-                installed = true
-                if vehicleGeneration == BikeDataStore.shared.generation {
-                    BikeDataStore.shared.setInstalled(true)
+                // the script leaves nothing installed when it fails
+                guard Self.verdict(out) == "OK install" else {
+                    throw Self.failure(out, String(localized: "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม"))
                 }
+                installed = true
+                HandlebarKeys.isInstalled = true
                 progress = 0.5
                 mark("verify", .running)
                 try await waitUntilReading(seconds: 20)
-                log("install=ready")
                 mark("verify", .done)
                 progress = 1
                 try? await Task.sleep(nanoseconds: 600_000_000)   // let the ring finish
@@ -254,11 +272,7 @@ final class HandlebarKeysSetup: ObservableObject {
                     if let payload { try shell.put(payload.setupScript, to: DashPaths.script) }
                     return Self.verdict(try shell.run("sh \(DashPaths.script) remove", timeout: 60).output) == "OK remove"
                 }) ?? false
-                if removed, vehicleGeneration == BikeDataStore.shared.generation {
-                    BikeDataStore.shared.setInstalled(false)
-                    vehicleGeneration = BikeDataStore.shared.generation
-                }
-                log("rollback=\(removed ? "removed" : "failed")")
+                if removed { HandlebarKeys.isInstalled = false }
                 let reason = error.localizedDescription
                 fail(SetupError(removed
                     ? String(localized: "\(reason) จึงถอนออกและคืนค่าเดิมให้แล้ว")
@@ -277,19 +291,20 @@ final class HandlebarKeysSetup: ObservableObject {
     private func listen() {
         guard keys == nil else { return }
         let client = DashKeyClient()
-        let feed = BikeDataFeed()
-        keyFeed = feed
-        client.onLink = { [weak self, weak client] link in
-            guard let self, let client, self.keys === client else { return }
-            if link == .offline { feed.disconnect() }
-            self.link = link
-        }
-        client.onMessage = { [weak self, weak client] message in
-            guard let self, let client, self.keys === client else { return }
-            if self.vehicleGeneration == BikeDataStore.shared.generation { feed.receive(message) }
-            guard case let .key(key) = message else { return }
-            lastKey = key
-            presses += 1
+        client.onLink = { [weak self] in self?.link = $0 }
+        client.onMessage = { [weak self] message in
+            guard let self else { return }
+            switch message {
+            case let .key(key):
+                lastKey = key
+                unknownRaw = nil
+                presses += 1
+            case let .raw(value) where HandlebarKey.isUnknown(raw: value):
+                unknownRaw = value
+                EventLog.record("DASH", String(format: "Button test: unknown switch byte %02x", value))
+            default:
+                break
+            }
         }
         client.start()
         keys = client
@@ -317,7 +332,6 @@ final class HandlebarKeysSetup: ObservableObject {
         retry = { [weak self] in self?.remove() }
         phase = .removing
         progress = 0
-        notes = []
         steps = [
             Step(id: "connect", title: String(localized: "เชื่อมต่อจอ")),
             Step(id: "remove", title: String(localized: "หยุดและลบตัวส่งปุ่ม")),
@@ -326,9 +340,7 @@ final class HandlebarKeysSetup: ObservableObject {
         Task {
             do {
                 let payload = try HandlebarKeysPayload.load()
-                let shell = try await Self.connectToDash(operation: "remove", model: dashModel, generation: vehicleGeneration) {
-                    mark("connect", $0)
-                }
+                let shell = try await perform("connect") { try Self.connectToDash() }
                 defer { shell.close() }
                 progress = 0.25
                 let out = try await perform("remove") {
@@ -336,19 +348,22 @@ final class HandlebarKeysSetup: ObservableObject {
                     try shell.put(payload.setupScript, to: DashPaths.script)
                     return try shell.run("sh \(DashPaths.script) remove", timeout: 60).output
                 }
-                guard Self.verdict(out) == "OK remove" else { throw SetupError(Self.reason(out)) }
-                notes = Self.notes(in: out)
+                guard Self.verdict(out) == "OK remove" else {
+                    throw Self.failure(out, String(localized: "ถอนไม่สำเร็จ ลองอีกครั้ง"))
+                }
+                // files that changed since the backup, by something else: for the log, not the rider
+                for note in Self.notes(in: out) {
+                    EventLog.record("DASH", "Removal: \(note.kind == .gone ? "gone" : "changed") since the backup: \(note.path)")
+                }
                 progress = 0.7
                 let status = try await perform("verify") {
                     try shell.run("sh \(DashPaths.script) status; rm -rf \(DashPaths.directory)", timeout: 30).output
                 }
-                guard status.contains("binary none"), status.contains("init none"), status.contains("running no") else {
+                guard status.contains("binary none"), status.contains("init none"), status.contains("running no"),
+                      status.contains("profiles none") else {
                     throw SetupError(String(localized: "ยังมีไฟล์ของตัวส่งปุ่มเหลือบนจอ ลองอีกครั้ง"))
                 }
-                if vehicleGeneration == BikeDataStore.shared.generation {
-                    BikeDataStore.shared.setInstalled(false)
-                }
-                log("remove=verified")
+                HandlebarKeys.isInstalled = false
                 progress = 1
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 phase = .removed
@@ -378,8 +393,6 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     private func fail(_ error: Error) {
-        let stage = steps.first { $0.state == .running || $0.state == .failed } ?? activeStep
-        log("failed=\(stage?.id ?? "prepare")")
         for index in steps.indices where steps[index].state == .running {
             steps[index].state = .failed
         }
@@ -396,42 +409,14 @@ final class HandlebarKeysSetup: ObservableObject {
         }
     }
 
-    static func connectToDash(operation: String, model: DashModel?, generation: UUID?,
-                              mark: (StepState) -> Void) async throws -> ClusterShell {
-        mark(.running)
-        let start = ProcessInfo.processInfo.systemUptime
-        let context = "\(operation) model=\(model?.reportKey ?? "unknown")"
-        func logConnection(_ event: String) {
-            let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
-            EventLog.record("DASH_SETUP", "\(context) \(event) elapsed_ms=\(elapsed)")
-        }
-        func checkVehicle() throws {
-            try Task.checkCancellation()
-            guard generation == BikeDataStore.shared.generation else { throw CancellationError() }
-        }
-        logConnection("connect=start")
-        do {
-            try checkVehicle()
-            let host = try await DashSetupWiFi.prepare { _ in }
-            try checkVehicle()
-            logConnection("connect=wifi_ready")
-            let shell = try await offMain { try verifiedDash(host: host) }
-            try checkVehicle()
-            logConnection("connect=ready")
-            mark(.done)
-            return shell
-        } catch {
-            logConnection("connect=failed reason=\(DashDiagnostics.reason(error))")
-            mark(.failed)
-            throw error
-        }
-    }
-
-    private nonisolated static func verifiedDash(host: String) throws -> ClusterShell {
-        let shell = try ClusterShell(host: host)
-        guard try shell.run("test -e /usr/bin/Launcher || pidof Launcher > /dev/null", timeout: 10).status == 0 else {
+    /// A telnet shell on the dash, and only on a Zontes dash: on the home Wi-Fi the guessed
+    /// address is the router, which must never get these files.
+    nonisolated static func connectToDash() throws -> ClusterShell {
+        let shell = try ClusterShell(host: HandlebarKeys.dashHost)
+        let isDash = (try? shell.run("test -e /usr/bin/Launcher || pidof Launcher > /dev/null", timeout: 10).status) == 0
+        guard isDash else {
             shell.close()
-            throw DashSetupWiFi.Failure.notDash
+            throw SetupError(String(localized: "เครื่องที่ต่ออยู่ไม่ใช่จอ Zontes ตรวจว่า iPhone ต่อ Wi-Fi ของรถ"))
         }
         return shell
     }
@@ -439,8 +424,7 @@ final class HandlebarKeysSetup: ObservableObject {
     private nonisolated static func upload(_ payload: HandlebarKeysPayload, with shell: ClusterShell,
                                            progress: @escaping (Double) -> Void) throws {
         try shell.sh("rm -rf \(DashPaths.directory) && mkdir -p \(DashPaths.directory)")
-        let files = [("zt_keyd", payload.binary), ("S97ztkeyd", payload.initScript),
-                     ("ztkeyd_setup.sh", payload.setupScript), ("md5.txt", payload.checksums)]
+        let files = payload.files
         let total = Double(files.reduce(0) { $0 + $1.1.count })
         var sent = 0.0
         for (name, data) in files {
@@ -456,10 +440,10 @@ final class HandlebarKeysSetup: ObservableObject {
         output.split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
     }
 
-    private nonisolated static func reason(_ output: String) -> String {
-        let last = verdict(output)
-        let detail = last.hasPrefix("FAIL ") ? String(last.dropFirst(5)) : last
-        return String(localized: "จอตอบว่า: \(detail)")
+    /// What the rider is told when the script fails; its own reason goes to the log for the team.
+    private nonisolated static func failure(_ output: String, _ message: String) -> SetupError {
+        EventLog.record("DASH", "Handlebar setup: \(verdict(output))")
+        return SetupError(message)
     }
 
     nonisolated static func notes(in output: String) -> [RemovalNote] {

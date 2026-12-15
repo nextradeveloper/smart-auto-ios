@@ -55,13 +55,22 @@ struct TelnetDecoder {
     }
 }
 
-/// The network may still be settling after iOS assigns an address. A waiting connection
-/// can become ready again. Keep the most recent reason until the single deadline expires.
+/// Waits for a dash connection to become ready. A connection that is "waiting" is not lost: the
+/// phone may still be settling on the bike's Wi-Fi, and Network framework tries again by itself.
+/// A refusal that lasts means the dash has no such service.
 final class DashConnectionWait {
     private let lock = NSLock()
     private let done = DispatchSemaphore(value: 0)
     private var result: Result<Void, ClusterShell.Failure>?
     private var waiting: NWError?
+    private var refusedSince: Date?
+    private let refusedFor: TimeInterval
+
+    /// `refusedFor`: how long a steady refusal is given before it counts (the dash may still be
+    /// starting its services just after the key is turned).
+    init(refusedFor: TimeInterval = 6) {
+        self.refusedFor = refusedFor
+    }
 
     func update(_ state: NWConnection.State) {
         lock.lock()
@@ -70,21 +79,48 @@ final class DashConnectionWait {
         switch state {
         case let .waiting(error):
             waiting = error
-            EventLog.record("DASH_SETUP", "connection waiting \(ClusterShell.Failure.code(error))")
-            return
-        case .ready: result = .success(Void())
-        case let .failed(error): result = .failure(.network(error))
+            if case .posix(.ECONNREFUSED) = error {
+                let since = refusedSince ?? Date()
+                refusedSince = since
+                guard Date().timeIntervalSince(since) >= refusedFor else { return }
+                result = .failure(.refused)
+            } else {
+                refusedSince = nil
+                return
+            }
+        case .ready: result = .success(())
+        case let .failed(error):
+            if case .posix(.ECONNREFUSED) = error { result = .failure(.refused) }
+            else { result = .failure(.network(error)) }
         case .cancelled: result = .failure(.closed)
         default: return
         }
         done.signal()
     }
 
-    func wait(seconds: TimeInterval) throws {
-        _ = done.wait(timeout: .now() + seconds)
+    /// Ends the wait with `failure`, for a cause the state alone does not tell.
+    func fail(_ failure: ClusterShell.Failure) {
         lock.lock()
         defer { lock.unlock() }
-        let final = result ?? .failure(.connectTimeout(waiting))
+        guard result == nil else { return }
+        result = .failure(failure)
+        done.signal()
+    }
+
+    /// Blocks until ready, refused or `seconds` have passed.
+    func wait(seconds: TimeInterval) throws {
+        let deadline = Date().addingTimeInterval(seconds)
+        // a refusal is re-reported only when Network framework retries: look again now and then
+        while done.wait(timeout: .now() + 0.5) == .timedOut, Date() < deadline {
+            lock.lock()
+            let refused = refusedSince.map { Date().timeIntervalSince($0) >= refusedFor } ?? false
+            if refused, result == nil { result = .failure(.refused) }
+            lock.unlock()
+            if refused { break }
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        let final = result ?? .failure(.network(waiting))
         result = final
         try final.get()
     }
@@ -96,8 +132,12 @@ final class DashConnectionWait {
 /// Blocking: use it off the main thread.
 final class ClusterShell {
     enum Failure: LocalizedError {
-        case network(NWError)
-        case connectTimeout(NWError?)
+        /// The dash answered but keeps its telnet port closed: nothing can be installed on it.
+        case refused
+        /// No way through to the dash (no route, no permission, no answer in time).
+        case network(NWError?)
+        /// The rider turned off Smart Auto's Local Network access (iOS calls it "network down").
+        case localNetworkDenied
         case passwordProtected
         case noShell
         case timeout(String)
@@ -105,41 +145,12 @@ final class ClusterShell {
         case uploadFailed(String)
         case commandFailed(String)
 
-        /// Never put commands, paths, network names or raw error text in a shared ride log.
-        static func code(_ error: NWError) -> String {
-            switch error {
-            case let .posix(code): return "posix=\(code.rawValue)"
-            case let .dns(code): return "dns=\(code)"
-            case let .tls(code): return "tls=\(code)"
-            @unknown default: return "unknown"
-            }
-        }
-
-        var diagnostic: String {
-            switch self {
-            case let .network(error): "network \(Self.code(error))"
-            case let .connectTimeout(last): "connect_timeout \(last.map(Self.code) ?? "no_state")"
-            case .passwordProtected: "password_required"
-            case .noShell: "unexpected_response"
-            case .timeout: "response_timeout"
-            case .closed: "closed"
-            case .uploadFailed: "transfer_failed"
-            case .commandFailed: "command_failed"
-            }
-        }
-
         var errorDescription: String? {
             switch self {
-            case .network(.posix(.ECONNREFUSED)), .connectTimeout(.some(.posix(.ECONNREFUSED))):
-                String(localized: "จอปฏิเสธการเชื่อมต่อสำหรับตั้งค่าปุ่มแฮนด์ จอรุ่นนี้อาจไม่เปิดให้ใช้บริการนี้")
-            case .network(.posix(.EACCES)), .network(.posix(.EPERM)),
-                 .connectTimeout(.some(.posix(.EACCES))), .connectTimeout(.some(.posix(.EPERM))):
-                String(localized: "ตรวจว่าอนุญาตให้ Smart Auto ใช้เครือข่ายภายใน (Local Network) ในการตั้งค่า iPhone แล้ว")
-            case .connectTimeout(nil), .network(.posix(.ETIMEDOUT)):
-                String(localized: "รอจอตอบกลับนานเกินไป รอให้จอเปิดเสร็จแล้วลองอีกครั้ง")
-            case .network, .connectTimeout:
-                String(localized: "เชื่อมต่อจอไม่ได้ ตรวจ Wi-Fi ของรถและสิทธิ์เครือข่ายภายในของ Smart Auto แล้วลองอีกครั้ง")
-            case .passwordProtected: String(localized: "จอนี้ตั้งรหัสผ่าน telnet ไว้ ตัวติดตั้งรองรับเฉพาะจอที่ไม่ได้ตั้งรหัส")
+            case .refused, .passwordProtected: String(localized: "จอรุ่นนี้ยังไม่รองรับ")
+            case .localNetworkDenied, .network(.some(.posix(.EACCES))), .network(.some(.posix(.EPERM))):
+                String(localized: "เปิดสิทธิ์เครือข่ายภายใน (Local Network) ให้ Smart Auto ในการตั้งค่า iPhone")
+            case .network: String(localized: "ต่อจอไม่ได้ ตรวจว่า iPhone ต่อ Wi-Fi ของรถอยู่และเปิดกุญแจแล้ว")
             case .noShell: String(localized: "จอตอบกลับไม่เหมือนจอ Zontes ที่รู้จัก")
             case .timeout: String(localized: "จอไม่ตอบสนอง ลองอีกครั้ง")
             case .closed: String(localized: "การเชื่อมต่อกับจอหลุดกลางทาง")
@@ -163,16 +174,19 @@ final class ClusterShell {
     init(host: String, port: UInt16 = 23, timeout: TimeInterval = 10) throws {
         self.timeout = timeout
         let tcp = NWProtocolTCP.Options()
-        tcp.connectionTimeout = 12
+        tcp.connectionTimeout = 6
         tcp.noDelay = true
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw Failure.network(.posix(.EINVAL)) }
-        let parameters = NWParameters(tls: nil, tcp: tcp)
-        parameters.requiredInterfaceType = .wifi   // the dash is only ever on its own Wi-Fi
-        connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw Failure.network(nil) }
+        connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: Self.parameters(tcp))
 
         let ready = DashConnectionWait()
         connection.stateUpdateHandler = { [weak self] state in
-            ready.update(state)
+            // A denied Local Network permission looks like "network down"; the path tells it apart.
+            if case .waiting = state, self?.connection.currentPath?.unsatisfiedReason == .localNetworkDenied {
+                ready.fail(.localNetworkDenied)
+            } else {
+                ready.update(state)
+            }
             switch state {
             case .failed, .cancelled: self?.markClosed()
             default: break
@@ -187,6 +201,14 @@ final class ClusterShell {
             connection.cancel()
             throw error
         }
+    }
+
+    /// Never over cellular, but not tied to the Wi-Fi interface either: on some dashes (368G ETC
+    /// 2026) iOS calls a Wi-Fi-only path "down" while the plain route to the dash works.
+    static func parameters(_ tcp: NWProtocolTCP.Options) -> NWParameters {
+        let parameters = NWParameters(tls: nil, tcp: tcp)
+        parameters.prohibitedInterfaceTypes = [.cellular]
+        return parameters
     }
 
     deinit { connection.cancel() }
