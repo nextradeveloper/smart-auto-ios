@@ -244,6 +244,7 @@ final class PrivacyLock: ObservableObject {
     }
 
     /// Forgot passcode: the passcode goes, and the trips it protected go with it.
+    @MainActor
     func resetDeletingTrips() throws {
         if let trips { try trips.deleteAll() } else { try TripStore.deleteAll() }
         removePasscode()
