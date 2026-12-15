@@ -62,7 +62,7 @@ struct DashModel: Identifiable, Hashable {
         DashModel(id: "368E ETC", status: .trial, pad: .joystick),
         DashModel(id: "368K", status: .trial, pad: .modSet),
         DashModel(id: "368D", status: .trial, pad: .modSet),
-        DashModel(id: "703F", status: .unknown, pad: .modSet),
+        DashModel(id: "703F", status: .unknown, pad: .joystick),
         DashModel(id: "350E", status: .closed, pad: .modSet),
         DashModel(id: "350D", status: .closed, pad: .modSet),
         DashModel(id: "150X", status: .closed, pad: .modSet),

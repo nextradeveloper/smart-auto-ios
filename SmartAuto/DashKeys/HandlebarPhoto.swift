@@ -11,15 +11,14 @@ enum HandlebarPhoto: String, CaseIterable {
     /// A SET / MOD rocker.
     case x150 = "handlebar-150x"
 
-    /// The model's switch; a model added later (DashConfig) gets the one of its kind.
+    /// The model's switch, by its kind of switch first (dash_models' `pad`), so the picture always
+    /// has the buttons the app asks for; then the model's own picture of that kind (owner's manuals:
+    /// 368G ETC 2026 fog-light key, 368E ETC and 703F FUEL key, 150X rocker).
     init?(model: DashModel?) {
         guard let model else { return nil }
-        switch model.id {
-        case "368G", "368D", "368K", "350D", "350E": self = .v1
-        case "368G ETC (2026)": self = .v2
-        case "368E ETC", "703F": self = .okFuel
-        case "150X": self = .x150
-        default: self = model.pad == .joystick ? .v2 : .v1
+        switch model.pad {
+        case .joystick: self = model.id == "368G ETC (2026)" ? .v2 : .okFuel
+        case .modSet: self = model.id == "150X" ? .x150 : .v1
         }
     }
 

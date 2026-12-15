@@ -40,7 +40,7 @@ insert into public.dash_models (id, status, pad, sort) values
   ('368E ETC',        'trial',   'joystick', 30),
   ('368K',            'trial',   'modSet',   40),
   ('368D',            'trial',   'modSet',   50),
-  ('703F',            'unknown', 'modSet',   60),
+  ('703F',            'unknown', 'joystick', 60),
   ('350E',            'closed',  'modSet',   70),
   ('350D',            'closed',  'modSet',   80),
   ('150X',            'closed',  'modSet',   90)

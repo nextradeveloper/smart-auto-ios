@@ -195,7 +195,10 @@ final class HandlebarKeysTests: XCTestCase {
             XCTAssertEqual(image.size.width / image.size.height, photo.aspect, accuracy: 0.01, photo.rawValue)
         }
         XCTAssertNil(HandlebarPhoto(model: nil))
-        XCTAssertEqual(HandlebarPhoto(model: DashModel(id: "NEW", status: .trial, pad: .joystick)), .v2)
+        XCTAssertEqual(HandlebarPhoto(model: DashModel(id: "NEW", status: .trial, pad: .joystick)), .okFuel)
+        XCTAssertEqual(HandlebarPhoto(model: DashModel(id: "NEW", status: .trial, pad: .modSet)), .v1)
+        // a model whose row says another switch than its picture would: the row wins
+        XCTAssertEqual(HandlebarPhoto(model: DashModel(id: "703F", status: .unknown, pad: .modSet)), .v1)
         XCTAssertNil(HandlebarPhoto.v2.face(of: .set), "the cruise rocker's SET is not the dash's")
     }
 
