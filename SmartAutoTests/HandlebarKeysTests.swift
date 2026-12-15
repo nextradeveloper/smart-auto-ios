@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import SmartAuto
 
@@ -177,6 +178,25 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertTrue(sums.contains("\(ClusterShell.md5(profiles))  zt_keyd.prof\n"))
         XCTAssertEqual(payload.files.map(\.name), ["zt_keyd", "S97ztkeyd", "ztkeyd_setup.sh", "zt_keyd.prof", "md5.txt"])
         XCTAssertFalse(profiles.contains(0x0D))
+    }
+
+    /// Every model shows a picture of its own switch, in the app, with its buttons inside it.
+    func testEveryModelHasItsSwitchPicture() throws {
+        for dash in DashModel.bundled {
+            let photo = try XCTUnwrap(HandlebarPhoto(model: dash), dash.id)
+            let wanted: [HandlebarKey.Button] = dash.pad == .joystick ? [.ok] : [.mod, .set]
+            for button in wanted {
+                let face = try XCTUnwrap(photo.face(of: button), "\(dash.id) \(button)")
+                XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(face), "\(dash.id) \(button)")
+            }
+        }
+        for photo in HandlebarPhoto.allCases {
+            let image = try XCTUnwrap(UIImage(named: photo.rawValue), photo.rawValue)
+            XCTAssertEqual(image.size.width / image.size.height, photo.aspect, accuracy: 0.01, photo.rawValue)
+        }
+        XCTAssertNil(HandlebarPhoto(model: nil))
+        XCTAssertEqual(HandlebarPhoto(model: DashModel(id: "NEW", status: .trial, pad: .joystick)), .v2)
+        XCTAssertNil(HandlebarPhoto.v2.face(of: .set), "the cruise rocker's SET is not the dash's")
     }
 
     func testWithoutProfilesNoneAreListed() {

@@ -250,7 +250,7 @@ private struct SetupHero: View {
             case .chooseModel:
                 EmptyView()
             case .intro:
-                HandlebarDemo()
+                HandlebarDemo(model: model.dashModel)
                     .transition(.opacity)
             case .preparing, .installing, .removing:
                 WorkRing(progress: model.progress, symbol: symbol(for: model.activeStep?.id))
@@ -259,8 +259,7 @@ private struct SetupHero: View {
                 DoneMark()
                     .transition(.opacity.combined(with: .scale(scale: 0.92)))
             case .tryIt:
-                LiveSwitch(lastKey: model.lastKey, presses: model.presses,
-                           hasOK: model.dashModel?.pad == .joystick)
+                LiveSwitch(model: model.dashModel, lastKey: model.lastKey, presses: model.presses)
                     .transition(.opacity)
             case .unsupported, .closed, .failed:
                 ProblemMark()
@@ -283,7 +282,8 @@ private struct SetupHero: View {
     }
 }
 
-/// The left handlebar switch: MOD above SET (and OK on the V2 pad).
+/// The left handlebar switch drawn, for when the model is not known: SET above MOD (and OK on
+/// the ETC joystick). With the model, HandlebarPicture shows the real one.
 struct HandlebarSwitch: View {
     var lit: HandlebarKey.Button?
     var showsOK = false
@@ -305,8 +305,8 @@ struct HandlebarSwitch: View {
             }
             .overlay {
                 VStack(spacing: 14) {
-                    Keycap(label: "MOD", lit: lit == .mod)
                     Keycap(label: "SET", lit: lit == .set)
+                    Keycap(label: "MOD", lit: lit == .mod)
                     if showsOK { Keycap(label: "OK", lit: lit == .ok) }
                 }
             }
@@ -333,23 +333,50 @@ private struct Keycap: View {
     }
 }
 
-/// The intro: MOD, MOD, SET pressed in turn, each with what it does.
+/// The intro: the rider's buttons pressed in turn (MOD, MOD, SET; or OK), each with what it does.
 private struct HandlebarDemo: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var model: DashModel?
     private static let beat = 0.75
-    private static let script: [(HandlebarKey.Button?, String)] = [
+    private static let modSet: [(HandlebarKey.Button?, String)] = [
         (nil, ""), (.mod, String(localized: "ถัดไป")), (nil, ""), (.mod, String(localized: "ถัดไป")),
         (nil, ""), (.set, String(localized: "เลือก")), (nil, ""), (nil, ""),
     ]
+    private static let joystick: [(HandlebarKey.Button?, String)] = [
+        (nil, ""), (.ok, String(localized: "เลือก")), (nil, ""), (nil, ""),
+    ]
     @State private var start = Date()
 
+    private var script: [(HandlebarKey.Button?, String)] {
+        model?.pad == .joystick ? Self.joystick : Self.modSet
+    }
+
     var body: some View {
-        if reduceMotion {
+        if let photo = HandlebarPhoto(model: model) {
+            if reduceMotion {
+                HandlebarPicture(photo: photo)
+            } else {
+                TimelineView(.periodic(from: start, by: Self.beat)) { context in
+                    let index = Int(context.date.timeIntervalSince(start) / Self.beat) % script.count
+                    let (button, caption) = script[index]
+                    VStack(spacing: 8) {
+                        HandlebarPicture(photo: photo, lit: button)
+                            .frame(maxHeight: .infinity)
+                        Text(caption.isEmpty ? " " : caption)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.accent)
+                            .opacity(button == nil ? 0 : 1)
+                            .animation(.easeOut(duration: 0.2), value: index)
+                    }
+                }
+            }
+        } else if reduceMotion {
             HandlebarSwitch()
         } else {
+            // no model chosen: the drawn switch
             TimelineView(.periodic(from: start, by: Self.beat)) { context in
-                let index = Int(context.date.timeIntervalSince(start) / Self.beat) % Self.script.count
-                let (button, caption) = Self.script[index]
+                let index = Int(context.date.timeIntervalSince(start) / Self.beat) % script.count
+                let (button, caption) = script[index]
                 HStack(spacing: 18) {
                     HandlebarSwitch(lit: button)
                     Text(caption)
@@ -357,7 +384,7 @@ private struct HandlebarDemo: View {
                         .foregroundStyle(AppTheme.accent)
                         .frame(width: 56, alignment: .leading)
                         .opacity(button == nil ? 0 : 1)
-                        .offset(y: button == .set ? 31 : -31)
+                        .offset(y: button == .mod ? 31 : -31)
                         .animation(.easeOut(duration: 0.2), value: index)
                 }
                 .offset(x: 28)
@@ -368,23 +395,29 @@ private struct HandlebarDemo: View {
 
 /// The button test: the switch lights with every real press, briefly.
 private struct LiveSwitch: View {
+    var model: DashModel?
     let lastKey: HandlebarKey?
     let presses: Int
-    /// The ETC joystick: show OK from the start rather than after its first press.
-    var hasOK = false
     @State private var lit: HandlebarKey.Button?
 
     var body: some View {
-        HandlebarSwitch(lit: lit, showsOK: hasOK || lastKey?.button == .ok)
-            .scaleEffect(0.86)
-            .onChange(of: presses) { _ in
-                let pressed = lastKey?.button
-                lit = pressed
-                let held = lastKey?.press == .long
-                DispatchQueue.main.asyncAfter(deadline: .now() + (held ? 0.6 : 0.3)) {
-                    if lit == pressed { lit = nil }
-                }
+        Group {
+            if let photo = HandlebarPhoto(model: model) {
+                HandlebarPicture(photo: photo, lit: lit)
+            } else {
+                // no model chosen: the drawn switch, with OK once one is pressed
+                HandlebarSwitch(lit: lit, showsOK: lastKey?.button == .ok)
+                    .scaleEffect(0.86)
             }
+        }
+        .onChange(of: presses) { _ in
+            let pressed = lastKey?.button
+            lit = pressed
+            let held = lastKey?.press == .long
+            DispatchQueue.main.asyncAfter(deadline: .now() + (held ? 0.6 : 0.3)) {
+                if lit == pressed { lit = nil }
+            }
+        }
     }
 }
 

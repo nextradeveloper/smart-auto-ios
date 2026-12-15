@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "handlebar-150x.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}

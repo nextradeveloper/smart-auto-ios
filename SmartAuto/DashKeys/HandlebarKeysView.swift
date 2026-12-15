@@ -12,9 +12,14 @@ struct HandlebarKeysView: View {
         List {
             Section {
                 VStack(spacing: 18) {
-                    HandlebarSwitch()
-                        .scaleEffect(0.8)
-                        .frame(height: 150)
+                    if let photo = HandlebarPhoto(model: DashModel.saved) {
+                        HandlebarPicture(photo: photo)
+                            .frame(height: 170)
+                    } else {
+                        HandlebarSwitch()
+                            .scaleEffect(0.8)
+                            .frame(height: 150)
+                    }
                     StatusLine(installed: installed, link: monitor.link)
                 }
                 .frame(maxWidth: .infinity)
