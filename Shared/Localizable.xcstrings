@@ -24724,6 +24724,174 @@
           }
         }
       }
+    },
+    "ต่อ Wi-Fi รถแล้ว กำลังรอ IP จากจอรถ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected to the bike’s Wi-Fi. Waiting for an IP address from the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕໍ່ Wi-Fi ລົດແລ້ວ ກຳລັງລໍຖ້າ IP ຈາກຈໍລົດ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disambungkan ke Wi-Fi motosikal. Menunggu alamat IP daripada paparan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连接车辆 Wi-Fi，正在等待仪表分配 IP 地址"
+          }
+        }
+      }
+    },
+    "กำลังลองต่อ Wi-Fi รถอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trying to reconnect to the bike’s Wi-Fi"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກຳລັງລອງຕໍ່ Wi-Fi ລົດອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedang cuba menyambung semula ke Wi-Fi motosikal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在尝试重新连接车辆 Wi-Fi"
+          }
+        }
+      }
+    },
+    "เชื่อมต่อ Wi-Fi รถใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect to the bike’s Wi-Fi"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຊື່ອມຕໍ່ Wi-Fi ລົດໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sambung semula ke Wi-Fi motosikal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新连接车辆 Wi-Fi"
+          }
+        }
+      }
+    },
+    "ลบแล้วเพิ่ม Wi-Fi รถใหม่?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove and add the bike’s Wi-Fi again?"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ລຶບແລ້ວເພີ່ມ Wi-Fi ລົດໃໝ່ບໍ?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buang dan tambah semula Wi-Fi motosikal?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除并重新添加车辆 Wi-Fi？"
+          }
+        }
+      }
+    },
+    "ลบแล้วต่อใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove and reconnect"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ລຶບແລ້ວຕໍ່ໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buang dan sambung semula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除并重新连接"
+          }
+        }
+      }
+    },
+    "แอปจะลบ %@ ที่บันทึกไว้ใน iPhone แล้วขอเชื่อมต่อด้วยรหัสเดิม หาก iOS ถาม ให้กด \"เข้าร่วม\"": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app will remove %@ from your iPhone and request to join it again with the saved password. If prompted, tap Join."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ແອັບຈະລຶບ %@ ທີ່ບັນທຶກໄວ້ໃນ iPhone ແລ້ວຂໍເຊື່ອມຕໍ່ດ້ວຍລະຫັດເດີມ ຖ້າ iOS ຖາມ ໃຫ້ກົດ “ເຂົ້າຮ່ວມ”"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikasi akan membuang %@ daripada iPhone dan meminta untuk menyambung semula dengan kata laluan yang disimpan. Jika diminta, ketik Sertai."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用将从 iPhone 移除已保存的 %@，然后使用原密码请求重新连接。如果 iOS 提示，请轻点“加入”。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

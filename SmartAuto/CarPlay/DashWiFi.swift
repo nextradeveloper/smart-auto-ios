@@ -76,80 +76,152 @@ enum DashWiFi {
         return isDash(current)
     }
 
-    /// Joins the dash's Wi-Fi and waits until the phone is on it with an address, so CarPlay can
-    /// start next; returns the network's name. With no `ssid` any `ZT_…` network is joined (whichever
-    /// bike is in range). iOS asks the rider once to allow it; after that the network is saved like
-    /// one joined in Settings and rejoined by itself.
-    @discardableResult
-    static func join(ssid: String?, password: String) async throws -> String {
-        if let current = await currentSSID(), matches(current, target: ssid),
-           ReceiverConfiguration.wifiIPv4Address() != nil {
-            return current
+    enum JoinProgress: Equatable {
+        case connecting, waitingForAddress, retrying
+    }
+
+    /// A confirmation belongs only to this stalled join. An old dialog can't reset a later one.
+    @MainActor
+    final class Rejoin {
+        let ssid: String
+        private(set) var isManaged = false
+        var confirmed = false
+
+        init(ssid: String) {
+            self.ssid = ssid
+            // This optional check must never delay noticing that DHCP has finished.
+            NEHotspotConfigurationManager.shared.getConfiguredSSIDs { [weak self] names in
+                Task { @MainActor in self?.isManaged = names.contains(ssid) }
+            }
         }
-        let configuration: NEHotspotConfiguration
-        if let ssid {
-            configuration = password.isEmpty
-                ? NEHotspotConfiguration(ssid: ssid)
-                : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
-        } else {
-            configuration = NEHotspotConfiguration(ssidPrefix: ssidPrefix, passphrase: password, isWEP: false)
+    }
+
+    // Observe the network while iOS processes apply(). Waiting for the callback first
+    // can hold up an already usable link, and the callback itself cannot be cancelled.
+    @MainActor
+    private final class Request {
+        var result: Result<Void, Error>?
+
+        init(ssid: String?, password: String) {
+            let configuration: NEHotspotConfiguration
+            if let ssid {
+                configuration = password.isEmpty
+                    ? NEHotspotConfiguration(ssid: ssid)
+                    : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
+            } else {
+                configuration = NEHotspotConfiguration(ssidPrefix: DashWiFi.ssidPrefix, passphrase: password, isWEP: false)
+            }
+            configuration.joinOnce = false
+            NEHotspotConfigurationManager.shared.apply(configuration) { [weak self] error in
+                Task { @MainActor in
+                    if let error { self?.result = .failure(error) }
+                    else { self?.result = .success(()) }
+                }
+            }
         }
-        configuration.joinOnce = false
+
+        func check(label: String) throws {
+            do {
+                try result?.get()
+            } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain {
+                switch NEHotspotConfigurationError(rawValue: error.code) ?? .unknown {
+                // A previous request may still be completing after Stop → Start.
+                case .alreadyAssociated, .pending: break
+                case .userDenied: throw ZontesError.message(String(localized: "ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\""))
+                case .invalidWPAPassphrase, .invalid:
+                    throw ZontesError.message(String(localized: "รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง"))
+                default: throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
+                }
+            }
+        }
+    }
+
+    @MainActor
+    static func join(ssid: String?, password: String, offerRejoin: (Rejoin?) -> Void,
+                     progress: (JoinProgress) -> Void) async throws -> String {
         let label = ssid ?? String(localized: "Wi-Fi ของรถ (\(String(describing: ssidPrefix))…)")
-        // How long each stage takes, for the ride log: iOS's join, the network's name showing,
-        // the dash's DHCP address. The bike's Wi-Fi has no internet, and iOS checks for it.
-        let began = Date()
-        func elapsed() -> String { String(format: "%.1f s", Date().timeIntervalSince(began)) }
-        do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                NEHotspotConfigurationManager.shared.apply(configuration) { error in
-                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
-                }
+        var began = ContinuousClock.now
+        var join = DashWiFiJoin(target: ssid)
+        var request: Request?
+        var rejoin: Rejoin?
+        var offeredRejoin = false
+        var stage = JoinProgress.connecting
+        func show(_ next: JoinProgress) {
+            guard stage != next else { return }
+            stage = next
+            progress(next)
+        }
+        while true {
+            try Task.checkCancellation()
+            let current = await currentSSID()
+            try Task.checkCancellation()
+            let elapsed = began.duration(to: .now)
+            let address = ReceiverConfiguration.wifiIPv4Address()
+            if let completed = request, completed.result != nil {
+                try completed.check(label: label)
+                request = nil
             }
-        } catch let error as NSError where error.domain == NEHotspotConfigurationErrorDomain {
-            switch NEHotspotConfigurationError(rawValue: error.code) ?? .unknown {
-            case .alreadyAssociated: break
-            case .userDenied: throw ZontesError.message(String(localized: "ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\""))
-            case .invalidWPAPassphrase, .invalid:
-                throw ZontesError.message(String(localized: "รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง"))
-            default: throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
-            }
-        }
-        EventLog.record("CARPLAY", "Wi-Fi join: iOS accepted the network after \(elapsed()).")
-        // apply reports success even when the password is wrong or the dash is off: check that the
-        // phone really is on the network before going on.
-        var current: String?
-        var sawName = false
-        for _ in 0..<60 {
-            current = await currentSSID()
-            if let current, matches(current, target: ssid) {
-                if !sawName {
-                    sawName = true
-                    EventLog.record("CARPLAY", "Wi-Fi join: on \(current) after \(elapsed()); waiting for its address.")
+            switch join.update(ssid: current, hasAddress: address != nil, elapsed: elapsed, pending: request != nil) {
+            case .request(let name):
+                request = Request(ssid: name, password: password)
+            case .waitingForNetwork:
+                if offeredRejoin, rejoin != nil {
+                    rejoin = nil
+                    offerRejoin(nil)
                 }
-                if ReceiverConfiguration.wifiIPv4Address() != nil {
-                    EventLog.record("CARPLAY", "Wi-Fi join: address from the dash after \(elapsed()).")
-                    return current
+                show(.connecting)
+            case .waitingForAddress:
+                if stage == .connecting {
+                    EventLog.record("CARPLAY", "Wi-Fi join: on \(current ?? label) after \(elapsed); waiting for its address.")
+                    show(.waitingForAddress)
                 }
+            case .retry(let name):
+                EventLog.record("CARPLAY", "Wi-Fi join: requesting \(name) again after \(elapsed) without a usable address.")
+                show(.retrying)
+                if !offeredRejoin, let ssid, (try? WiFiCredentials.password(for: ssid)) == password {
+                    rejoin = Rejoin(ssid: ssid)
+                }
+                request = Request(ssid: name, password: password)
+            case .stalled:
+                // Reapplying an already associated network may not renew DHCP. Only
+                // offer to replace an exact, app-owned profile with a known password.
+                show(.waitingForAddress)
+                if let option = rejoin, option.isManaged, !offeredRejoin {
+                    offeredRejoin = true
+                    offerRejoin(option)
+                } else if let confirmed = rejoin, confirmed.confirmed {
+                    // The current sample still matches and has no address. Submit the
+                    // replacement immediately, with no suspension point after removal.
+                    rejoin = nil
+                    offerRejoin(nil)
+                    EventLog.record("CARPLAY", "Wi-Fi join: rider requested a fresh configuration for \(confirmed.ssid).")
+                    NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: confirmed.ssid)
+                    request = Request(ssid: confirmed.ssid, password: password)
+                    began = .now
+                    join = DashWiFiJoin(target: confirmed.ssid, requested: true)
+                    show(.retrying)
+                }
+            case .ready(let name):
+                EventLog.record("CARPLAY", "Wi-Fi join: address from the dash after \(elapsed).")
+                return name
+            case .timedOut:
+                let raw = ReceiverConfiguration.localIPv4Addresses(interface: "en0", includeLinkLocal: true).first
+                EventLog.record("CARPLAY", "Wi-Fi join: gave up after \(elapsed) (\(current ?? "no Wi-Fi"), address \(raw ?? "none")).")
+                if join.matchedSSID != nil {
+                    throw ZontesError.message(String(localized: "จอรถยังไม่แจก IP ให้ iPhone ปิดกุญแจรถสักครู่แล้วเปิดใหม่"))
+                }
+                if let ssid {
+                    // Clean up a newly entered wrong password, but absence alone isn't
+                    // evidence against the credentials already saved for this bike.
+                    if request == nil, (try? WiFiCredentials.password(for: ssid)) != password {
+                        NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
+                    }
+                    throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\""))
+                }
+                throw ZontesError.message(String(localized: "ไม่เจอ Wi-Fi ของรถที่ขึ้นต้นด้วย \(String(describing: ssidPrefix)) ถ้า Wi-Fi รถคันนี้ชื่ออื่น ให้ต่อ Wi-Fi ของรถใน ตั้งค่า > Wi-Fi ของ iPhone ครั้งเดียว (รหัส \(String(describing: defaultPassword))) แล้วกลับมากด \"เริ่ม CarPlay\" แอปจะจำไว้ใช้ครั้งต่อไป"))
             }
-            try await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(for: .milliseconds(150))
         }
-        let address = ReceiverConfiguration.localIPv4Addresses(interface: "en0", includeLinkLocal: true).first
-        EventLog.record("CARPLAY", "Wi-Fi join: gave up after \(elapsed()) (\(current ?? "no Wi-Fi"), address \(address ?? "none")).")
-        if sawName {
-            // The phone was on the dash's network, so the password is right: the dash gave it no
-            // address (its DHCP server did not answer; 169.254 above) and iOS may have gone back to
-            // another network. Keep the network saved: restarting the dash restarts its Wi-Fi.
-            throw ZontesError.message(String(localized: "จอรถยังไม่แจก IP ให้ iPhone ปิดกุญแจรถสักครู่แล้วเปิดใหม่"))
-        }
-        // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
-        if let ssid {
-            NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
-            throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\""))
-        }
-        // No ZT_… network in range: this bike's Wi-Fi has another name. Joined once in Settings,
-        // the app recognises it from then on (gatewayIsDash) and remembers it.
-        throw ZontesError.message(String(localized: "ไม่เจอ Wi-Fi ของรถที่ขึ้นต้นด้วย \(String(describing: ssidPrefix)) ถ้า Wi-Fi รถคันนี้ชื่ออื่น ให้ต่อ Wi-Fi ของรถใน ตั้งค่า > Wi-Fi ของ iPhone ครั้งเดียว (รหัส \(String(describing: defaultPassword))) แล้วกลับมากด \"เริ่ม CarPlay\" แอปจะจำไว้ใช้ครั้งต่อไป"))
     }
 
     /// Whether the Wi-Fi the phone is on is a dash's, whatever its name: the dash is the network's

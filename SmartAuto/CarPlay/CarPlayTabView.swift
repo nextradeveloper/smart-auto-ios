@@ -11,6 +11,7 @@ struct CarPlayTabView: View {
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
     @State private var showsWiFiScanner = false
+    @State private var confirmsRejoin = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
     @AppStorage(CarPlayDash.rhdKey) private var rightHandDrive = false
     @AppStorage(CarPlayDash.bottomBarKey) private var bottomStatusBar = false
@@ -71,7 +72,7 @@ struct CarPlayTabView: View {
                 }
                 Spacer(minLength: 0)
             }
-            if carPlay.isRunning {
+            if carPlay.isRunning && !carPlay.isJoiningWiFi {
                 HStack(spacing: 10) {
                     Circle().fill(dashColor).frame(width: 8, height: 8)
                     Text(dashText).font(.subheadline.weight(.medium))
@@ -79,23 +80,35 @@ struct CarPlayTabView: View {
                 .accessibilityElement(children: .combine)
             }
             carPlayActions
+            if let rejoin = carPlay.wifiRejoin {
+                Button("เชื่อมต่อ Wi-Fi รถใหม่") { confirmsRejoin = true }
+                    .buttonStyle(.bordered)
+                    .confirmationDialog("ลบแล้วเพิ่ม Wi-Fi รถใหม่?", isPresented: $confirmsRejoin, titleVisibility: .visible) {
+                        Button("ลบแล้วต่อใหม่", role: .destructive) { rejoin.confirmed = true }
+                    } message: {
+                        Text(String(localized: "แอปจะลบ \(String(describing: rejoin.ssid)) ที่บันทึกไว้ใน iPhone แล้วขอเชื่อมต่อด้วยรหัสเดิม หาก iOS ถาม ให้กด \"เข้าร่วม\""))
+                    }
+                    .onDisappear { confirmsRejoin = false }
+            }
         }
         .padding(.vertical, 4)
     }
 
     private var carPlayActions: some View {
+        let canStop = carPlay.isRunning || carPlay.isJoiningWiFi
+        let actionLabel = carPlay.isJoiningWiFi ? String(localized: "ยกเลิก")
+            : carPlay.isRunning ? String(localized: "หยุด CarPlay") : String(localized: "เริ่ม CarPlay")
         let layout = textSize >= .xLarge
             ? AnyLayout(VStackLayout(spacing: 10))
             : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             Button {
-                carPlay.isRunning ? carPlay.stop() : carPlay.start()
+                canStop ? carPlay.stop() : carPlay.start()
             } label: {
-                Label(carPlay.isRunning ? String(localized: "หยุด CarPlay") : String(localized: "เริ่ม CarPlay"),
-                      systemImage: carPlay.isRunning ? "stop.fill" : "play.fill")
+                Label(actionLabel, systemImage: canStop ? "stop.fill" : "play.fill")
             }
-            .buttonStyle(VehicleActionStyle(stop: carPlay.isRunning))
-            .disabled(!carPlay.isRunning && !carPlay.hasIdentity)
+            .buttonStyle(VehicleActionStyle(stop: canStop))
+            .disabled(!canStop && !carPlay.hasIdentity)
             if carPlay.phase == .running {
                 Button { showsCarPlay = true } label: {
                     Label("เปิดหน้า CarPlay", systemImage: "arrow.up.left.and.arrow.down.right")

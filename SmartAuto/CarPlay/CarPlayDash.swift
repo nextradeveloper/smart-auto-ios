@@ -52,12 +52,12 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var exitFullscreenRequests = 0
     @Published var ssid: String = UserDefaults.standard.string(forKey: CarPlayDash.ssidKey) ?? ""
     @Published var password = ""
-    /// The app is joining the dash's Wi-Fi (DashWiFi).
-    @Published private(set) var isJoiningWiFi = false
+    private var startCheck: Task<Void, Never>?
+    @Published private var wifiJoin: Task<Void, Never>?
+    @Published private(set) var wifiRejoin: DashWiFi.Rejoin?
+    var isJoiningWiFi: Bool { wifiJoin != nil }
     /// The outcome of the last join, shown under the Wi-Fi fields.
     @Published private(set) var wifiMessage = ""
-    /// Start was pressed off Wi-Fi: CarPlay starts once connectWiFi is on the dash. Stop clears it.
-    private var isWaitingForWiFi = false
     /// Whether the joined Wi-Fi uses a password, from NEHotspotNetwork; nil until detected.
     /// The dash's ZT_… network is WPA2, so unknown counts as secured.
     private var wifiIsSecure: Bool?
@@ -258,9 +258,9 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             Task { @MainActor in
                 // Only the dash's network: home Wi-Fi must never become the CarPlay network. A dash
                 // whose Wi-Fi is not named ZT_… is recognised by its answering on the dash's port.
-                guard let self, let network else { return }
+                guard let self, let network, !self.isRunning, !self.isJoiningWiFi else { return }
                 if network.ssid != self.ssid, !DashWiFi.isDash(network.ssid) {
-                    guard await DashWiFi.gatewayIsDash() else { return }
+                    guard await DashWiFi.gatewayIsDash(), !self.isRunning, !self.isJoiningWiFi else { return }
                     EventLog.record("CARPLAY", "Wi-Fi \(network.ssid) answers as a dash; using it.")
                 }
                 self.wifiIsSecure = network.isSecure
@@ -277,12 +277,14 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard address != lastWiFiAddress else { return }
         lastWiFiAddress = address
         guard let address else { return }
+        // The join checks the SSID together with the address, even while apply is pending.
+        guard !isJoiningWiFi else { return }
         if isRunning {
             EventLog.record("CARPLAY", "Wi-Fi address now \(address) during the ride; looking for the dash now.")
             dash?.retryNow()
             return
         }
-        guard appActive, !isJoiningWiFi, !riderStopped else { return }
+        guard appActive, !riderStopped else { return }
         EventLog.record("CARPLAY", "Wi-Fi address now \(address); checking for the dash.")
         if ssid.isEmpty { detectWiFi() } else { attemptAutoStart() }
     }
@@ -311,18 +313,31 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         // Once the rider identifies a network, use its exact SSID regardless of its prefix.
         let target: String? = name.isEmpty ? nil : name
         let label = target ?? String(localized: "Wi-Fi ของรถ")
-        isJoiningWiFi = true
-        wifiMessage = String(localized: "กำลังต่อ \(String(describing: label))…")
-        if startAfterwards {
-            isWaitingForWiFi = true
-            phase = .starting(String(localized: "กำลังต่อ \(String(describing: label))"))
-        }
+        startCheck?.cancel()
+        startCheck = nil
+        riderStopped = false
+        let connecting = String(localized: "กำลังต่อ \(String(describing: label))")
+        wifiMessage = startAfterwards ? "" : connecting
+        if startAfterwards { phase = .starting(connecting) }
         EventLog.record("CARPLAY", "Joining dash Wi-Fi \(target ?? "\(DashWiFi.ssidPrefix)*") from the app (password \(secret == DashWiFi.defaultPassword ? "factory" : "\(secret.utf8.count) chars")).")
-        Task { @MainActor [weak self] in
+        wifiJoin = Task { @MainActor [weak self] in
             do {
-                let joined = try await DashWiFi.join(ssid: target, password: secret)
-                guard let self else { return }
-                self.isJoiningWiFi = false
+                let joined = try await DashWiFi.join(ssid: target, password: secret, offerRejoin: { option in
+                    self?.wifiRejoin = option
+                }) { progress in
+                    guard let self, !Task.isCancelled else { return }
+                    let text: String
+                    switch progress {
+                    case .connecting: text = connecting
+                    case .waitingForAddress: text = String(localized: "ต่อ Wi-Fi รถแล้ว กำลังรอ IP จากจอรถ")
+                    case .retrying: text = String(localized: "กำลังลองต่อ Wi-Fi รถอีกครั้ง")
+                    }
+                    if startAfterwards { self.phase = .starting(text) }
+                    else { self.wifiMessage = text }
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.wifiJoin = nil
+                self.wifiRejoin = nil
                 self.wifiIsSecure = true
                 self.ssid = joined
                 self.password = secret
@@ -331,16 +346,16 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 self.wifiMessage = String(localized: "ต่อ \(String(describing: joined)) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ iOS จะบอกว่า Wi-Fi นี้ไม่มีอินเทอร์เน็ต ซึ่งเป็นปกติ เพลงและแผนที่ยังใช้เน็ตมือถือได้")
                 EventLog.record("CARPLAY", "Joined dash Wi-Fi \(joined); iOS keeps it for next time.")
                 Analytics.signal("carplay.wifiJoined")
-                if !startAfterwards { self.attemptAutoStart() }
-                else if self.isWaitingForWiFi { self.isWaitingForWiFi = false; self.phase = .idle; self.start() }
+                if startAfterwards {
+                    self.phase = .idle
+                    self.launch(currentSSID: joined)
+                } else { self.attemptAutoStart() }
             } catch {
-                guard let self else { return }
-                self.isJoiningWiFi = false
-                self.wifiMessage = error.localizedDescription
-                if startAfterwards, self.isWaitingForWiFi {
-                    self.isWaitingForWiFi = false
-                    self.phase = .failed(error.localizedDescription)
-                }
+                guard let self, !Task.isCancelled else { return }
+                self.wifiJoin = nil
+                self.wifiRejoin = nil
+                if startAfterwards { self.phase = .failed(error.localizedDescription) }
+                else { self.wifiMessage = error.localizedDescription }
                 EventLog.record("CARPLAY", "Joining dash Wi-Fi \(label) failed: \(error.localizedDescription)")
             }
         }
@@ -348,23 +363,17 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// Automatically starts the CarPlay receiver once MFi identity and vehicle Wi-Fi are both ready.
     func attemptAutoStart() {
-        guard !isRunning, let identity else { return }
+        guard !isRunning, !isJoiningWiFi, !riderStopped, startCheck == nil, identity != nil else { return }
         let trimmedSSID = ssid.trimmingCharacters(in: .whitespaces)
-        guard ReceiverConfiguration.wifiIPv4Address() != nil, !trimmedSSID.isEmpty else {
+        guard !trimmedSSID.isEmpty else {
             EventLog.record("CARPLAY", "MFi identity ready; waiting for vehicle Wi-Fi before auto-starting receiver.")
-            return
-        }
-        do {
-            try verifyIdentityBeforeStart(identity)
-        } catch {
-            EventLog.record("CARPLAY", "Auto-start aborted: MFi key verification failed (\(error.localizedDescription)).")
             return
         }
         guard !needsWiFiPassword else {
             EventLog.record("CARPLAY", "MFi identity ready; waiting for the vehicle Wi-Fi password before auto-starting receiver.")
             return
         }
-        EventLog.record("CARPLAY", "Auto-starting CarPlay receiver after MFi authentication succeeded.")
+        // launch verifies the identity once the dash network is ready.
         start(automatic: true)
     }
 
@@ -384,11 +393,24 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// automatic one waits.
     func start(automatic: Bool = false) {
         guard !isRunning, !isJoiningWiFi else { return }
-        if !automatic { riderStopped = false }
-        Task { @MainActor in
-            let current = await DashWiFi.currentSSID()
+        if !automatic {
+            riderStopped = false
+            startCheck?.cancel()
+        }
+        startCheck = Task { @MainActor in
+            defer { if !Task.isCancelled { startCheck = nil } }
+            var current = await DashWiFi.currentSSID()
             let name = ssid.trimmingCharacters(in: .whitespaces)
-            guard !isRunning, !isJoiningWiFi else { return }
+            // If the app opened between association and DHCP, don't depend on another
+            // default-route change (the default route can stay on cellular throughout).
+            let deadline = ContinuousClock.now + .seconds(15)
+            while automatic, current == name, ReceiverConfiguration.wifiIPv4Address() == nil,
+                  !Task.isCancelled, appActive, ContinuousClock.now < deadline {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                current = await DashWiFi.currentSSID()
+            }
+            guard !Task.isCancelled, !isRunning, !isJoiningWiFi,
+                  !automatic || (appActive && name == ssid.trimmingCharacters(in: .whitespaces)) else { return }
             if let current, DashWiFi.matches(current, target: name.isEmpty ? nil : name),
                ReceiverConfiguration.wifiIPv4Address() != nil {
                 adopt(current)
@@ -399,12 +421,13 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             // on the dash's port, which home Wi-Fi does not.
             if name.isEmpty || current == nil,
                ReceiverConfiguration.wifiIPv4Address() != nil, await DashWiFi.gatewayIsDash() {
-                guard !isRunning, !isJoiningWiFi else { return }
+                guard !Task.isCancelled, !isRunning, !isJoiningWiFi else { return }
                 EventLog.record("CARPLAY", "Wi-Fi \(current ?? "(name unknown)") answers as a dash; starting on it.")
                 if let current { adopt(current) }
                 launch(currentSSID: current)
                 return
             }
+            guard !Task.isCancelled else { return }
             if automatic {
                 EventLog.record("CARPLAY", "Not auto-starting: the phone is on \(current.map { "Wi-Fi \($0)" } ?? "no Wi-Fi"), not the dash's.")
                 return
@@ -518,15 +541,27 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func stop() {
-        guard isRunning else { return }
+        guard isRunning || isJoiningWiFi || startCheck != nil else { return }
         riderStopped = true
+        startCheck?.cancel()
+        startCheck = nil
+        if isJoiningWiFi {
+            wifiJoin?.cancel()
+            wifiJoin = nil
+            wifiRejoin = nil
+            wifiMessage = ""
+            phase = .idle
+            EventLog.record("CARPLAY", "Wi-Fi join cancelled by rider.")
+            return
+        }
+        guard isRunning else { return }
         EventLog.record("CARPLAY", "Stopped after \(dash?.framesPushed ?? 0) frames to the dash.")
         tearDown()
         phase = .idle
     }
 
     private func fail(_ text: String) {
-        guard isRunning else { return }
+        guard isRunning, !isJoiningWiFi else { return }
         EventLog.record("CARPLAY", "Failed: \(text)")
         tearDown()
         if text.hasPrefix(SameDeviceProbe.unavailableMessage) {
@@ -541,7 +576,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func tearDown() {
-        isWaitingForWiFi = false
         startupID = UUID()
         receiverConfiguration = nil
         hasEventChannel = false
@@ -728,6 +762,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func becameActive() {
         if #available(iOS 18.0, *) { CarPlayRemoteActivity.shared.startIfNeeded() }
+        guard !isJoiningWiFi else { return }
         if !isRunning {
             riderStopped = false
             if ssid.isEmpty { detectWiFi() }
