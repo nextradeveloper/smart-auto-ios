@@ -24640,6 +24640,62 @@
           }
         }
       }
+    },
+    "กดส่งผลตรวจให้ทีม เพื่อหาทางรองรับรุ่นนี้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Send check to team so we can add this model"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກົດສົ່ງຜົນກວດໃຫ້ທີມ ເພື່ອຫາທາງຮອງຮັບລຸ້ນນີ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik Hantar semakan kepada pasukan supaya model ini boleh disokong"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按“发送检测结果”，以便我们支持此型号"
+          }
+        }
+      }
+    },
+    "กำลังส่งผลตรวจ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending check"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກຳລັງສົ່ງຜົນກວດ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menghantar semakan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在发送检测结果"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

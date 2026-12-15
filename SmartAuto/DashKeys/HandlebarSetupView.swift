@@ -124,7 +124,8 @@ struct HandlebarSetupView: View {
 
     private var closedMessage: String {
         switch model.portCheck {
-        case .idle, .working: String(localized: "ส่งผลตรวจให้ทีมเพื่อหาทางรองรับ")
+        case .idle: String(localized: "กดส่งผลตรวจให้ทีม เพื่อหาทางรองรับรุ่นนี้")
+        case .working: String(localized: "กำลังส่งผลตรวจ")
         case .sent: String(localized: "ส่งผลตรวจแล้ว ขอบคุณ")
         case .kept: String(localized: "ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
         }
