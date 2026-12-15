@@ -24696,6 +24696,34 @@
           }
         }
       }
+    },
+    "จอรถยังไม่แจก IP ให้ iPhone ปิดกุญแจรถสักครู่แล้วเปิดใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dash gave the iPhone no IP address. Turn the bike off for a moment, then on again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈໍລົດຍັງບໍ່ແຈກ IP ໃຫ້ iPhone ປິດກະແຈລົດຈັກໜ່ອຍແລ້ວເປີດໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paparan belum memberi alamat IP kepada iPhone. Matikan motosikal seketika, kemudian hidupkan semula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表未给 iPhone 分配 IP 地址。请关闭车辆片刻后再打开"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

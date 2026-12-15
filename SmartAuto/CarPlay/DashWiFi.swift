@@ -134,9 +134,13 @@ enum DashWiFi {
             }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
-        EventLog.record("CARPLAY", "Wi-Fi join: gave up after \(elapsed()) (\(current ?? "no Wi-Fi")).")
-        if let current, matches(current, target: ssid) {
-            throw ZontesError.message(String(localized: "iPhone ยังไม่ได้ต่อ Wi-Fi ของจอรถ (ไม่พบที่อยู่ IPv4 บน Wi-Fi)"))
+        let address = ReceiverConfiguration.localIPv4Addresses(interface: "en0", includeLinkLocal: true).first
+        EventLog.record("CARPLAY", "Wi-Fi join: gave up after \(elapsed()) (\(current ?? "no Wi-Fi"), address \(address ?? "none")).")
+        if sawName {
+            // The phone was on the dash's network, so the password is right: the dash gave it no
+            // address (its DHCP server did not answer; 169.254 above) and iOS may have gone back to
+            // another network. Keep the network saved: restarting the dash restarts its Wi-Fi.
+            throw ZontesError.message(String(localized: "จอรถยังไม่แจก IP ให้ iPhone ปิดกุญแจรถสักครู่แล้วเปิดใหม่"))
         }
         // Do not leave a wrong password saved: iOS would keep failing to rejoin with it.
         if let ssid {
