@@ -206,10 +206,10 @@ final class HandlebarKeysTests: XCTestCase {
         }
     }
 
-    /// The V1 switch has no OK, so its rider is never shown one.
+    /// The V1 switch has no OK, so its rider is never shown one; the joystick has no MOD or SET.
     func testButtonsFollowTheSwitch() {
         XCTAssertEqual(DashModel.Pad.modSet.buttons, [.mod, .set])
-        XCTAssertEqual(DashModel.Pad.joystick.buttons, [.mod, .set, .ok])
+        XCTAssertEqual(DashModel.Pad.joystick.buttons, [.ok, .up, .down, .left, .right])
     }
 
     func testReadsTheScriptsAnswers() {
