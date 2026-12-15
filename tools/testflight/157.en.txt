@@ -1,0 +1,13 @@
+Lock the dashcam and trips with a passcode
+
+Go to Account → Passcode lock → Set passcode (6 digits). Unlock with Face ID or Touch ID. Lock the dashcam, trips, or both.
+
+Please try:
+1. Set a passcode, leave the app, come back and open the dashcam or trips. You should see the passcode screen.
+2. Unlock once. Both the dashcam and trips should stay open until you leave the app.
+3. Swipe up to see open apps. No camera picture or trip map should show.
+4. Enter a wrong passcode 5 times. You should have to wait 1 minute.
+
+Forgot passcode: you can clear it, but all trips on this iPhone are deleted. Clips on the dashcam are kept.
+
+If you can't unlock, or anything shows while locked, tell us your iPhone model and the step. Thanks for testing!
