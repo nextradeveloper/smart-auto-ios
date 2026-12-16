@@ -116,6 +116,8 @@ final class HandlebarKeysSetup: ObservableObject {
     /// What zt_keyd says during the button test, with the time, for the joystick check.
     private var heard: [String] = []
     private var heardSince = Date()
+    /// The last value kept for each analog input (e.g. the ADC the ETC joystick may sit on).
+    private var heardLevels: [String: Int] = [:]
     @Published private(set) var dashVersion: Int?
     private static let heardLimit = 6000
 
@@ -320,6 +322,7 @@ final class HandlebarKeysSetup: ObservableObject {
         }
         if checksJoystick { client.watch(true) }
         heard = []
+        heardLevels = [:]
         heardSince = Date()
         client.start()
         keys = client
@@ -330,7 +333,9 @@ final class HandlebarKeysSetup: ObservableObject {
         let line: String
         switch message {
         case let .hello(version): dashVersion = version; line = "ZTKEYD \(version)"
-        case let .watch(text): line = text
+        case let .watch(text):
+            guard Self.keepsInput(text, levels: &heardLevels) else { return }
+            line = text
         case let .key(key): line = "KEY \(key.button.rawValue) \(key.press.rawValue)"
         case let .raw(value): line = String(format: "RAW %02x", value)
         case let .mode(mode): line = "MODE \(mode)"
@@ -338,6 +343,21 @@ final class HandlebarKeysSetup: ObservableObject {
         default: return
         }
         heard.append(String(format: "%7ld ", Int(Date().timeIntervalSince(heardSince) * 1000)) + line)
+    }
+
+    /// An ADC reports its level ~2000 times a second and filled the check in 3 s: an analog
+    /// `INPUT <n> <type> <code> <value>` (EV_ABS 3, EV_MSC 4) is kept only when it moves by
+    /// `levelStep` or more since the last kept one. Every other line is kept.
+    nonisolated static let levelStep = 150
+
+    nonisolated static func keepsInput(_ line: String, levels: inout [String: Int]) -> Bool {
+        let words = line.split(separator: " ")
+        guard words.count == 5, words[0] == "INPUT", words[2] == "3" || words[2] == "4",
+              let value = Int(words[4]) else { return true }
+        let key = words[1...3].joined(separator: " ")
+        if let last = levels[key], abs(value - last) < levelStep { return false }
+        levels[key] = value
+        return true
     }
 
     /// Whether the dash runs a zt_keyd that can report the joystick (7 and later).

@@ -1,0 +1,10 @@
+The joystick check (368G ETC 2026 / 368E ETC) missed the pushes last time. Fixed, please send it again:
+
+1. Dash → Handlebar control for CarPlay → Test buttons
+2. Push the joystick each way 3 times, then hold the turn-signal center button for 3 s
+3. Tap Send check to team
+
+No need to update the dash sender again if you did it in 161.
+
+OK joystick: hold OK = CarPlay control on/off, short OK = select
+MODE / SET bikes work as before.

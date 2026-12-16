@@ -108,6 +108,21 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testJoystickCheckKeepsOnlyRealLevelChanges() {
+        var levels: [String: Int] = [:]
+        let keep = { (line: String) in HandlebarKeysSetup.keepsInput(line, levels: &levels) }
+        XCTAssertTrue(keep("INPUT 1 4 4 3274"))      // first level
+        XCTAssertFalse(keep("INPUT 1 4 4 3345"))     // ADC noise
+        XCTAssertFalse(keep("INPUT 1 4 4 3261"))
+        XCTAssertTrue(keep("INPUT 1 4 4 1500"))      // pushed
+        XCTAssertFalse(keep("INPUT 1 4 4 1520"))
+        XCTAssertTrue(keep("INPUT 1 4 4 3270"))      // let go
+        XCTAssertTrue(keep("INPUT 0 4 4 3200"))      // another device has its own level
+        XCTAssertTrue(keep("INPUT 1 1 28 1"))        // keys always
+        XCTAssertTrue(keep("INPUT 1 1 28 1"))
+        XCTAssertTrue(keep("FIELD 23 00 00"))
+    }
+
     func testDoublePressIsToldFromTwoSingles() {
         var reader = HandlebarGestureReader()
         let set = HandlebarKey(button: .set, press: .short), mod = HandlebarKey(button: .mod, press: .short)
