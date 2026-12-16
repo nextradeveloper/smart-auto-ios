@@ -18,6 +18,12 @@ nothing unless one matches in full.
 | 81a3b48c, e2c80c3f | 368D, 368K | yes | yes |
 | 58674363 | 368K | yes | yes |
 | e0a133c4 | 368G ETC 2026 = 368E ETC (same dash, OK joystick) | yes | no (its decoder differs) |
+| 9d873090 | 368G | yes | yes |
+| 42f3ce36 | 368G, 368G ETC 2026 | yes | no (its decoder differs) |
+| 40099261 | 368G ETC 2026 | yes | no (its decoder differs) |
+
+Profile set 2 (2026-12-16): the 9 builds above. On the ETC builds the odometer, trip, range, fuel
+and battery come through (a rider's screen confirms it); tyres, service and altitude do not.
 
 Tested: every profile against a stand-in at that build's addresses (`test_profiles.py`), and the
 real V1 Launcher in the emulator (`test_zt_keyd.py`). Not yet seen on a bike: which bits the

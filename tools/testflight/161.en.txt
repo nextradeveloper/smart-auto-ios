@@ -1,0 +1,14 @@
+OK joystick (368G ETC 2026 / 368E ETC) controls CarPlay
+
+Hold OK = CarPlay control on/off
+While on: short OK = select
+
+Joystick directions don't work yet. Please send us a check:
+1. Dash → Handlebar control for CarPlay → Update dash sender
+2. Tap Test buttons
+3. Push the joystick each way 3 times, then hold the turn-signal center button for 3 s
+4. Tap Send check to team
+
+Some 368G and 368G ETC 2026 dashes that said "Not supported yet" now work. Tap Update dash sender.
+
+MODE / SET bikes work as before.
