@@ -25901,30 +25901,170 @@
         }
       }
     },
-    "โยกจอยทุกทิศ ทิศละ 3 ครั้ง กดปุ่มกลางไฟเลี้ยวค้าง 3 วิ แล้วกดส่งผลตรวจ": {
+    "%lld จาก %lld": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Push the joystick each way 3 times, hold the turn-signal center button 3 s, then send the check"
+            "value": "%1$lld of %2$lld"
           }
         },
         "lo": {
           "stringUnit": {
             "state": "translated",
-            "value": "ໂຍກຈອຍທຸກທິດ ທິດລະ 3 ຄັ້ງ ກົດປຸ່ມກາງໄຟລ້ຽວຄ້າງ 3 ວິ ແລ້ວກົດສົ່ງຜົນກວດ"
+            "value": "%1$lld ຈາກ %2$lld"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tolak joystik setiap arah 3 kali, tahan butang tengah lampu isyarat 3 saat, kemudian hantar semakan"
+            "value": "%1$lld daripada %2$lld"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "摇杆每个方向推 3 次，长按转向灯中间按键 3 秒，然后发送检测结果"
+            "value": "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "สัญญาณซ้ำกับ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same signal as %@"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສັນຍານຊໍ້າກັບ %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isyarat sama dengan %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "信号与%@相同"
+          }
+        }
+      }
+    },
+    "จำทิศจอยครบแล้ว": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All directions learned"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈື່ທິດຈອຍຄົບແລ້ວ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua arah telah dipelajari"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已记住所有方向"
+          }
+        }
+      }
+    },
+    "บางทิศยังอ่านไม่ได้ ส่งผลตรวจให้ทีม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some directions can't be read. Send the check to the team"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບາງທິດຍັງອ່ານບໍ່ໄດ້ ສົ່ງຜົນກວດໃຫ້ທີມ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesetengah arah tidak dapat dibaca. Hantar semakan kepada pasukan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分方向无法读取，请将检测结果发送给团队"
+          }
+        }
+      }
+    },
+    "ข้ามทิศนี้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip this direction"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຂ້າມທິດນີ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkau arah ini"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过此方向"
+          }
+        }
+      }
+    },
+    "ตั้งทิศจอยใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set directions again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕັ້ງທິດຈອຍໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tetapkan arah semula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新设置方向"
           }
         }
       }

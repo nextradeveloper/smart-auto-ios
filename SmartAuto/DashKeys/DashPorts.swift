@@ -5,8 +5,11 @@ import Network
 /// needs another way in to run zt_keyd there, and this shows which doors exist. Connects only;
 /// sends nothing.
 enum DashPorts {
-    /// Telnet and its usual stand-ins, ssh, adb, web and RTSP servers, the EasyConn port, zt_keyd.
-    static let candidates: [UInt16] = [21, 22, 23, 80, 443, 554, 2323, 4444, 5555, 7790, 8000, 8080, 8888, 10930]
+    /// Telnet and its usual stand-ins, ssh, adb, web and RTSP servers, the factory Wi-Fi OTA
+    /// receiver (8081, which unpacks and runs an update as root even where telnet is closed), the
+    /// EasyConn port and zt_keyd.
+    static let candidates: [UInt16] = [21, 22, 23, 80, 443, 554, 2323, 4444, 5555, 7790,
+                                       8000, 8080, 8081, 8082, 8888, 10930]
 
     enum Answer: String {
         case open, refused, silent

@@ -234,6 +234,9 @@ final class HandlebarRouter {
     /// The rider's mapping; tests give their own.
     var actionFor: (HandlebarKey.Button, HandlebarGesture) -> HandlebarAction = { HandlebarMapping.action($0, $1) }
 
+    /// Which way each joystick signal is, as the rider taught it; tests give their own.
+    var ways: () -> JoystickWays = { JoystickWays.saved }
+
     private var reader = HandlebarGestureReader()
     private var gate = HandlebarGate()
     private var timer: DispatchWorkItem?
@@ -244,6 +247,8 @@ final class HandlebarRouter {
         switch message {
         case let .mode(mode):
             gate.page(mode, at: now)
+        case let .joystick(signal, press):
+            if let key = ways().key(signal, press) { receive(.key(key)) }
         case let .key(key):
             guard gate.allows(at: now) else {
                 onIgnored?(key, "dash settings screen")

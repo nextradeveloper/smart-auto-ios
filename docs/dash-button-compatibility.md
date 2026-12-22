@@ -5,7 +5,7 @@ One way in: **zt_keyd**, a small read-only program the app installs on the dash 
 dashboard program's memory and serves them on TCP 7790. Source, profiles and tests live in the
 Zontes project, `tools/zt_keyd`.
 
-zt_keyd 7 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
+zt_keyd 8 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
 are built on the same parser framework, linked at different addresses; `gen_profiles.py` finds
 each build's addresses from its report and checks them through the build's own vtables and
 relocations. On the bike zt_keyd compares the running Launcher's code with each profile and reads
@@ -21,8 +21,10 @@ nothing unless one matches in full.
 | 9d873090 | 368G | yes | yes |
 | 42f3ce36 | 368G, 368G ETC 2026 | yes | no (its decoder differs) |
 | 40099261 | 368G ETC 2026 | yes | no (its decoder differs) |
+| 7919846a, d9773964 | 368G ETC 2026 = 368E ETC | yes, from set 3 | no (its decoder differs) |
 
-Profile set 2 (2026-12-16): the 9 builds above. On the ETC builds the odometer, trip, range, fuel
+Profile set 2 (2026-12-16): the first 9 builds. Set 3 (2026-12-22): 11, and where the joystick byte
+is on the 5 ETC builds (`#J` lines, which zt_keyd 6 and 7 skip). On the ETC builds the odometer, trip, range, fuel
 and battery come through (a rider's screen confirms it); tyres, service and altitude do not.
 
 Tested: every profile against a stand-in at that build's addresses (`test_profiles.py`), and the
@@ -31,22 +33,38 @@ real V1 Launcher in the emulator (`test_zt_keyd.py`). Not yet seen on a bike: wh
 
 ## The ETC joystick (368G ETC 2026 = 368E ETC)
 
-On these dashes only OK reaches field 0x17: pushing the joystick up, down, left or right changes
-nothing there (the rider's button test, December 2026), and the Launcher's key handler tests only
-MOD / SET / OK. Where the directions are is not known yet.
+Pushing the joystick changes nothing in field 0x17, which carries MOD / SET / OK. The ADC the
+first check pointed at never moves with it either (70 checks from riders, December 2026).
 
-- **zt_keyd 7, `WATCH`.** A phone that sends `WATCH` hears every parser field that changes
-  (`FIELD <id> <hex>`, every 20 ms at most) and every event of `/dev/input/event*`
-  (`INPUT <n> <type> <code> <value>`), read-only, never grabbed. On joystick models the app's
-  button test asks for it and sends what it heard as `<model>-keys-<id>.zip` (`keys.txt`).
-  The rider pushes each way 3 times and holds the turn-signal middle button 3 s.
-- **Next:** from that file, the field and bits of each direction (and of the turn-signal button)
-  go into the profile, and zt_keyd says `KEY UP|DOWN|LEFT|RIGHT SHORT|LONG`; the app already
-  takes those.
+- **Where it should be.** The ETC Launchers keep a second key byte, byte 106 of the MCU's frame
+  (`preShortcutKey`), with room for four signals of two bits each. Found by reading the programs;
+  not yet seen on a bike, and nothing says which signal is up, down, left or right.
+- **zt_keyd 8** reads it on the 5 ETC builds: `JOY xx` as it changes and `KEY J1`…`J4 SHORT|LONG`.
+  It also says `KEY BACK` (bits 6-7 of the buttons byte) and `TURN off|left|right|both`.
+- **The app asks.** The button test asks for up, down, left and right in turn, keeps which signal
+  came (`JoystickWays`) and uses it in CarPlay. A way without a signal can be skipped. The rider
+  sends the check as `<model>-keys-<id>.zip`: `keys.txt` marks every question (`ASK UP`), so what
+  the dash reported (`JOY`, `SD`, `FIELD`, `INPUT`) can be told apart by way even if byte 106 is
+  not the joystick.
 - **In CarPlay** the joystick works as on add-on CarPlay modules for these bikes: it stays the
   dash's until the rider takes it (for now OK held; the add-on modules use the turn-signal middle
   button held 3 s), then up / down step through the list, OK picks, left goes back. OK held again
   gives it back. Every ride starts with it on the dash.
+
+## Rear camera while a turn signal is on (experiment, not in the app)
+
+The turn signals are read (`TURN`, all 11 builds). The picture belongs to the dash's own camera
+program, `/usr/bin/DVR`; the Launcher asks it to show or hide a camera with 4-byte commands on the
+local socket `DVR_Server`. `tools/zt_cam` in the Zontes project sends the same commands and follows
+`TURN`. Only what it sends is tested; no picture has been seen yet.
+
+- **To learn on a bike** (`tools/zt_cam/cam_probe.py`): whether DVR takes a second client, where the
+  picture lies and whether the dashboard covers it, and whether the Launcher's own repeated "hide"
+  wins.
+- **Mirror.** The picture must read like a rear-view mirror. The camera driver's flip is out: each
+  camera has one video node, so the recordings would be mirrored too. The kernel has G2D, which can
+  mirror only what is shown, if it can reach DVR's picture.
+- **Which bikes.** Needs telnet, like zt_keyd, and a rear camera: not 150X, 350D, 350E.
 
 ## Dashes that refuse the installer
 

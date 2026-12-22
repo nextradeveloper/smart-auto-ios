@@ -57,6 +57,11 @@ struct HandlebarKey: Equatable {
     }
 }
 
+/// The turn signals, as zt_keyd 8 reports them (byte 31 of the MCU frame): `both` is the hazards.
+enum TurnSignal: String, Equatable {
+    case off, left, right, both
+}
+
 /// zt_keyd's state, as it reports it.
 enum DashKeyStatus: String {
     case ready        // reading the buttons
@@ -73,14 +78,18 @@ enum DashKeyMessage: Equatable {
     case profiles(Int)
     case status(DashKeyStatus)
     case key(HandlebarKey)
+    /// One of the joystick's four signals (`KEY J1`…`J4`, zt_keyd 8); JoystickWays says which way.
+    case joystick(Int, HandlebarKey.Press)
+    /// The turn signals (`TURN …`, zt_keyd 8), sent to every client on connect and on change.
+    case turn(TurnSignal)
     case raw(UInt8)
     /// The page the dash shows, byte 20 of the MCU's frame (zt_keyd 2 and later).
     case mode(Int)
     /// What the dash shows of the bike, `name=value` raw (zt_keyd 3 and later): BikeReading.
     case data([String: String])
     /// What zt_keyd 7 reports to a phone that asked to watch (`WATCH`): the dash's values as they
-    /// change (`FIELD …`), its input devices (`INPUT …`) and a summary (`WATCHING …`), kept as
-    /// written for the team.
+    /// change (`FIELD …`, `SD …`), its input devices (`INPUT …`) and a summary (`WATCHING …`); and
+    /// zt_keyd 8's joystick byte (`JOY …`) and turn signals (`TURN …`). Kept as written for the team.
     case watch(String)
     case alive
 
@@ -97,8 +106,12 @@ enum DashKeyMessage: Equatable {
             guard let status = DashKeyStatus(rawValue: words[1]) else { return nil }
             self = .status(status)
         case ("KEY", 3):
-            guard let button = HandlebarKey.Button(rawValue: words[1]),
-                  let press = HandlebarKey.Press(rawValue: words[2]) else { return nil }
+            guard let press = HandlebarKey.Press(rawValue: words[2]) else { return nil }
+            if let signal = ["J1", "J2", "J3", "J4"].firstIndex(of: words[1]) {
+                self = .joystick(signal + 1, press)
+                return
+            }
+            guard let button = HandlebarKey.Button(rawValue: words[1]) else { return nil }
             self = .key(HandlebarKey(button: button, press: press))
         case ("RAW", 2):
             guard let value = UInt8(words[1], radix: 16) else { return nil }
@@ -108,7 +121,10 @@ enum DashKeyMessage: Equatable {
             self = .mode(mode)
         case ("ALIVE", 1):
             self = .alive
-        case ("FIELD", 2...), ("INPUT", 2...), ("WATCHING", 1...):
+        case ("TURN", 2):
+            guard let turn = TurnSignal(rawValue: words[1]) else { return nil }
+            self = .turn(turn)
+        case ("FIELD", 2...), ("INPUT", 2...), ("WATCHING", 1...), ("SD", 2...), ("JOY", 2):
             self = .watch(words.joined(separator: " "))
         case ("DATA", 2...):
             var fields: [String: String] = [:]
@@ -167,11 +183,11 @@ final class DashKeyClient {
 
     /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
     /// settings screen offers the update.
-    static let currentVersion = 7
+    static let currentVersion = 8
 
-    /// The oldest zt_keyd worth asking the rider to replace. Version 7 adds only the joystick
-    /// check (WATCH), so only joystick bikes are asked to update for it.
-    static var requiredVersion: Int { DashModel.saved?.pad == .joystick ? 7 : 6 }
+    /// The oldest zt_keyd worth asking the rider to replace. Versions 7 and 8 add
+    /// only the joystick, so only joystick bikes are asked to update for them.
+    static var requiredVersion: Int { DashModel.saved?.pad == .joystick ? 8 : 6 }
 
     /// Asks zt_keyd 7 to report the dash's values as they change, on this and every later
     /// connection, until turned off (an older zt_keyd ignores it).

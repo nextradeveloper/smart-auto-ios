@@ -22,6 +22,16 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(DashKeyMessage(line: "WATCHING fields 41 inputs 2"), .watch("WATCHING fields 41 inputs 2"))
         XCTAssertEqual(DashKeyMessage(line: "FIELD 23 0100 00"), .watch("FIELD 23 0100 00"))
         XCTAssertEqual(DashKeyMessage(line: "INPUT 1 1 103 1"), .watch("INPUT 1 1 103 1"))
+        // zt_keyd 8
+        XCTAssertEqual(DashKeyMessage(line: "KEY J1 SHORT"), .joystick(1, .short))
+        XCTAssertEqual(DashKeyMessage(line: "KEY J4 LONG"), .joystick(4, .long))
+        XCTAssertNil(DashKeyMessage(line: "KEY J5 SHORT"))
+        XCTAssertEqual(DashKeyMessage(line: "JOY 04"), .watch("JOY 04"))
+        XCTAssertEqual(DashKeyMessage(line: "TURN left"), .turn(.left))
+        XCTAssertEqual(DashKeyMessage(line: "TURN off"), .turn(.off))
+        XCTAssertEqual(DashKeyMessage(line: "TURN both"), .turn(.both))
+        XCTAssertNil(DashKeyMessage(line: "TURN sideways"))
+        XCTAssertEqual(DashKeyMessage(line: "SD 4d8 00000004"), .watch("SD 4d8 00000004"))
         XCTAssertNil(DashKeyMessage(line: "FIELD"))
         XCTAssertNil(DashKeyMessage(line: "KEY MODE SHORT"))
         XCTAssertNil(DashKeyMessage(line: "STATUS fine"))
@@ -70,6 +80,68 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertNil(HandlebarAction.controlMode.control)
         XCTAssertEqual(HandlebarAction.right.control, .nudgeRight)
         XCTAssertEqual(HandlebarAction.up.control, .nudgeUp)
+    }
+
+    /// The rider is asked for each way; a held push is one answer, a signal has one way.
+    func testJoystickLesson() {
+        var lesson = JoystickLesson()
+        XCTAssertEqual(lesson.asking, .up)
+        XCTAssertEqual(lesson.hear(3, at: 10), .learned)
+        XCTAssertEqual(lesson.asking, .down)
+        XCTAssertEqual(lesson.hear(3, at: 10.5), .ignored)      // still the same push
+        XCTAssertEqual(lesson.hear(3, at: 12), .taken(.up))
+        XCTAssertEqual(lesson.hear(1, at: 13), .learned)
+        lesson.skip()                                            // left gives no signal
+        XCTAssertEqual(lesson.asking, .right)
+        XCTAssertEqual(lesson.step, 4)
+        XCTAssertEqual(lesson.hear(4, at: 20), .learned)
+        XCTAssertNil(lesson.asking)
+        XCTAssertEqual(lesson.hear(2, at: 30), .ignored)
+        XCTAssertFalse(lesson.ways.isComplete)
+        XCTAssertEqual(lesson.ways.text, "UP=3 DOWN=1 RIGHT=4")
+        XCTAssertEqual(JoystickWays(text: lesson.ways.text), lesson.ways)
+        XCTAssertEqual(lesson.ways.key(4, .long), HandlebarKey(button: .right, press: .long))
+        XCTAssertNil(lesson.ways.key(2, .short))
+        // damaged or doubled: only what makes sense
+        XCTAssertEqual(JoystickWays(text: "UP=1 DOWN=1 LEFT=9 OK=2 x").text, "UP=1")
+    }
+
+    func testTaughtJoystickSignalsBecomePresses() {
+        let router = HandlebarRouter()
+        router.ways = { JoystickWays(text: "UP=2") }
+        router.actionFor = { HandlebarMapping.defaultAction($0, $1, joystick: true) }
+        var seen: [HandlebarAction] = []
+        router.onAction = { _, _, action in seen.append(action) }
+        router.receive(.joystick(2, .short))
+        router.receive(.joystick(3, .short))   // not taught
+        XCTAssertEqual(seen, [.previous])
+    }
+
+    /// A signal left on past the time (and, when the odometer is known, the distance) chimes, then
+    /// repeats; off or hazard clears it; a fresh signal starts over.
+    func testTurnSignalReminder() {
+        var r = TurnSignalReminder()   // warnAfter 25, repeatEvery 15, requireMetres 250
+        r.signal(.left, at: 0)
+        XCTAssertFalse(r.due(at: 10))
+        XCTAssertFalse(r.due(at: 24))
+        XCTAssertTrue(r.due(at: 26))            // past 25 s
+        XCTAssertFalse(r.due(at: 30))           // not yet 15 s since the chime
+        XCTAssertTrue(r.due(at: 42))            // repeats
+        r.signal(.off, at: 43)
+        XCTAssertFalse(r.due(at: 80))
+        r.signal(.both, at: 90)                 // hazards are never warned about
+        XCTAssertFalse(r.due(at: 200))
+    }
+
+    func testTurnSignalReminderWaitsForMovementWhenOdometerKnown() {
+        var r = TurnSignalReminder()
+        r.odometer(metres: 1000)
+        r.signal(.right, at: 0)
+        XCTAssertFalse(r.due(at: 30))           // on long enough, but the bike has not moved
+        r.odometer(metres: 1100)
+        XCTAssertFalse(r.due(at: 31))           // only 100 m, under requireMetres
+        r.odometer(metres: 1300)
+        XCTAssertTrue(r.due(at: 32))            // 300 m: now it chimes
     }
 
     func testJoystickReachesCarPlayOnlyOnceTaken() {

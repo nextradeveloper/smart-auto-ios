@@ -95,6 +95,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// The handlebar buttons from zt_keyd on the dash, when the rider installed it.
     private var handlebar: DashKeyClient?
     private let handlebarRouter = HandlebarRouter()
+    private let turnReminder = TurnSignalReminderService()
     /// Where the receiver queue sends each access unit.
     private let sink = VideoSink()
     private var statusTimer: Timer?
@@ -593,6 +594,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         handlebar?.stop()
         handlebar = nil
         handlebarRouter.reset()
+        turnReminder.reset()
         keepAlive.stop()
         locationManager.stopUpdatingLocation()
         locationManager.allowsBackgroundLocationUpdates = false
@@ -668,6 +670,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         handlebar?.stop()
         handlebar = nil
         handlebarRouter.reset()
+        turnReminder.reset()
         guard HandlebarKeys.isInstalled else { return }
         let router = handlebarRouter
         router.onAction = { [weak self] button, gesture, action in
@@ -693,10 +696,11 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         let client = DashKeyClient()
         let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection
         client.onLink = { link in EventLog.record("DASH", "Handlebar buttons: \(link)") }
-        client.onMessage = { message in
+        client.onMessage = { [weak self] message in
             if case let .mode(mode) = message { EventLog.record("DASH", "Dash page \(mode)") }
             feed.receive(message)
             router.receive(message)
+            self?.turnReminder.receive(message)
         }
         client.start()
         handlebar = client
