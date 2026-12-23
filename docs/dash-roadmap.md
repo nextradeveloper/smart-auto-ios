@@ -10,7 +10,7 @@ is released until all validated features ship together in one build.
 
 | Phase | What | State |
 |---|---|---|
-| A | zt_keyd 8 + profile set 3, joystick directions, turn-signal reminder | code done, **CI compile + bike tests pending** |
+| A | zt_keyd 8 + profile set 3, joystick directions, rear camera on turn signal (try first) | code done, **CI compile of the camera page + bike tests pending** |
 | B | reach dashes with telnet closed (150X/350) via the factory OTA port | **finding + detection done; installer design pending a real-bike port scan** |
 | C | CarPlay drawn on the dash screen | **design/feasibility only; large, needs a dash shell + hardware** |
 | D | day/night, media, diagnostics, reconnection, plugins | backlog, folded in below |
@@ -26,21 +26,22 @@ Done this round (not yet compiled — no local Swift toolchain, CI is the only c
   up/down/left/right in turn and remembers which signal is which; the mapping drives CarPlay and
   rides in the keys report (`ASK`/`ASKED` lines) so the team can tell directions apart.
 - `DashKeyClient.currentVersion = 8`; joystick models are asked to update to 8.
-- **Turn-signal reminder** (`TurnSignalReminder` + `TurnSignalReminderService`): a chime when a
-  single signal is left on past 25 s (and, when the odometer is known, 250 m), repeating every
-  15 s; hazards are never warned about. Wired into `CarPlayDash`; toggle `RideSettings
-  .turnSignalReminder` (on by default). The chime goes through normal phone audio (a helmet
-  intercom), never the CarPlay channel.
+- **Rear camera while signalling** (`RearCameraSetup`, `RearCameraView`; `zt_cam`, `S98ztcam`,
+  `ztcam_setup.sh` in `ztkeyd/`): shows the camera for 8 s from memory, asks what the rider saw,
+  and installs only a picture that was seen, leaves the speed in sight and has its sides right.
+  Otherwise the rider can send `<model>-cam-<id>.zip`. **No picture has been seen on a bike yet.**
+- The turn-signal-left-on chime was dropped at the owner's wish.
 - SET/MODE/OK and debounce/gesture/mapping already existed (`HandlebarMapping`,
   `HandlebarGestureReader`, `HandlebarGate`); conflicts with the dash's own menu are avoided by the
   `MODE 14–18` gate. No change needed.
 
 Tests: `test_profiles.py` 285/285 and `test_zt_keyd.py` (real V1 Launcher) all pass in the VM;
 old zt_keyd 7 still accepts the set-3 file. App unit tests added for the joystick lesson, taught
-signals, TURN parsing and the reminder — these run in CI only.
+signals, TURN parsing and the rear camera's files and answers — these run in CI only.
 
 Rear camera on turn signal (`tools/zt_cam` in the Zontes repo): `zt_cam.c` sends the dash's own
-`DVR_Server` show/hide commands and follows `TURN`; `test_zt_cam.py` passes in the VM (commands
+`DVR_Server` show/hide commands and follows `TURN`; `test_zt_cam.py` and `test_ztcam_setup.py`
+(try, install, remove) pass in the VM (commands
 only — no picture can be shown without the real dash). See `docs/dash-button-compatibility.md`.
 
 ## Phase B — reaching more models
@@ -92,7 +93,7 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
 
 1. **No local Swift compiler.** Phase A code is written but unverified until a CI build (~20 min).
    Pushing is gated on the user's go (we ship one unified release).
-2. **Rear camera** needs `cam_probe.py` on a real 368G (DVR second-client? layer position? the
+2. **Rear camera** needs the app's try on a real 368G (DVR second-client? layer position? the
    Launcher's periodic `closeDVR`? mirror via G2D?). Cannot be shown in the VM.
 3. **Phase B installer** needs a real 150X/350 port scan to confirm 8081, then bench testing before
    any OTA write.
@@ -103,6 +104,6 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
 ## Unreleased changelog
 
 - Dash: zt_keyd 8 + profile set 3 (joystick directions, BACK, TURN, SD).
-- App: guided joystick-direction setup; turn-signal-left-on reminder (toggle in ride settings);
+- App: guided joystick-direction setup; rear camera while signalling, tried before it is installed;
   dash port scan now probes the factory OTA port (8081/8082); `currentVersion`/`requiredVersion` 8.
 - Docs: this roadmap; compatibility doc updated for zt_keyd 8 and the camera experiment.

@@ -7,14 +7,9 @@ enum RideSettings {
     static let recordTripsKey = "ride.recordTrips"
     /// km/h for roads OpenStreetMap has no limit for, in the trip review.
     static let assumedSpeedLimitKey = "ride.assumedSpeedLimit"
-    /// A chime when a turn signal is left on (TurnSignalReminder); needs zt_keyd 8 on the dash.
-    static let turnSignalReminderKey = "ride.turnSignalReminder"
 
     /// Rides recorded while CarPlay is on the dash; on unless turned off.
     static var recordTrips: Bool { UserDefaults.standard.object(forKey: recordTripsKey) as? Bool ?? true }
-
-    /// Remind the rider of a turn signal left on; on unless turned off.
-    static var turnSignalReminder: Bool { UserDefaults.standard.object(forKey: turnSignalReminderKey) as? Bool ?? true }
 }
 
 extension RideFormat {

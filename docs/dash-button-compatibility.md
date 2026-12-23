@@ -51,14 +51,18 @@ first check pointed at never moves with it either (70 checks from riders, Decemb
   button held 3 s), then up / down step through the list, OK picks, left goes back. OK held again
   gives it back. Every ride starts with it on the dash.
 
-## Rear camera while a turn signal is on (experiment, not in the app)
+## Rear camera while a turn signal is on (BETA)
 
 The turn signals are read (`TURN`, all 11 builds). The picture belongs to the dash's own camera
 program, `/usr/bin/DVR`; the Launcher asks it to show or hide a camera with 4-byte commands on the
 local socket `DVR_Server`. `tools/zt_cam` in the Zontes project sends the same commands and follows
 `TURN`. Only what it sends is tested; no picture has been seen yet.
 
-- **To learn on a bike** (`tools/zt_cam/cam_probe.py`): whether DVR takes a second client, where the
+- **In the app** (Handlebar buttons › Rear camera; needs zt_keyd 8): shows the picture for 8 s without
+  installing anything, asks whether it was seen, whether the speed stayed in sight and which side
+  the bike's left is on, and installs only when all three are right. Otherwise the rider sends
+  `<model>-cam-<id>.zip` (`camera.txt`: the display layers during the try and the answers; `DVR`).
+- **To learn on a bike** (from that report): whether DVR takes a second client, where the
   picture lies and whether the dashboard covers it, and whether the Launcher's own repeated "hide"
   wins.
 - **Mirror.** The picture must read like a rear-view mirror. The camera driver's flip is out: each

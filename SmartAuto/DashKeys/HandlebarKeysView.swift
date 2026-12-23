@@ -5,6 +5,7 @@ struct HandlebarKeysView: View {
     @State private var installed = HandlebarKeys.isInstalled
     @State private var flow: HandlebarSetupEntry?
     @State private var confirmRemove = false
+    @State private var showsCamera = false
     @StateObject private var monitor = HandlebarKeysMonitor()
     @State private var mappingRevision = 0
 
@@ -46,6 +47,9 @@ struct HandlebarKeysView: View {
                     }
                 }
                 Section {
+                    Button("กล้องหลังตอนเปิดไฟเลี้ยว (BETA)") { showsCamera = true }
+                }
+                Section {
                     Button("ทดสอบปุ่ม") { flow = .test }
                     Button("ถอนการติดตั้งและคืนค่าเดิม", role: .destructive) { confirmRemove = true }
                 }
@@ -73,6 +77,7 @@ struct HandlebarKeysView: View {
         }) { entry in
             HandlebarSetupView(entry: entry)
         }
+        .fullScreenCover(isPresented: $showsCamera) { RearCameraView() }
         .confirmationDialog("ถอนตัวส่งปุ่มออกจากจอ?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("ถอนและคืนค่าเดิม", role: .destructive) { flow = .remove }
         } message: {

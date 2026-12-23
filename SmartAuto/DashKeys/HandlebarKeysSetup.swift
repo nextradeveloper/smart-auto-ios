@@ -9,15 +9,16 @@ struct HandlebarKeysPayload {
     /// Supabase. zt_keyd reads it first and falls back to the builds it was made with.
     var profiles: Data? = nil
 
-    static func load(from bundle: Bundle = .main) throws -> HandlebarKeysPayload {
-        func file(_ name: String) throws -> Data {
-            guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: "ztkeyd") else {
-                throw SetupError(String(localized: "แอปนี้ไม่มีไฟล์ตัวส่งปุ่ม (\(name))"))
-            }
-            return try Data(contentsOf: url)
+    static func file(_ name: String, in bundle: Bundle = .main) throws -> Data {
+        guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: "ztkeyd") else {
+            throw SetupError(String(localized: "แอปนี้ไม่มีไฟล์ตัวส่งปุ่ม (\(name))"))
         }
-        return HandlebarKeysPayload(binary: try file("zt_keyd"), initScript: try file("S97ztkeyd"),
-                                    setupScript: try file("ztkeyd_setup.sh"), profiles: DashConfig.profiles?.file)
+        return try Data(contentsOf: url)
+    }
+
+    static func load(from bundle: Bundle = .main) throws -> HandlebarKeysPayload {
+        HandlebarKeysPayload(binary: try file("zt_keyd", in: bundle), initScript: try file("S97ztkeyd", in: bundle),
+                             setupScript: try file("ztkeyd_setup.sh", in: bundle), profiles: DashConfig.profiles?.file)
     }
 
     /// md5.txt: ztkeyd_setup.sh refuses to install files that do not match it.
@@ -284,6 +285,8 @@ final class HandlebarKeysSetup: ObservableObject {
                 // installed but not reading the buttons: put the dash back as it was
                 let payload = try? HandlebarKeysPayload.load()
                 let removed = (try? await Self.offMain {
+                    // the rear camera follows zt_keyd's turn signals: it goes too
+                    try? RearCameraSetup.remove(with: shell)
                     try shell.sh("mkdir -p \(DashPaths.directory)")
                     if let payload { try shell.put(payload.setupScript, to: DashPaths.script) }
                     return Self.verdict(try shell.run("sh \(DashPaths.script) remove", timeout: 60).output) == "OK remove"
@@ -481,6 +484,8 @@ final class HandlebarKeysSetup: ObservableObject {
                 defer { shell.close() }
                 progress = 0.25
                 let out = try await perform("remove") {
+                    // the rear camera follows zt_keyd's turn signals: it goes first
+                    try RearCameraSetup.remove(with: shell)
                     try shell.sh("mkdir -p \(DashPaths.directory)")
                     try shell.put(payload.setupScript, to: DashPaths.script)
                     return try shell.run("sh \(DashPaths.script) remove", timeout: 60).output

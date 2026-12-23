@@ -117,33 +117,6 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(seen, [.previous])
     }
 
-    /// A signal left on past the time (and, when the odometer is known, the distance) chimes, then
-    /// repeats; off or hazard clears it; a fresh signal starts over.
-    func testTurnSignalReminder() {
-        var r = TurnSignalReminder()   // warnAfter 25, repeatEvery 15, requireMetres 250
-        r.signal(.left, at: 0)
-        XCTAssertFalse(r.due(at: 10))
-        XCTAssertFalse(r.due(at: 24))
-        XCTAssertTrue(r.due(at: 26))            // past 25 s
-        XCTAssertFalse(r.due(at: 30))           // not yet 15 s since the chime
-        XCTAssertTrue(r.due(at: 42))            // repeats
-        r.signal(.off, at: 43)
-        XCTAssertFalse(r.due(at: 80))
-        r.signal(.both, at: 90)                 // hazards are never warned about
-        XCTAssertFalse(r.due(at: 200))
-    }
-
-    func testTurnSignalReminderWaitsForMovementWhenOdometerKnown() {
-        var r = TurnSignalReminder()
-        r.odometer(metres: 1000)
-        r.signal(.right, at: 0)
-        XCTAssertFalse(r.due(at: 30))           // on long enough, but the bike has not moved
-        r.odometer(metres: 1100)
-        XCTAssertFalse(r.due(at: 31))           // only 100 m, under requireMetres
-        r.odometer(metres: 1300)
-        XCTAssertTrue(r.due(at: 32))            // 300 m: now it chimes
-    }
-
     func testJoystickReachesCarPlayOnlyOnceTaken() {
         let router = HandlebarRouter()
         router.usesControlMode = true
@@ -327,6 +300,50 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertTrue(sums.contains("\(ClusterShell.md5(profiles))  zt_keyd.prof\n"))
         XCTAssertEqual(payload.files.map(\.name), ["zt_keyd", "S97ztkeyd", "ztkeyd_setup.sh", "zt_keyd.prof", "md5.txt"])
         XCTAssertFalse(profiles.contains(0x0D))
+    }
+
+    /// The rear camera's files too, listed with the md5 its script checks.
+    func testBundleCarriesTheRearCameraFiles() throws {
+        let files = try RearCamera.files()
+        XCTAssertEqual(files.map(\.name), ["zt_cam", "S98ztcam", "ztcam_setup.sh", "md5.txt"])
+        XCTAssertEqual(files[0].data.prefix(4), Data([0x7F, 0x45, 0x4C, 0x46]))   // ELF
+        XCTAssertEqual(files[0].data[18], 0xB7)                                      // e_machine AArch64
+        for script in files[1 ... 2] {
+            XCTAssertTrue(script.data.starts(with: Data("#!/bin/sh\n".utf8)))
+            XCTAssertFalse(script.data.contains(0x0D))
+        }
+        XCTAssertEqual(String(decoding: files[3].data, as: UTF8.self),
+                       "\(ClusterShell.md5(files[0].data))  zt_cam\n\(ClusterShell.md5(files[1].data))  S98ztcam\n")
+    }
+
+    /// Only a picture that was seen, leaves the speed in sight and has its sides right may be installed.
+    func testRearCameraNeedsEveryAnswerGood() {
+        var good = RearCameraAnswers()
+        XCTAssertEqual(good.asking, .seen)
+        XCTAssertFalse(good.isGood)
+        good.answer(true)
+        XCTAssertEqual(good.asking, .speed)
+        good.answer(true)
+        XCTAssertEqual(good.asking, .sides)
+        XCTAssertFalse(good.isGood)
+        good.answer(true)
+        XCTAssertNil(good.asking)
+        XCTAssertTrue(good.isGood)
+
+        var unseen = RearCameraAnswers()
+        unseen.answer(false)
+        XCTAssertNil(unseen.asking)
+        XCTAssertFalse(unseen.isGood)
+        XCTAssertEqual(unseen.text, "seen no\nspeed -\nsides -\n")
+
+        // the picture covers the speed: still asks the sides, for the report
+        var covering = RearCameraAnswers()
+        covering.answer(true)
+        covering.answer(false)
+        XCTAssertEqual(covering.asking, .sides)
+        covering.answer(true)
+        XCTAssertFalse(covering.isGood)
+        XCTAssertEqual(covering.text, "seen yes\nspeed no\nsides yes\n")
     }
 
     /// Every model shows a picture of its own switch, in the app, with its buttons inside it.
