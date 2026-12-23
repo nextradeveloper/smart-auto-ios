@@ -12,7 +12,7 @@ is released until all validated features ship together in one build.
 |---|---|---|
 | A | zt_keyd 8 + profile set 3, joystick directions, rear camera on turn signal (try first) | code done, **CI compile of the camera page + bike tests pending** |
 | B | reach dashes with telnet closed (150X/350) via the factory OTA port | **finding + detection done; installer design pending a real-bike port scan** |
-| C | CarPlay drawn on the dash screen | **design/feasibility only; large, needs a dash shell + hardware** |
+| C | CarPlay drawn on the dash screen | **368G port and app page done; not yet tried on a dash** |
 | D | day/night, media, diagnostics, reconnection, plugins | backlog, folded in below |
 
 ## Phase A — OBD and vehicle controls
@@ -66,21 +66,22 @@ matches the running Launcher against per-build profiles (`gen_profiles.py`), `Da
 modSet vs joystick, `DashConfig` carries models+profiles from Supabase. Add an **access method**
 dimension (telnet-23 vs OTA-8081) to `DashModel`/reports rather than hardcoding per model.
 
-## Phase C — CarPlay on the dash (feasibility)
+## Phase C — CarPlay on the dash
 
-Feasible in principle on 368G: the stock dash has Cedar VPU (`/usr/lib/cedarx/`), the sunxi DE
-display engine with a hardware video layer under the Qt UI, G2D, and the Carbit/EasyConn
-projection SDK. The `evoking6/zontes-carplay` project (AGPL — **study only, do not copy**) proves
-the shape on 703T: a native ARM64 receiver decodes H.264 on Cedar, publishes NV21 to a DE layer in
-the content rectangle `(0,66,1280,496)` under the stock Qt, which punches the video region's alpha;
-the stock dash keeps drawing speed/gear/RPM/warnings; the handlebar joystick drives it.
+A port of evoking6/zontes-carplay to the 368G, in [carplay368/](../carplay368/README.md) (AGPL-3.0;
+the owner of this app chose to port that code). The app does not contain the program: it downloads
+one pinned build from `carplay368/payload/<n>` on `main` and checks its SHA-256
+(`DashCarPlay.files`).
 
-Cost/blockers: our CarPlay receiver runs on the **phone** today; on-dash means a new native dash
-binary (receiver + Cedar + DE + input), weeks of clean-room reverse engineering of the 368G
-binaries we have in `bike_backup`, a shell on the dash (Phase B), and bench hardware. Apple MFi and
-CarPlay terms apply to any receiver. **This phase stays design-only until Phase A/B ship and we
-decide to commit.** A graceful fallback (phone-screen CarPlay, which we already have) always
-remains.
+- App: `DashCarPlaySetup`, `DashCarPlayView` (Settings › Handlebar buttons › CarPlay on the dash).
+  Check, an 8 s test picture, two questions, find the iPhone, install; remove at any time. Removing
+  zt_keyd removes it too. A dash that fails the check can send it: `<model>-carplay-<id>.zip`.
+- Checked in the VM with stand-ins for the hardware, and the decoder process with the 368G's own
+  libraries: see "What was checked" in its README. **It has not run on a dash.** Open: Bluetooth on
+  `/dev/ttyS1`, the picture, a session with an iPhone, joystick directions, other models' area.
+- A new build: a new folder `payload/<n+1>` with `carplay368/tools/build_payload.py`, which also
+  writes the sums into `DashCarPlaySetup.swift`; then change `DashCarPlay.source`. Never change a
+  folder that is out.
 
 ## Phase D — backlog (do when justified and safe)
 

@@ -26740,6 +26740,1322 @@
           }
         }
       }
+    },
+    "ดาวน์โหลดไม่สำเร็จ ต้องใช้อินเทอร์เน็ตครั้งแรก": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't download. The first time needs internet"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ດາວໂຫຼດບໍ່ສຳເລັດ ຄັ້ງທຳອິດຕ້ອງໃຊ້ອິນເຕີເນັດ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muat turun gagal. Kali pertama memerlukan internet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载失败，首次使用需要联网"
+          }
+        }
+      }
+    },
+    "ไฟล์ที่ดาวน์โหลดไม่ตรงกับแอปนี้ อัปเดตแอปแล้วลองใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The download doesn't match this app. Update the app and try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໄຟລ໌ທີ່ດາວໂຫຼດບໍ່ກົງກັບແອັບນີ້ ອັບເດດແອັບແລ້ວລອງໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fail tidak sepadan dengan aplikasi ini. Kemas kini aplikasi dan cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载的文件与此应用不匹配，请更新应用后重试"
+          }
+        }
+      }
+    },
+    "ใช้ตัวตน MFi ในเครื่องนี้ไม่ได้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The MFi identity on this iPhone can't be used"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໃຊ້ຕົວຕົນ MFi ໃນເຄື່ອງນີ້ບໍ່ໄດ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identiti MFi pada iPhone ini tidak dapat digunakan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法使用此 iPhone 上的 MFi 身份"
+          }
+        }
+      }
+    },
+    "ดาวน์โหลด": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ດາວໂຫຼດ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muat turun"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载"
+          }
+        }
+      }
+    },
+    "ตรวจบลูทูธและจอ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Bluetooth and screen"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກວດບລູທູດ ແລະຈໍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak Bluetooth dan skrin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查蓝牙和屏幕"
+          }
+        }
+      }
+    },
+    "Wi-Fi ของจอยังไม่พร้อม รอสักครู่แล้วลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dash's Wi-Fi isn't ready. Wait a moment and try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi ຂອງຈໍຍັງບໍ່ພ້ອມ ລໍຖ້າຈັກໜ້ອຍແລ້ວລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi skrin belum sedia. Tunggu sebentar dan cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表 Wi-Fi 尚未就绪，请稍候重试"
+          }
+        }
+      }
+    },
+    "ตรวจจอไม่สำเร็จ ลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check the dash. Try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກວດຈໍບໍ່ສຳເລັດ ລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semakan skrin gagal. Cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表检查失败，请重试"
+          }
+        }
+      }
+    },
+    "ค้นหา iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຄົ້ນຫາ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cari iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找 iPhone"
+          }
+        }
+      }
+    },
+    "ไม่พบ iPhone เปิดหน้า ตั้งค่า › บลูทูธ ค้างไว้ระหว่างค้นหา": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No iPhone found. Keep Settings › Bluetooth open during the search"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບໍ່ພົບ iPhone ເປີດໜ້າ ຕັ້ງຄ່າ › ບລູທູດ ຄ້າງໄວ້ລະຫວ່າງຄົ້ນຫາ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone tidak ditemui. Biarkan Tetapan › Bluetooth terbuka semasa mencari"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到 iPhone。查找时请保持“设置 › 蓝牙”打开"
+          }
+        }
+      }
+    },
+    "ค้นหาไม่สำเร็จ ลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The search failed. Try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຄົ້ນຫາບໍ່ສຳເລັດ ລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carian gagal. Cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找失败，请重试"
+          }
+        }
+      }
+    },
+    "เปลี่ยน iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ປ່ຽນ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tukar iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换 iPhone"
+          }
+        }
+      }
+    },
+    "ถอน CarPlay ออกจากจอ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove CarPlay from the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຖອນ CarPlay ອອກຈາກຈໍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buang CarPlay daripada skrin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从仪表移除 CarPlay"
+          }
+        }
+      }
+    },
+    "ถอน CarPlay ออกจากจอ?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove CarPlay from the dash?"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຖອນ CarPlay ອອກຈາກຈໍ?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buang CarPlay daripada skrin?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从仪表移除 CarPlay？"
+          }
+        }
+      }
+    },
+    "CarPlay บนจอรถ (BETA)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay on the dash (BETA)"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay ເທິງຈໍລົດ (BETA)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay pada skrin motosikal (BETA)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表 CarPlay (BETA)"
+          }
+        }
+      }
+    },
+    "เห็นภาพทดสอบไหม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Did you see the test picture?"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຫັນພາບທົດສອບບໍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nampak gambar ujian?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看到测试画面了吗？"
+          }
+        }
+      }
+    },
+    "ค้นหา iPhone เครื่องนี้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find this iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຄົ້ນຫາ iPhone ເຄື່ອງນີ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cari iPhone ini"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找这台 iPhone"
+          }
+        }
+      }
+    },
+    "กำลังค้นหา": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Searching"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກຳລັງຄົ້ນຫາ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedang mencari"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在查找"
+          }
+        }
+      }
+    },
+    "เลือก iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເລືອກ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择 iPhone"
+          }
+        }
+      }
+    },
+    "ติดตั้งตัวส่งปุ่มก่อน": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up the handlebar buttons first"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕິດຕັ້ງຕົວສົ່ງປຸ່ມກ່ອນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasang butang hendal dahulu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先设置车把按键"
+          }
+        }
+      }
+    },
+    "ตรวจจอและดูภาพทดสอบก่อน ยังไม่ติดตั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the dash and see a test picture. Nothing is installed yet"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກວດຈໍ ແລະເບິ່ງພາບທົດສອບກ່ອນ ຍັງບໍ່ຕິດຕັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak skrin dan lihat gambar ujian dahulu. Belum dipasang"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先检查仪表并查看测试画面，暂不安装"
+          }
+        }
+      }
+    },
+    "กดค้นหา แล้วเปิดหน้า ตั้งค่า › บลูทูธ ค้างไว้ 1 นาที": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Search, then keep Settings › Bluetooth open for 1 minute"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກົດຄົ້ນຫາ ແລ້ວເປີດໜ້າ ຕັ້ງຄ່າ › ບລູທູດ ຄ້າງໄວ້ 1 ນາທີ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik Cari, kemudian biarkan Tetapan › Bluetooth terbuka selama 1 minit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按“查找”，然后保持“设置 › 蓝牙”打开 1 分钟"
+          }
+        }
+      }
+    },
+    "เปิดหน้า ตั้งค่า › บลูทูธ ตอนนี้ แล้วค่อยกลับมา": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings › Bluetooth now, then come back"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດໜ້າ ຕັ້ງຄ່າ › ບລູທູດ ດຽວນີ້ ແລ້ວຄ່ອຍກັບມາ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Tetapan › Bluetooth sekarang, kemudian kembali"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在打开“设置 › 蓝牙”，稍后再回来"
+          }
+        }
+      }
+    },
+    "ชื่อเดียวกับใน ตั้งค่า › ทั่วไป › เกี่ยวกับ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The name in Settings › General › About"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຊື່ດຽວກັບໃນ ຕັ້ງຄ່າ › ທົ່ວໄປ › ກ່ຽວກັບ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nama dalam Tetapan › Umum › Perihal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名称与“设置 › 通用 › 关于本机”中一致"
+          }
+        }
+      }
+    },
+    "CarPlay บนจอใช้ปุ่มแฮนด์จากตัวส่งปุ่ม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay on the dash is controlled with them"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay ເທິງຈໍໃຊ້ປຸ່ມແຮນຈາກຕົວສົ່ງປຸ່ມ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay pada skrin dikawal dengan butang ini"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表 CarPlay 通过车把按键控制"
+          }
+        }
+      }
+    },
+    "เปิดหน้า Connection บนจอ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Connection page on the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດໜ້າ Connection ເທິງຈໍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka halaman Connection pada skrin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在仪表上打开 Connection 页面"
+          }
+        }
+      }
+    },
+    "กำลังเชื่อมต่อ iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to the iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກຳລັງເຊື່ອມຕໍ່ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menyambung ke iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接 iPhone"
+          }
+        }
+      }
+    },
+    "กดจับคู่บน iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Pair on the iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກົດຈັບຄູ່ໃນ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik Pasangkan pada iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 iPhone 上点按“配对”"
+          }
+        }
+      }
+    },
+    "CarPlay ขึ้นจอแล้ว": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay is on the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay ຂຶ້ນຈໍແລ້ວ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay dipaparkan pada skrin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay 已显示在仪表上"
+          }
+        }
+      }
+    },
+    "iPhone ไม่ตอบรับ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPhone declined"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone ບໍ່ຕອບຮັບ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone menolak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 未接受"
+          }
+        }
+      }
+    },
+    "ยังเชื่อมต่อไม่ได้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not connected yet"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຍັງເຊື່ອມຕໍ່ບໍ່ໄດ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum dapat disambung"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未连接"
+          }
+        }
+      }
+    },
+    "ต่อ Wi-Fi ของรถเพื่อดูสถานะ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Join the bike's Wi-Fi to see its status"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕໍ່ Wi-Fi ຂອງລົດເພື່ອເບິ່ງສະຖານະ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sambung Wi-Fi motosikal untuk melihat status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接车辆 Wi-Fi 以查看状态"
+          }
+        }
+      }
+    },
+    "จอจะเริ่มเชื่อมต่อเมื่ออยู่หน้านั้น": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dash connects while it is open"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈໍຈະເລີ່ມເຊື່ອມຕໍ່ເມື່ອຢູ່ໜ້ານັ້ນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skrin menyambung apabila halaman itu dibuka"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开该页面后仪表开始连接"
+          }
+        }
+      }
+    },
+    "กดอนุญาตเมื่อ iPhone ถาม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Allow when the iPhone asks"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກົດອະນຸຍາດເມື່ອ iPhone ຖາມ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik Benarkan apabila iPhone bertanya"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 询问时请点按“允许”"
+          }
+        }
+      }
+    },
+    "ซ่อนเองเมื่อออกจากหน้า Connection": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hides when you leave the Connection page"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຊື່ອງເອງເມື່ອອອກຈາກໜ້າ Connection"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tersembunyi apabila anda keluar dari halaman Connection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开 Connection 页面时自动隐藏"
+          }
+        }
+      }
+    },
+    "ออกจากหน้า Connection แล้วเปิดใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave the Connection page and open it again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ອອກຈາກໜ້າ Connection ແລ້ວເປີດໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keluar dari halaman Connection dan buka semula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开 Connection 页面后重新打开"
+          }
+        }
+      }
+    },
+    "รหัส %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code %@"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ລະຫັດ %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代码 %@"
+          }
+        }
+      }
+    },
+    "ปิดเปิดกุญแจแล้วลองใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn the key off and on, then try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ປິດເປີດກະແຈແລ້ວລອງໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup dan hidupkan kunci, kemudian cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭再打开钥匙后重试"
+          }
+        }
+      }
+    },
+    "บลูทูธบนจอไม่ตอบ ยังไม่ได้ติดตั้งอะไร": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dash's Bluetooth didn't answer. Nothing was installed"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບລູທູດເທິງຈໍບໍ່ຕອບ ຍັງບໍ່ໄດ້ຕິດຕັ້ງຫຍັງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bluetooth skrin tidak menjawab. Tiada apa dipasang"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表蓝牙无响应，未安装任何内容"
+          }
+        }
+      }
+    },
+    "ภาพทดสอบไม่ขึ้น ยังไม่ได้ติดตั้งอะไร": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The test picture didn't show. Nothing was installed"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ພາບທົດສອບບໍ່ຂຶ້ນ ຍັງບໍ່ໄດ້ຕິດຕັ້ງຫຍັງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gambar ujian tidak dipaparkan. Tiada apa dipasang"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试画面未显示，未安装任何内容"
+          }
+        }
+      }
+    },
+    "ภาพบังความเร็ว ยังไม่ได้ติดตั้งอะไร": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture covers the speed. Nothing was installed"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ພາບບັງຄວາມໄວ ຍັງບໍ່ໄດ້ຕິດຕັ້ງຫຍັງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gambar menutup kelajuan. Tiada apa dipasang"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面遮挡了车速，未安装任何内容"
+          }
+        }
+      }
+    },
+    "ไม่มีชื่อ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No name"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບໍ່ມີຊື່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada nama"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无名称"
+          }
+        }
+      }
+    },
+    "ตรวจจอ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກວດຈໍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak skrin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查仪表"
+          }
+        }
+      }
+    },
+    "จอดรถ ต่อ Wi-Fi รถ และเปิดหน้า Connection บนจอก่อน": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Park, join the bike's Wi-Fi and open the Connection page on the dash first"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈອດລົດ ຕໍ່ Wi-Fi ລົດ ແລະເປີດໜ້າ Connection ເທິງຈໍກ່ອນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berhenti, sambung Wi-Fi motosikal dan buka halaman Connection pada skrin dahulu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先停车、连接车辆 Wi-Fi，并在仪表上打开 Connection 页面"
+          }
+        }
+      }
+    },
+    "ค้นหา": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຄົ້ນຫາ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cari"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找"
+          }
+        }
+      }
+    },
+    "ค้นหาอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຄົ້ນຫາອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cari lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新查找"
+          }
+        }
+      }
+    },
+    "ตรวจอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກວດອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新检查"
+          }
+        }
+      }
+    },
+    "ติดตั้งตัวส่งปุ่ม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set up the buttons"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕິດຕັ້ງຕົວສົ່ງປຸ່ມ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasang butang hendal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置按键"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

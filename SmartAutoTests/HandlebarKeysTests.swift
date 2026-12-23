@@ -392,4 +392,55 @@ final class HandlebarKeysTests: XCTestCase {
         check.receive(.status(.unsupported))
         XCTAssertFalse(check.needsUpdate)
     }
+
+    // MARK: CarPlay on the dash
+
+    /// The sums in the app are those of the folder it downloads from, and md5.txt is for the dash.
+    func testDashCarPlayFilesMatchTheRepository() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("carplay368/payload").appendingPathComponent(DashCarPlay.source.lastPathComponent)
+        XCTAssertEqual(DashCarPlay.files.map(\.name).sorted(),
+                       try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted())
+        for file in DashCarPlay.files {
+            let data = try Data(contentsOf: folder.appendingPathComponent(file.name))
+            XCTAssertTrue(DashCarPlay.matches(data, file.sha256), file.name)
+            XCTAssertFalse(DashCarPlay.matches(data + Data([0]), file.sha256), file.name)
+        }
+    }
+
+    func testDashCarPlayReadsTheSearch() {
+        let phones = DashCarPlay.phones(in: """
+        PHONE A4:55:66:77:88:01
+        PHONE A4:55:66:77:88:02 iPhone ของเอ
+        PHONE short name
+        OK scan
+        """)
+        XCTAssertEqual(phones.map(\.id), ["A4:55:66:77:88:02", "A4:55:66:77:88:01"])
+        XCTAssertEqual(phones.map(\.name), ["iPhone ของเอ", ""])
+        XCTAssertEqual(DashCarPlay.withoutAddresses("BLUETOOTH ok address A4:55:66:77:88:02 maker 1"),
+                       "BLUETOOTH ok address - maker 1")
+    }
+
+    func testDashCarPlayStage() {
+        func stage(_ name: String) -> DashCarPlay.Stage { .init(status: "{\"stage\":\"\(name)\",\"last\":null}") }
+        XCTAssertEqual(stage("WAIT_PAGE"), .openPage)
+        XCTAssertEqual(stage("CONNECTING"), .connecting)
+        XCTAssertEqual(stage("PICTURE"), .showing)
+        XCTAssertEqual(stage("REFUSED"), .refused)
+        XCTAssertEqual(stage("NO_KEY_READER"), .problem("NO_KEY_READER"))
+        XCTAssertEqual(DashCarPlay.Stage(status: ""), .stopped)
+        XCTAssertEqual(DashCarPlay.Stage(status: "running no\n{\"stage\":\"PICTURE\"}"), .stopped)
+    }
+
+    func testDashCarPlaySettingsAndIdentity() throws {
+        var ways = JoystickWays()
+        XCTAssertTrue(ways.learn(.up, signal: 3))
+        XCTAssertTrue(ways.learn(.left, signal: 1))
+        XCTAssertEqual(String(decoding: DashCarPlay.settings(for: ways), as: UTF8.self),
+                       "# Smart Auto\nkey=J3 SHORT up\nkey=J1 SHORT left\n")
+        let files = try DashCarPlay.identityFiles(EmbeddedMFiIdentity.load())
+        XCTAssertEqual(files.map(\.name), ["certificate.p7b", "key.pem"])
+        XCTAssertEqual(files[0].data.first, 0x30, "DER")
+        XCTAssertTrue(String(decoding: files[1].data, as: UTF8.self).hasPrefix("-----BEGIN PRIVATE KEY-----\n"))
+    }
 }

@@ -6,6 +6,7 @@ struct HandlebarKeysView: View {
     @State private var flow: HandlebarSetupEntry?
     @State private var confirmRemove = false
     @State private var showsCamera = false
+    @State private var showsDashCarPlay = false
     @StateObject private var monitor = HandlebarKeysMonitor()
     @State private var mappingRevision = 0
 
@@ -47,6 +48,7 @@ struct HandlebarKeysView: View {
                     }
                 }
                 Section {
+                    Button("CarPlay บนจอรถ (BETA)") { showsDashCarPlay = true }
                     Button("กล้องหลังตอนเปิดไฟเลี้ยว (BETA)") { showsCamera = true }
                 }
                 Section {
@@ -78,6 +80,7 @@ struct HandlebarKeysView: View {
             HandlebarSetupView(entry: entry)
         }
         .fullScreenCover(isPresented: $showsCamera) { RearCameraView() }
+        .fullScreenCover(isPresented: $showsDashCarPlay) { DashCarPlayView() }
         .confirmationDialog("ถอนตัวส่งปุ่มออกจากจอ?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("ถอนและคืนค่าเดิม", role: .destructive) { flow = .remove }
         } message: {

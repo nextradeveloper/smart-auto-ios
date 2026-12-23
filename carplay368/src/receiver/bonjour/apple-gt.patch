@@ -1,0 +1,70 @@
+diff --git a/mDNSPosix/mDNSPosix.c b/mDNSPosix/mDNSPosix.c
+index ee69a3d..3de89b7 100644
+--- a/mDNSPosix/mDNSPosix.c
++++ b/mDNSPosix/mDNSPosix.c
+@@ -1191,5 +1191,5 @@ mDNSlocal int SetupSocket(struct sockaddr *intfAddr, mDNSIPPort port, int interf
+     if (intfAddr->sa_family == AF_INET)
+     {
+-        struct ip_mreq imr;
++        struct ip_mreqn imr = {0};
+         struct sockaddr_in bindAddr;
+         if (err == 0)
+@@ -1209,13 +1209,20 @@ mDNSlocal int SetupSocket(struct sockaddr *intfAddr, mDNSIPPort port, int interf
+         {
+             imr.imr_multiaddr.s_addr = AllDNSLinkGroup_v4.ip.v4.NotAnInteger;
+-            imr.imr_interface        = ((struct sockaddr_in*)intfAddr)->sin_addr;
++            imr.imr_address          = ((struct sockaddr_in*)intfAddr)->sin_addr;
++            imr.imr_ifindex          = interfaceIndex;
+             err = setsockopt(*sktPtr, IPPROTO_IP, IP_ADD_MEMBERSHIP, &imr, sizeof(imr));
+             if (err < 0) { err = errno; perror("setsockopt - IP_ADD_MEMBERSHIP"); }
+         }
++        if (err == 0 && JoinMulticastGroup)
++        {
++            const int ownMembershipsOnly = 0;
++            err = setsockopt(*sktPtr, IPPROTO_IP, IP_MULTICAST_ALL, &ownMembershipsOnly, sizeof(ownMembershipsOnly));
++            if (err < 0) { err = errno; perror("setsockopt - IP_MULTICAST_ALL"); }
++        }
+ 
+         // Specify outgoing interface too
+         if (err == 0 && JoinMulticastGroup)
+         {
+-            err = setsockopt(*sktPtr, IPPROTO_IP, IP_MULTICAST_IF, &((struct sockaddr_in*)intfAddr)->sin_addr, sizeof(struct in_addr));
++            err = setsockopt(*sktPtr, IPPROTO_IP, IP_MULTICAST_IF, &imr, sizeof(imr));
+             if (err < 0) { err = errno; perror("setsockopt - IP_MULTICAST_IF"); }
+         }
+@@ -1243,5 +1250,6 @@ mDNSlocal int SetupSocket(struct sockaddr *intfAddr, mDNSIPPort port, int interf
+             bindAddr.sin_family      = AF_INET;
+             bindAddr.sin_port        = port.NotAnInteger;
+-            bindAddr.sin_addr.s_addr = INADDR_ANY; // Want to receive multicasts AND unicasts on this socket
++            // Leave unicast traffic for the factory responder on port 5353.
++            bindAddr.sin_addr.s_addr = JoinMulticastGroup ? imr.imr_multiaddr.s_addr : INADDR_ANY;
+             err = bind(*sktPtr, (struct sockaddr *) &bindAddr, sizeof(bindAddr));
+             if (err < 0) { err = errno; perror("bind"); fflush(stderr); }
+@@ -1504,5 +1512,5 @@ mDNSlocal int SetupInterfaceList(mDNS *const m)
+         while (i)
+         {
+-            if (     i->ifa_addr != NULL &&
++            if (     !strcmp(i->ifa_name, "wlan0") && i->ifa_addr != NULL &&
+                      ((i->ifa_addr->sa_family == AF_INET)
+ #if HAVE_IPV6
+@@ -1942,7 +1950,5 @@ mDNSexport mStatus mDNSPlatformInit(mDNS *const m)
+ 
+     // Set up the RFC 1034-compliant label
+-    m->hostlabel.c[0] = 0;
+-    GetUserSpecifiedRFC1034ComputerName(&m->hostlabel);
+-    if (m->hostlabel.c[0] == 0) MakeDomainLabelFromLiteralString(&m->hostlabel, "Computer");
++    MakeDomainLabelFromLiteralString(&m->hostlabel, "703t-carplay");
+ 
+     mDNS_SetFQDN(m);
+diff --git a/mDNSShared/uds_daemon.c b/mDNSShared/uds_daemon.c
+index 1be281a..49a69e4 100644
+--- a/mDNSShared/uds_daemon.c
++++ b/mDNSShared/uds_daemon.c
+@@ -74,5 +74,6 @@ mDNSexport const char ProgramName[] = "mDNSResponder";
+ static char* boundPath = NULL;
+ #else
+-static char* boundPath = MDNS_UDS_SERVERPATH;
++/* Run inside a dedicated private directory on tmpfs. */
++static char* boundPath = "./dnssd.sock";
+ #endif
+ #if DEBUG
