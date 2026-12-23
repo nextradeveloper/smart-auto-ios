@@ -15,7 +15,8 @@ struct dash {
     /* state */
     atomic_bool visible, connected;
     atomic_int entered;                        /* counts the times the page was opened */
-    void (*changed)(void *, bool visible);     /* on the reader's thread */
+    /* On the reader's thread: at once when the page changes, and again every second. */
+    void (*changed)(void *, bool visible);
     void *context;
     struct c703_hid_queue *keys;
 };

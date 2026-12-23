@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 import XCTest
 @testable import SmartAuto
@@ -412,17 +413,60 @@ final class HandlebarKeysTests: XCTestCase {
 
     // MARK: CarPlay on the dash
 
-    /// The sums in the app are those of the folder it downloads from, and md5.txt is for the dash.
-    func testDashCarPlayFilesMatchTheRepository() throws {
-        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("carplay368/payload").appendingPathComponent(DashCarPlay.source.lastPathComponent)
-        XCTAssertEqual(DashCarPlay.files.map(\.name).sorted(),
-                       try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted())
-        for file in DashCarPlay.files {
-            let data = try Data(contentsOf: folder.appendingPathComponent(file.name))
-            XCTAssertTrue(DashCarPlay.matches(data, file.sha256), file.name)
-            XCTAssertFalse(DashCarPlay.matches(data + Data([0]), file.sha256), file.name)
+    /// The app brings the build it names, and md5.txt has the sums of what the dash unpacks.
+    func testDashCarPlayFilesAreWhole() throws {
+        var sums = ""
+        for name in DashCarPlay.fileNames where name != "md5.txt" && name != "carplay368_setup.sh" {
+            let data = try DashCarPlay.file(name)
+            guard name.hasSuffix(".gz") else {
+                sums += "\(ClusterShell.md5(data))  \(name)\n"
+                continue
+            }
+            // gzip: a raw deflate stream between a head of 10 bytes and a tail of 8
+            let packed = Data(data.dropFirst(10).dropLast(8)) as NSData
+            let program = try packed.decompressed(using: .zlib) as Data
+            sums += "\(ClusterShell.md5(program))  \(name.dropLast(3))\n"
         }
+        XCTAssertEqual(String(decoding: try DashCarPlay.file("md5.txt"), as: UTF8.self), sums)
+        XCTAssertTrue(String(decoding: try DashCarPlay.file("carplay368_setup.sh"), as: UTF8.self).hasPrefix("#!/bin/sh\n"))
+        XCTAssertThrowsError(try DashCarPlay.file("missing"))
+    }
+
+    /// An update is offered when the app brings another build than it put on the dash.
+    func testDashCarPlayKnowsWhatItInstalled() {
+        let kept = DashCarPlay.installedBuild
+        defer { DashCarPlay.installedBuild = kept }
+        DashCarPlay.installedBuild = nil
+        XCTAssertFalse(DashCarPlay.isInstalled)
+        XCTAssertFalse(DashCarPlay.isOutdated)
+        DashCarPlay.installedBuild = DashCarPlay.build
+        XCTAssertTrue(DashCarPlay.isInstalled)
+        XCTAssertFalse(DashCarPlay.isOutdated)
+        DashCarPlay.installedBuild = "1"
+        XCTAssertTrue(DashCarPlay.isInstalled)
+        XCTAssertTrue(DashCarPlay.isOutdated)
+    }
+
+    /// Only a key together with the certificate that belongs to it, whatever the files are called.
+    func testDashCarPlayTakesOnlyAWholeIdentity() throws {
+        let key = P256.Signing.PrivateKey()
+        let leaf = Data([0x30, 0x82, 0x01, 0x00]) + key.publicKey.x963Representation
+        let chain = Data([0x30, 0x82, 0x01, 0x00, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02])
+            + key.publicKey.x963Representation
+
+        let identity = try XCTUnwrap(DashCarPlay.Identity(files: [leaf, key.x963Representation, chain]))
+        XCTAssertEqual(identity.files.map(\.name), ["certificate.p7b", "key.pem"])
+        XCTAssertEqual(identity.files[0].data, chain)
+        let pem = String(decoding: identity.files[1].data, as: UTF8.self)
+        XCTAssertTrue(pem.hasPrefix("-----BEGIN PRIVATE KEY-----\n"))
+        XCTAssertEqual(try P256.Signing.PrivateKey(pemRepresentation: pem).rawRepresentation, key.rawRepresentation)
+        XCTAssertNotNil(DashCarPlay.Identity(files: [chain, Data(key.pemRepresentation.utf8)]))
+
+        XCTAssertNil(DashCarPlay.Identity(files: [chain, P256.Signing.PrivateKey().x963Representation]), "another key")
+        XCTAssertNil(DashCarPlay.Identity(files: [leaf, key.x963Representation]), "a certificate alone")
+        XCTAssertNil(DashCarPlay.Identity(files: [chain]), "no key")
+        XCTAssertNil(DashCarPlay.Identity(files: [chain + Data(count: 16_000), key.x963Representation]), "too long for rx368")
+        XCTAssertNil(DashCarPlay.Identity(files: []))
     }
 
     func testDashCarPlayReadsTheSearch() {
@@ -443,21 +487,28 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(stage("WAIT_PAGE"), .openPage)
         XCTAssertEqual(stage("CONNECTING"), .connecting)
         XCTAssertEqual(stage("PICTURE"), .showing)
-        XCTAssertEqual(stage("REFUSED"), .refused)
+        XCTAssertEqual(stage("MFI_REFUSED"), .problem("MFI_REFUSED"))
         XCTAssertEqual(stage("NO_KEY_READER"), .problem("NO_KEY_READER"))
         XCTAssertEqual(DashCarPlay.Stage(status: ""), .stopped)
         XCTAssertEqual(DashCarPlay.Stage(status: "running no\n{\"stage\":\"PICTURE\"}"), .stopped)
+
+        // trying again: what the rider is told depends on where the attempt before it ended
+        func again(_ name: String, after last: String) -> DashCarPlay.Stage {
+            .init(status: "{\"stage\":\"\(name)\",\"last_wireless_result\":-17,\"last_wireless_stage\":\"\(last)\"}")
+        }
+        XCTAssertEqual(again("CONNECTING", after: "BLUETOOTH"), .problem("NO_ANSWER"))
+        XCTAssertEqual(again("BLUETOOTH", after: "WAIT_WIFI"), .problem("NO_WIFI"))
+        XCTAssertEqual(again("WAIT_WIFI", after: "WAIT_WIFI"), .problem("NO_WIFI"))
+        XCTAssertEqual(again("WAIT_WIFI", after: "BLUETOOTH"), .connecting)
+        XCTAssertEqual(again("BLUETOOTH", after: "PICTURE"), .connecting)
+        XCTAssertEqual(again("IAP2_READY", after: "BLUETOOTH"), .connecting)
     }
 
-    func testDashCarPlaySettingsAndIdentity() throws {
+    func testDashCarPlaySettings() {
         var ways = JoystickWays()
         XCTAssertTrue(ways.learn(.up, signal: 3))
         XCTAssertTrue(ways.learn(.left, signal: 1))
         XCTAssertEqual(String(decoding: DashCarPlay.settings(for: ways), as: UTF8.self),
                        "# Smart Auto\nkey=J3 SHORT up\nkey=J1 SHORT left\n")
-        let files = try DashCarPlay.identityFiles(EmbeddedMFiIdentity.load())
-        XCTAssertEqual(files.map(\.name), ["certificate.p7b", "key.pem"])
-        XCTAssertEqual(files[0].data.first, 0x30, "DER")
-        XCTAssertTrue(String(decoding: files[1].data, as: UTF8.self).hasPrefix("-----BEGIN PRIVATE KEY-----\n"))
     }
 }

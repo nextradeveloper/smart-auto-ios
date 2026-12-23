@@ -26741,118 +26741,6 @@
         }
       }
     },
-    "ดาวน์โหลดไม่สำเร็จ ต้องใช้อินเทอร์เน็ตครั้งแรก": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't download. The first time needs internet"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ດາວໂຫຼດບໍ່ສຳເລັດ ຄັ້ງທຳອິດຕ້ອງໃຊ້ອິນເຕີເນັດ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Muat turun gagal. Kali pertama memerlukan internet"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载失败，首次使用需要联网"
-          }
-        }
-      }
-    },
-    "ไฟล์ที่ดาวน์โหลดไม่ตรงกับแอปนี้ อัปเดตแอปแล้วลองใหม่": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The download doesn't match this app. Update the app and try again"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ໄຟລ໌ທີ່ດາວໂຫຼດບໍ່ກົງກັບແອັບນີ້ ອັບເດດແອັບແລ້ວລອງໃໝ່"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fail tidak sepadan dengan aplikasi ini. Kemas kini aplikasi dan cuba lagi"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载的文件与此应用不匹配，请更新应用后重试"
-          }
-        }
-      }
-    },
-    "ใช้ตัวตน MFi ในเครื่องนี้ไม่ได้": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The MFi identity on this iPhone can't be used"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ໃຊ້ຕົວຕົນ MFi ໃນເຄື່ອງນີ້ບໍ່ໄດ້"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Identiti MFi pada iPhone ini tidak dapat digunakan"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法使用此 iPhone 上的 MFi 身份"
-          }
-        }
-      }
-    },
-    "ดาวน์โหลด": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ດາວໂຫຼດ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Muat turun"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载"
-          }
-        }
-      }
-    },
     "ตรวจบลูทูธและจอ": {
       "localizations": {
         "en": {
@@ -27549,6 +27437,398 @@
           "stringUnit": {
             "state": "translated",
             "value": "iPhone 未接受"
+          }
+        }
+      }
+    },
+    "CarPlay บนจอมีรุ่นใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New version of CarPlay on the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay ເທິງຈໍມີລຸ້ນໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi baharu CarPlay pada skrin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表 CarPlay 有新版本"
+          }
+        }
+      }
+    },
+    "ไฟล์ MFi ของคุณ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your MFi files"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໄຟລ໌ MFi ຂອງທ່ານ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fail MFi anda"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "您的 MFi 文件"
+          }
+        }
+      }
+    },
+    "ต้องมีไฟล์ MFi ของคุณ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your MFi files are needed"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕ້ອງມີໄຟລ໌ MFi ຂອງທ່ານ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fail MFi anda diperlukan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要您的 MFi 文件"
+          }
+        }
+      }
+    },
+    "ไม่มีไฟล์นี้ iPhone จะไม่เปิด CarPlay": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Without them the iPhone won't open CarPlay"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບໍ່ມີໄຟລ໌ນີ້ iPhone ຈະບໍ່ເປີດ CarPlay"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanpanya iPhone tidak akan membuka CarPlay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有此文件，iPhone 不会打开 CarPlay"
+          }
+        }
+      }
+    },
+    "ใช้ไม่ได้ ต้องเป็น certificate.p7b กับ private.x963 ที่คู่กัน": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't be used. Choose certificate.p7b and the private.x963 that belongs to it"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໃຊ້ບໍ່ໄດ້ ຕ້ອງເປັນ certificate.p7b ກັບ private.x963 ທີ່ຄູ່ກັນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat digunakan. Pilih certificate.p7b dan private.x963 yang sepadan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法使用，请选择相匹配的 certificate.p7b 和 private.x963"
+          }
+        }
+      }
+    },
+    "เลือกไฟล์": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose files"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເລືອກໄຟລ໌"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih fail"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择文件"
+          }
+        }
+      }
+    },
+    "เปิดบลูทูธบน iPhone แล้วรอสักครู่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Bluetooth on the iPhone and wait a moment"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດບລູທູດເທິງ iPhone ແລ້ວລໍຖ້າຈັກໜ້ອຍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidupkan Bluetooth pada iPhone dan tunggu sebentar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请打开 iPhone 的蓝牙并稍候"
+          }
+        }
+      }
+    },
+    "เปิด Wi-Fi บน iPhone แล้วรอสักครู่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Wi-Fi on the iPhone and wait a moment"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດ Wi-Fi ເທິງ iPhone ແລ້ວລໍຖ້າຈັກໜ້ອຍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidupkan Wi-Fi pada iPhone dan tunggu sebentar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请打开 iPhone 的 Wi-Fi 并稍候"
+          }
+        }
+      }
+    },
+    "ลืม ZONTES ในบลูทูธของ iPhone แล้วเปิดหน้า Connection ใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forget ZONTES in the iPhone's Bluetooth settings, then open the Connection page again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ລືມ ZONTES ໃນບລູທູດຂອງ iPhone ແລ້ວເປີດໜ້າ Connection ໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lupakan ZONTES dalam Bluetooth iPhone, kemudian buka semula halaman Connection"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 iPhone 蓝牙中忽略 ZONTES，然后重新打开 Connection 页面"
+          }
+        }
+      }
+    },
+    "iPhone ไม่รับไฟล์ MFi นี้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The iPhone doesn't accept these MFi files"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone ບໍ່ຮັບໄຟລ໌ MFi ນີ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone tidak menerima fail MFi ini"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 不接受此 MFi 文件"
+          }
+        }
+      }
+    },
+    "ไฟล์ MFi บนจอใช้ไม่ได้ ถอนแล้วติดตั้งใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The MFi files on the dash can't be used. Remove CarPlay and install it again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໄຟລ໌ MFi ເທິງຈໍໃຊ້ບໍ່ໄດ້ ຖອນແລ້ວຕິດຕັ້ງໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fail MFi pada skrin tidak dapat digunakan. Buang dan pasang semula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表上的 MFi 文件无法使用，请移除后重新安装"
+          }
+        }
+      }
+    },
+    "กดเปลี่ยน iPhone แล้วเลือกเครื่องนี้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Change iPhone and choose this one"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກົດປ່ຽນ iPhone ແລ້ວເລືອກເຄື່ອງນີ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik Tukar iPhone dan pilih yang ini"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按“更换 iPhone”并选择此设备"
+          }
+        }
+      }
+    },
+    "ตัวส่งปุ่มบนจอไม่ทำงาน ปิดเปิดกุญแจแล้วลองใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The button reader on the dash isn't running. Turn the key off and on, then try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕົວສົ່ງປຸ່ມເທິງຈໍບໍ່ເຮັດວຽກ ປິດເປີດກະແຈແລ້ວລອງໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pembaca butang pada skrin tidak berjalan. Matikan dan hidupkan kunci, kemudian cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表上的按键程序未运行，请关闭再打开钥匙后重试"
+          }
+        }
+      }
+    },
+    "บลูทูธบนจอไม่ตอบ ปิดเปิดกุญแจแล้วลองใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dash's Bluetooth doesn't answer. Turn the key off and on, then try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບລູທູດເທິງຈໍບໍ່ຕອບ ປິດເປີດກະແຈແລ້ວລອງໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bluetooth skrin tidak menjawab. Matikan dan hidupkan kunci, kemudian cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表蓝牙无响应，请关闭再打开钥匙后重试"
           }
         }
       }

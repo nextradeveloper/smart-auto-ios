@@ -155,11 +155,26 @@ static int open_audio(void *context, const uint8_t key[C703_AP_KEY], unsigned sa
 
 static void close_audio(void *context) { c703_audio_close(&((struct session *)context)->audio); }
 
+/* The step a pairing message names, or 0. */
+static unsigned pairing_step(const struct c703_rtsp_request *r) {
+    for (size_t i = 0; i + 2 < r->length; i += 2u + r->body[i + 1])
+        if (r->body[i] == 6 && r->body[i + 1] == 1) return r->body[i + 2];
+    return 0;
+}
+
 static int request_plain(void *context, const struct c703_rtsp_request *r) {
     struct session *s = context;
     const struct c703_session_config *cfg = s->cfg;
     static const char mime[] = "application/pairing+tlv8";
     size_t n = 0;
+    /* A phone that remembers a receiver this one no longer is (it was removed and installed
+     * again) learns so from our first answer, and may begin anew on the same connection. */
+    if (s->verifying && !strcmp(r->method, "POST") && pairing_step(r) == 1 &&
+        (!strcmp(r->target, "/pair-setup") || !strcmp(r->target, "/pair-verify"))) {
+        c703_pv_close(&s->pv);
+        s->pv = (struct c703_pv){0};
+        s->verifying = false;
+    }
     if (!strcmp(r->method, "OPTIONS"))
         return respond_plain(s, r, 200, NULL, NULL, 0);
     if (info_requested(r, cfg))

@@ -28,6 +28,10 @@ legally — their license requires it, and we honour it.
 
 - `c703_ram_log.h`: the folder is `/tmp/carplay368-run`.
 - `info.c`: the name of the input device.
+- `hci.c`, `c703_hci.h`, `gt_pair.c`, `c703_gt_pair.h` (2026-12-23): a Bluetooth key that the phone no
+  longer has is forgotten.
+- `session.c` (2026-12-23): a phone that finds its AirPlay pairing out of date may pair again on the
+  same connection.
 - `control_link` (a part of the 703T's theme module) is left out.
 - `src/rx368`, `install`, `tests` and `tools` are new (2026-12-23).
 
@@ -39,5 +43,6 @@ interface and are used where they are, on the dash.
 
 ## How the Smart Auto app uses this
 
-The app does not contain this program. It downloads a build from `payload/` and installs it on the
-dash when the owner asks. The two are separate programs that talk through a shell and text files.
+The app brings one build, a folder of `payload/`, as files, and installs it on the dash when the owner
+asks. The two are separate programs that talk through a shell and text files. The source of that build
+is this folder: <https://github.com/nextradeveloper/smart-auto-ios/tree/main/carplay368>.

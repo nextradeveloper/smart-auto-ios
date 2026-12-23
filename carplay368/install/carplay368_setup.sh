@@ -31,7 +31,7 @@ stop() {   # asked to end, it takes the picture off first
     for p in $(pidof rx368); do kill $p; done
     for _ in 1 2 3 4 5 6; do running || break; sleep 1; done
     for p in $(pidof rx368 worker368 mdnsd368); do kill -9 $p 2> /dev/null; done
-    [ -s $RUN/layer ] && rx clear > /dev/null
+    [ -s $RUN/layer ] && (rx clear) > /dev/null     # in a shell of its own: remove goes on without a program
     return 0
 }
 start() { installed && ! running && $INIT start; return 0; }
@@ -91,7 +91,8 @@ check)
     echo "$out" | sed '$d'
     # the hotspot may still be coming up; the rest cannot change
     echo "$out" | grep -q '^BLUETOOTH ok' || fail nobluetooth
-    echo "$out" | grep -q '^SCREEN ok' && echo "$out" | grep -q '^DECODER ok' || fail noscreen
+    # "PICTURE wrong" is not the last word: the rider sees the demo next, and says so
+    echo "$out" | grep -q '^SCREEN ok' && echo "$out" | grep -qE '^PICTURE (ok|wrong)' || fail noscreen
     echo "$out" | grep -q '^HOTSPOT ok' || fail nohotspot
     echo "OK check"
     ;;
@@ -127,7 +128,9 @@ use)
 install)
     [ -s $SRC/md5.txt ] || fail "nothing sent"
     find_programs
-    for f in certificate.p7b key.pem; do [ -s $SRC/mfi/$f ] || [ -s $DATA/mfi/$f ] || fail nomfi; done
+    mfi=$SRC/mfi; [ -s $mfi/key.pem ] || mfi=$DATA/mfi
+    [ -s $mfi/certificate.p7b ] && [ -s $mfi/key.pem ] || fail nomfi
+    [ "$(rx mfi $mfi)" = OK ] || fail badmfi
     [ -s $DATA/phone ] || fail nophone
     pidof zt_keyd > /dev/null || fail nokeyd
     need=0; for f in $PROGRAMS; do need=$((need + $(wc -c < $place/$f) / 1024 + 64)); done
@@ -157,13 +160,17 @@ install)
     echo "OK install"
     ;;
 
-status)
+status)            # also what the app sends the team when CarPlay does not come up
     installed && echo "installed $(md5 /usr/bin/rx368)" || echo "installed no"
+    echo "launcher $(md5 /usr/bin/Launcher)"
     echo "running $(pidof rx368 || echo no)"
-    [ -s $DATA/phone ] && echo "phone $(cut -d' ' -f2 $DATA/phone)" || echo "phone none"
+    for p in worker368 mdnsd368 zt_keyd hostapd; do echo "$p $(pidof $p || echo no)"; done
+    [ -s $DATA/phone ] && echo "phone chosen" || echo "phone none"
     [ -s $RUN/status ] && cat $RUN/status
     [ -s $RUN/cedar-error ] && echo "screen $(cat $RUN/cedar-error)"
-    tail -n 8 $RUN/log 2> /dev/null | sed 's/^/log /'
+    [ -s $RUN/video-stats ] && echo "video $(cat $RUN/video-stats)"
+    tail -n 60 $RUN/log 2> /dev/null | sed 's/^/log /'
+    dmesg 2> /dev/null | grep -iE 'disp|cedar|ion_|\bve\b' | tail -n 12 | sed 's/^/kernel /'
     echo "OK status"
     ;;
 

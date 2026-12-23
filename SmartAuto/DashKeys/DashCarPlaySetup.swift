@@ -3,68 +3,35 @@ import Foundation
 import UIKit
 
 /// CarPlay on the dash itself: rx368, a program of its own (carplay368/ in this repository,
-/// AGPL-3.0, ported from evoking6/zontes-carplay). The app does not contain it: it downloads one
-/// pinned build, checks it, and drives carplay368_setup.sh on the dash.
+/// AGPL-3.0, ported from evoking6/zontes-carplay). The app brings one build of it and drives
+/// carplay368_setup.sh on the dash.
 enum DashCarPlay {
-    private static let installedKey = "dashCarPlayInstalled"
+    private static let buildKey = "dashCarPlayBuild"
 
-    static var isInstalled: Bool {
-        get { UserDefaults.standard.bool(forKey: installedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: installedKey) }
+    /// The folder of carplay368/payload that is in the app (project.yml).
+    static let build = "2"
+
+    /// The build on the dash, nil when there is none.
+    static var installedBuild: String? {
+        get { UserDefaults.standard.string(forKey: buildKey) }
+        set { UserDefaults.standard.set(newValue, forKey: buildKey) }
     }
+
+    static var isInstalled: Bool { installedBuild != nil }
+    static var isOutdated: Bool { isInstalled && installedBuild != build }
 
     static let directory = "/tmp/carplay368"
     static let script = "/tmp/carplay368/carplay368_setup.sh"
     static let scanOutput = "/tmp/carplay368/scan.out"
 
-    // MARK: The build
+    /// What the script needs, in the order it is sent. md5.txt has the sums of the unpacked programs.
+    static let fileNames = ["rx368.gz", "worker368.gz", "mdnsd368.gz", "S98carplay368", "md5.txt", "carplay368_setup.sh"]
 
-    /// Each build has its own folder, so an older app keeps finding the files it was made for.
-    static let source = URL(string: "https://raw.githubusercontent.com/nextradeveloper/smart-auto-ios/main/carplay368/payload/1")!
-    /// SHA-256 of each file. carplay368/tools/build_payload.py prints this list.
-    static let files: [(name: String, sha256: String)] = [
-        // payload-begin
-        ("rx368.gz", "acf33ef1306406419504c9f17e576fdb9416c284a0c428513f626da6de33f247"),
-        ("worker368.gz", "8b16027faad4060da1e35835f36c19cae14da3566f6fd3530dd13ae71a0939b6"),
-        ("mdnsd368.gz", "451539777624477f28096ea3be890bb62aabe8e8dd496a7c042f6694dd68a6b9"),
-        ("S98carplay368", "0fbb92bb153c8180ce7b4e35f7e9810e5e438cf6e1d284ccdfe6015b7eaa0002"),
-        ("md5.txt", "adccffe2109b00572539f865855f4853948c13184b05d39c2cdbc574e8547470"),
-        ("carplay368_setup.sh", "0e8f62cbaea0801e164397a0370ede4a2539f5f444ea5a3273cd951496e8f4c7"),
-        // payload-end
-    ]
-
-    private static var cache: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("DashCarPlay-\(source.lastPathComponent)", isDirectory: true)
-    }
-
-    static func matches(_ data: Data, _ sha256: String) -> Bool {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == sha256
-    }
-
-    /// The build, from the phone if it was downloaded before.
-    static func download(progress: @escaping @Sendable (Double) -> Void) async throws -> [(name: String, data: Data)] {
-        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        var result: [(name: String, data: Data)] = []
-        for (index, file) in files.enumerated() {
-            let kept = cache.appendingPathComponent(file.name)
-            if let data = try? Data(contentsOf: kept), matches(data, file.sha256) {
-                result.append((file.name, data))
-            } else {
-                let request = URLRequest(url: source.appendingPathComponent(file.name), timeoutInterval: 60)
-                guard let (data, response) = try? await URLSession.shared.data(for: request),
-                      (response as? HTTPURLResponse)?.statusCode == 200 else {
-                    throw SetupError(String(localized: "ดาวน์โหลดไม่สำเร็จ ต้องใช้อินเทอร์เน็ตครั้งแรก"))
-                }
-                guard matches(data, file.sha256) else {
-                    throw SetupError(String(localized: "ไฟล์ที่ดาวน์โหลดไม่ตรงกับแอปนี้ อัปเดตแอปแล้วลองใหม่"))
-                }
-                try data.write(to: kept, options: .atomic)
-                result.append((file.name, data))
-            }
-            progress(Double(index + 1) / Double(files.count))
+    static func file(_ name: String, in bundle: Bundle = .main) throws -> Data {
+        guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: build) else {
+            throw CocoaError(.fileNoSuchFile)
         }
-        return result
+        return try Data(contentsOf: url)
     }
 
     // MARK: What the rider's phone adds
@@ -79,13 +46,38 @@ enum DashCarPlay {
         return Data(("# Smart Auto\n" + lines.joined()).utf8)
     }
 
-    /// The accessory identity this phone already uses, as the dash program reads it.
-    static func identityFiles(_ identity: AccessoryIdentity) throws -> [(name: String, data: Data)] {
-        guard let key = try? identity.privateKeyX963(),
-              let pem = try? P256.Signing.PrivateKey(x963Representation: key).pemRepresentation else {
-            throw SetupError(String(localized: "ใช้ตัวตน MFi ในเครื่องนี้ไม่ได้"))
+    /// The owner's own MFi identity, from files they choose and never from the app itself. It is kept
+    /// only while the screen is open, and sent to nobody but their dash.
+    struct Identity {
+        let chain: Data
+        let key: P256.Signing.PrivateKey
+
+        /// The files are told apart by what is in them. Nil unless one is a key and another a
+        /// certificate.p7b with the certificate of that key, as rx368 will ask for.
+        init?(files: [Data]) {
+            // "signed data", at the start of a PKCS#7 file and not of a certificate on its own
+            let signedData = Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02])
+            let chains = files.filter { $0.count < 16_000 && $0.prefix(32).range(of: signedData) != nil }
+            let pairs = files.compactMap { file -> (key: P256.Signing.PrivateKey, chain: Data)? in
+                guard let key = Self.key(in: file),
+                      let chain = chains.first(where: { $0.range(of: key.publicKey.x963Representation) != nil })
+                else { return nil }
+                return (key, chain)
+            }
+            guard let pair = pairs.first else { return nil }
+            key = pair.key
+            chain = pair.chain
         }
-        return [("certificate.p7b", identity.certificateChain), ("key.pem", Data((pem + "\n").utf8))]
+
+        /// private.x963, or a PEM file.
+        private static func key(in file: Data) -> P256.Signing.PrivateKey? {
+            if let key = try? P256.Signing.PrivateKey(x963Representation: file) { return key }
+            return try? P256.Signing.PrivateKey(pemRepresentation: String(decoding: file, as: UTF8.self))
+        }
+
+        var files: [(name: String, data: Data)] {
+            [("certificate.p7b", chain), ("key.pem", Data((key.pemRepresentation + "\n").utf8))]
+        }
     }
 
     // MARK: What the dash says
@@ -112,7 +104,9 @@ enum DashCarPlay {
     }
 
     enum Stage: Equatable {
-        case openPage, connecting, confirm, showing, refused
+        case openPage, connecting, confirm, showing
+        /// What keeps it from connecting: rx368's word for it, or NO_ANSWER and NO_WIFI, where the
+        /// attempt before this one ended.
         case problem(String)
         case stopped
 
@@ -124,21 +118,28 @@ enum DashCarPlay {
                 return
             }
             let name = String(status[range].dropFirst("\"stage\":\"".count))
+            func endedBefore(at stage: String) -> Bool { status.contains("\"last_wireless_stage\":\"\(stage)\"") }
             switch name {
             case "WAIT_PAGE", "INIT": self = .openPage
-            case "CONNECTING", "BLUETOOTH", "WAIT_WIFI", "CONTROL", "WIFI_IAP2", "IAP2_READY", "AUTHENTICATED":
-                self = .connecting
+            case "CONNECTING", "BLUETOOTH", "WAIT_WIFI":
+                if endedBefore(at: "WAIT_WIFI") {
+                    self = .problem("NO_WIFI")
+                } else if name != "WAIT_WIFI", endedBefore(at: "BLUETOOTH") {
+                    self = .problem("NO_ANSWER")
+                } else {
+                    self = .connecting
+                }
+            case "CONTROL", "WIFI_IAP2", "IAP2_READY", "AUTHENTICATED": self = .connecting
             case "CONFIRM": self = .confirm
             case "PICTURE": self = .showing
-            case "REFUSED": self = .refused
             default: self = .problem(name)
             }
         }
     }
 }
 
-/// check → test picture → the rider's answers → find the iPhone → install. Until "install" every
-/// file is in the dash's memory.
+/// check → test picture → the rider's answers → the owner's identity → find the iPhone → install.
+/// Until "install" every file is in the dash's memory.
 @MainActor
 final class DashCarPlaySetup: ObservableObject {
     enum Question: Hashable { case seen, speed }
@@ -148,6 +149,7 @@ final class DashCarPlaySetup: ObservableObject {
         case intro
         case checking
         case asking(Question)
+        case needsIdentity     // the owner has not chosen their MFi files, or they cannot be used
         case findPhone
         case scanning
         case choosing([DashCarPlay.Phone])
@@ -165,6 +167,8 @@ final class DashCarPlaySetup: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var report: HandlebarKeysSetup.PortCheck = .idle
     @Published private(set) var stage: DashCarPlay.Stage?
+    @Published private(set) var identity: DashCarPlay.Identity?
+    @Published private(set) var refusedIdentity = false
 
     private var retry: (() -> Void)?
     private var checkOutput = ""
@@ -186,7 +190,7 @@ final class DashCarPlaySetup: ObservableObject {
     func close() {
         watching?.cancel()
         watching = nil
-        guard !DashCarPlay.isInstalled, phase != .intro, phase != .removed else { return }
+        guard phase != .intro, phase != .installed, phase != .removed else { return }
         DispatchQueue.global(qos: .utility).async {
             guard let shell = try? HandlebarKeysSetup.connectToDash() else { return }
             _ = try? shell.run("rm -rf \(DashCarPlay.directory)", timeout: 10)
@@ -198,7 +202,6 @@ final class DashCarPlaySetup: ObservableObject {
 
     func check() {
         begin(.checking, retry: { [weak self] in self?.check() }, steps: [
-            step("download", String(localized: "ดาวน์โหลด")),
             step("connect", String(localized: "เชื่อมต่อจอ")),
             step("upload", String(localized: "ส่งไฟล์ไปที่จอ")),
             step("check", String(localized: "ตรวจบลูทูธและจอ")),
@@ -209,10 +212,10 @@ final class DashCarPlaySetup: ObservableObject {
         checkOutput = ""
         Task {
             do {
-                let files = try await download()
+                let files = try DashCarPlay.fileNames.map { (name: $0, data: try DashCarPlay.file($0)) }
                 let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
                 defer { shell.close() }
-                progress = 0.3
+                progress = 0.1
                 try await upload(files, with: shell)
                 progress = 0.75
                 let out = try await run("check", with: shell, step: "check")
@@ -260,9 +263,34 @@ final class DashCarPlaySetup: ObservableObject {
         switch (question, good) {
         case (.seen, true): phase = .asking(.speed)
         case (.seen, false): phase = .notYet(.notSeen)
-        case (.speed, true): phase = .findPhone
+        case (.speed, true): goOn()
         case (.speed, false): phase = .notYet(.coversSpeed)
         }
+    }
+
+    // MARK: The identity
+
+    /// What the dash does not have yet: the owner's identity, then their iPhone. After an update
+    /// it has both.
+    private func goOn() {
+        if identity == nil, !checkOutput.contains("\nMFI ok") {
+            phase = .needsIdentity
+        } else if DashCarPlay.isInstalled {
+            install(for: nil)
+        } else {
+            phase = .findPhone
+        }
+    }
+
+    func chooseIdentity(_ urls: [URL]) {
+        identity = DashCarPlay.Identity(files: urls.compactMap { url in
+            let isScoped = url.startAccessingSecurityScopedResource()
+            defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 65_536 else { return nil }
+            return try? Data(contentsOf: url)
+        })
+        refusedIdentity = identity == nil
+        if identity != nil, phase == .needsIdentity { goOn() }
     }
 
     // MARK: The phone
@@ -277,10 +305,11 @@ final class DashCarPlaySetup: ObservableObject {
         ])
         Task {
             do {
-                if DashCarPlay.isInstalled { try await sendScript() }
+                let isInstalled = DashCarPlay.isInstalled
                 try await perform("connect") {
                     let shell = try HandlebarKeysSetup.connectToDash()
                     defer { shell.close() }
+                    if isInstalled { try Self.sendScript(with: shell) }
                     _ = try shell.sh("(sh \(DashCarPlay.script) scan > \(DashCarPlay.scanOutput) 2>&1 < /dev/null &)")
                 }
                 mark("scan", .running)
@@ -319,38 +348,56 @@ final class DashCarPlaySetup: ObservableObject {
 
     // MARK: Install and remove
 
-    func install(for phone: DashCarPlay.Phone) {
-        let changing = DashCarPlay.isInstalled
+    /// For the iPhone the rider chose; without one, a newer build for the iPhone the dash has.
+    func install(for phone: DashCarPlay.Phone?) {
+        let onlyPhone = phone != nil && DashCarPlay.isInstalled
+        let identity: [(name: String, data: Data)] = onlyPhone ? [] : (self.identity?.files ?? [])
         begin(.installing, retry: { [weak self] in self?.install(for: phone) }, steps: [
             step("connect", String(localized: "เชื่อมต่อจอ")),
-            step("install", changing ? String(localized: "เปลี่ยน iPhone") : String(localized: "ติดตั้งและเปิดใช้งาน")),
+            step("install", onlyPhone ? String(localized: "เปลี่ยน iPhone") : String(localized: "ติดตั้งและเปิดใช้งาน")),
         ])
         Task {
             do {
-                var identity: [(name: String, data: Data)] = []
-                if !changing {
-                    identity = try DashCarPlay.identityFiles(try await AccessoryIdentityStore.loadOrProvision())
-                }
-                let extra = identity
                 let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
                 defer { shell.close() }
                 progress = 0.3
                 let out = try await perform("install") { () -> String in
-                    let used = try shell.run("sh \(DashCarPlay.script) use \(phone.id)", timeout: 40).output
-                    guard HandlebarKeysSetup.verdict(used) == "OK use" else { return used }
-                    guard !changing else { return "OK install" }
+                    if let phone {
+                        let used = try shell.run("sh \(DashCarPlay.script) use \(phone.id)", timeout: 40).output
+                        guard HandlebarKeysSetup.verdict(used) == "OK use" else { return used }
+                        guard !onlyPhone else { return "OK install" }
+                    }
                     let folder = DashCarPlay.directory + "/mfi"
-                    _ = try shell.sh("mkdir -p \(folder) && chmod 700 \(folder)")
-                    for (name, data) in extra { try shell.put(data, to: "\(folder)/\(name)") }
+                    if !identity.isEmpty {
+                        _ = try shell.sh("mkdir -p \(folder) && chmod 700 \(folder)")
+                        for (name, data) in identity { try shell.put(data, to: "\(folder)/\(name)") }
+                    }
                     let out = try shell.run("sh \(DashCarPlay.script) install", timeout: 90).output
                     _ = try? shell.run("rm -rf \(folder)", timeout: 10)
                     return out
                 }
-                guard HandlebarKeysSetup.verdict(out) == "OK install" else {
+                switch HandlebarKeysSetup.verdict(out) {
+                case "OK install":
+                    break
+                case "FAIL nomfi", "FAIL badmfi":
+                    self.identity = nil
+                    refusedIdentity = true
+                    phase = .needsIdentity
+                    return
+                case "FAIL nokeyd":
+                    phase = .needsKeys
+                    return
+                case "FAIL nophone":      // an update, but the dash has nothing of it any more
+                    DashCarPlay.installedBuild = nil
+                    phase = .findPhone
+                    return
+                default:
                     mark("install", .failed)
                     throw failure(out, String(localized: "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม"))
                 }
-                DashCarPlay.isInstalled = true
+                if !onlyPhone { DashCarPlay.installedBuild = DashCarPlay.build }
+                self.identity = nil
+                _ = try? await HandlebarKeysSetup.offMain { try shell.run("rm -rf \(DashCarPlay.directory)", timeout: 10) }
                 await finish(.installed)
                 watch()
             } catch {
@@ -360,17 +407,15 @@ final class DashCarPlaySetup: ObservableObject {
     }
 
     func remove() {
-        watching?.cancel()
         begin(.removing, retry: { [weak self] in self?.remove() }, steps: [
             step("connect", String(localized: "เชื่อมต่อจอ")), step("remove", String(localized: "ถอน CarPlay ออกจากจอ")),
         ])
         Task {
             do {
-                let script = try await self.script()
                 let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
                 defer { shell.close() }
                 progress = 0.4
-                try await perform("remove") { try Self.remove(with: shell, script: script) }
+                try await perform("remove") { try Self.remove(with: shell) }
                 await finish(.removed)
             } catch {
                 fail(error)
@@ -378,27 +423,24 @@ final class DashCarPlaySetup: ObservableObject {
         }
     }
 
-    private nonisolated static func remove(with shell: ClusterShell, script: Data) throws {
-        _ = try shell.sh("mkdir -p \(DashCarPlay.directory)")
-        try shell.put(script, to: DashCarPlay.script)
-        let out = try shell.run("sh \(DashCarPlay.script) remove; rm -rf \(DashCarPlay.directory)", timeout: 60).output
-        guard HandlebarKeysSetup.verdict(out) == "OK remove" else {
+    /// Takes CarPlay and the owner's identity off the dash, whether they are there or not. Also
+    /// together with the button reader, which CarPlay follows (HandlebarKeysSetup).
+    nonisolated static func remove(with shell: ClusterShell) throws {
+        guard HandlebarKeysSetup.verdict(try runScript("remove", with: shell)) == "OK remove" else {
             throw SetupError(String(localized: "ถอนไม่สำเร็จ ลองอีกครั้ง"))
         }
-        DashCarPlay.isInstalled = false
+        DashCarPlay.installedBuild = nil
     }
 
-    /// Together with the button reader, which it follows (HandlebarKeysSetup).
-    nonisolated static func removeIfInstalled(with shell: ClusterShell) throws {
-        guard DashCarPlay.isInstalled else { return }
-        // the installed files and the owner's identity, by name: the script may not be on the phone
-        let out = try shell.run("""
-        for p in $(pidof rx368); do kill $p; done; sleep 2; \
-        rm -rf /usr/bin/rx368 /usr/bin/worker368 /usr/bin/mdnsd368 /etc/init.d/S98carplay368 /etc/carplay368.conf \
-        /data/carplay368 \(DashCarPlay.directory); sync; [ ! -e /usr/bin/rx368 ] && [ ! -e /data/carplay368 ]
-        """, timeout: 30)
-        guard out.status == 0 else { throw SetupError(String(localized: "ถอนไม่สำเร็จ ลองอีกครั้ง")) }
-        DashCarPlay.isInstalled = false
+    /// Runs a command of the script that needs no other file.
+    private nonisolated static func runScript(_ command: String, with shell: ClusterShell) throws -> String {
+        try sendScript(with: shell)
+        return try shell.run("sh \(DashCarPlay.script) \(command); rm -rf \(DashCarPlay.directory)", timeout: 60).output
+    }
+
+    private nonisolated static func sendScript(with shell: ClusterShell) throws {
+        _ = try shell.sh("rm -rf \(DashCarPlay.directory) && mkdir -p \(DashCarPlay.directory)")
+        try shell.put(try DashCarPlay.file("carplay368_setup.sh"), to: DashCarPlay.script)
     }
 
     // MARK: Once installed
@@ -423,66 +465,56 @@ final class DashCarPlaySetup: ObservableObject {
 
     // MARK: Report
 
-    /// The check, the answers and which dash it is, as `<model>-carplay-<id>.zip`.
+    /// The check and the answers, to the team as `<model>-carplay-<id>.zip` (or kept until the
+    /// phone has internet).
     func sendReport() {
         guard report == .idle || report == .kept else { return }
         report = .working
-        let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        let model = DashModel.saved
-        let text = "model \(model?.id ?? "?")\napp \(app)\n\(DashCarPlay.withoutAddresses(checkOutput))\n"
+        Task { await send() }
+    }
+
+    /// An installed CarPlay that does not come up: what the dash says of it, to the team.
+    func sendStatus() {
+        guard report != .working else { return }
+        report = .working
         Task {
-            if packed == nil {
-                let name = "\(model?.reportKey ?? "unknown")-carplay-\(DashReports.uniquePart())"
-                packed = try? DashReports.pack(name: name, files: ["carplay.txt": Data(text.utf8)])
-            }
-            guard let file = packed else {
+            guard let out = try? await HandlebarKeysSetup.offMain({ () -> String in
+                let shell = try HandlebarKeysSetup.connectToDash()
+                defer { shell.close() }
+                return try Self.runScript("status", with: shell)
+            }) else {
                 report = .idle
                 return
             }
-            if (try? await DashReports.upload(file)) != nil {
-                try? FileManager.default.removeItem(at: file)
-                packed = nil
-                report = .sent
-            } else {
-                report = .kept
-            }
+            checkOutput = out
+            packed = nil
+            await send()
+        }
+    }
+
+    private func send() async {
+        if packed == nil {
+            let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+            let model = DashModel.saved
+            let text = "model \(model?.id ?? "?")\napp \(app)\nbuild \(DashCarPlay.build)\n"
+                + "files chosen \(identity != nil)\n\(DashCarPlay.withoutAddresses(checkOutput))\n"
+            let name = "\(model?.reportKey ?? "unknown")-carplay-\(DashReports.uniquePart())"
+            packed = try? DashReports.pack(name: name, files: ["carplay.txt": Data(text.utf8)])
+        }
+        guard let file = packed else {
+            report = .idle
+            return
+        }
+        if (try? await DashReports.upload(file)) != nil {
+            try? FileManager.default.removeItem(at: file)
+            packed = nil
+            report = .sent
+        } else {
+            report = .kept
         }
     }
 
     // MARK: Steps
-
-    private func download() async throws -> [(name: String, data: Data)] {
-        mark("download", .running)
-        do {
-            let files = try await DashCarPlay.download { done in
-                Task { @MainActor [weak self] in self?.progress = 0.25 * done }
-            }
-            mark("download", .done)
-            return files
-        } catch {
-            mark("download", .failed)
-            throw error
-        }
-    }
-
-    private func script() async throws -> Data {
-        let files = try await DashCarPlay.download { _ in }
-        guard let script = files.first(where: { $0.name == "carplay368_setup.sh" }) else {
-            throw SetupError(String(localized: "ถอนไม่สำเร็จ ลองอีกครั้ง"))
-        }
-        return script.data
-    }
-
-    /// Only the script: the installed programs are used.
-    private func sendScript() async throws {
-        let script = try await self.script()
-        try await HandlebarKeysSetup.offMain {
-            let shell = try HandlebarKeysSetup.connectToDash()
-            defer { shell.close() }
-            _ = try shell.sh("rm -rf \(DashCarPlay.directory) && mkdir -p \(DashCarPlay.directory)")
-            try shell.put(script, to: DashCarPlay.script)
-        }
-    }
 
     private func upload(_ files: [(name: String, data: Data)], with shell: ClusterShell) async throws {
         let all = files + [("carplay368.conf", DashCarPlay.settings(for: .saved))]
@@ -493,7 +525,7 @@ final class DashCarPlaySetup: ObservableObject {
             for (name, data) in all {
                 let before = sent
                 try shell.put(data, to: "\(DashCarPlay.directory)/\(name)") { fraction in
-                    let done = 0.3 + 0.45 * (before + fraction * Double(data.count)) / total
+                    let done = 0.1 + 0.6 * (before + fraction * Double(data.count)) / total
                     Task { @MainActor [weak self] in self?.progress = done }
                 }
                 sent += Double(data.count)
@@ -510,6 +542,7 @@ final class DashCarPlaySetup: ObservableObject {
     }
 
     private func begin(_ phase: Phase, retry: @escaping () -> Void, steps: [HandlebarKeysSetup.Step]) {
+        watching?.cancel()
         self.phase = phase
         self.retry = retry
         self.steps = steps

@@ -14,4 +14,14 @@ import re
 d = open('demo.h264', 'rb').read()
 open('demo.h264', 'wb').write(b''.join(b'\0\0\0\1' + u.rstrip(b'\0') for u in re.split(b'\0\0\0?\1', d) if u))
 PY
+# its last picture as any decoder must give it: "rx368 probe" compares the dash's
+ffmpeg -loglevel error -y -i demo.h264 -f rawvideo -pix_fmt yuv420p demo.yuv && ${PYTHON:-python3} - <<'PY'
+size, h = 1280 * 524 * 3 // 2, 2166136261
+d = open('demo.yuv', 'rb').read()
+assert len(d) == 20 * size
+for b in d[-size:]: h = (h ^ b) * 16777619 & 0xffffffff
+open('demo_sum.h', 'w', newline='\n').write('/* SPDX-License-Identifier: AGPL-3.0-or-later */\n'
+    '/* Written by tools/make_demo.sh: the FNV-1a sum of the last picture of demo.h264. */\n#define DEMO_SUM 0x%08xu\n' % h)
+PY
+rm -f demo.yuv
 ls -l demo.h264

@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* One hardware video layer of the 368G's display engine, through /dev/disp.
+/* One picture on the 368G's display engine, through /dev/disp, and the memory for it.
  *
- * The layout of struct layer and the ioctl numbers were read from the dash's own
- * /usr/lib/libsdk_disp.so (HwDisplay::aut_hwd_layer_set_src, the path that is
- * given a dma-buf); see docs/ABI_368G.md. Nothing here has run on a dash yet. */
+ * Read from the dash's kernel image and /usr/lib/libsdk_disp.so; see docs/ABI_368G.md.
+ * Screen 0 has one video channel, 0, and three UI channels, 1 to 3. The Launcher draws on
+ * 1.0 and puts a mirrored phone on 0.0. A UI channel takes 32-bit RGB only, and that is where
+ * this picture goes: the video channel belongs to the Launcher. */
 #ifndef DISP368_H
 #define DISP368_H
 
@@ -12,9 +13,8 @@
 #include <stdint.h>
 
 enum { DISP_SET_CONFIG2 = 0x49, DISP_GET_CONFIG2 = 0x4a };
-enum { DISP_CHANNELS = 4, DISP_LAYERS = 4, DISP_VIDEO_CHANNELS = 2, DISP_ZORDER_MAX = 15 };
-enum { DISP_YUV420P = 0x46, DISP_NV12 = 0x4c, DISP_NV21 = 0x4d };
-enum { DISP_BT709 = 0x101, DISP_BT601 = 0x104, DISP_FULL_RANGE = 0x100 };
+enum { DISP_FIRST_UI = 1, DISP_CHANNELS = 4, DISP_LAYERS = 4 };
+enum { DISP_ARGB8888 = 0, DISP_LAST_RGB = 0x17 }; /* 0: B, G, R, A in memory */
 
 struct disp_layer {
     uint32_t mode;             /* 0x00  0: a buffer, 1: one colour */
@@ -51,12 +51,36 @@ _Static_assert(sizeof(struct disp_layer) == 0xe0, "layer config");
 
 struct disp_rect { int x, y, w, h; };
 
-/* A free video layer and the zorder that puts it over everything shown now.
- * False: the display did not answer, or every video channel is in use. */
-struct disp_place { unsigned channel, layer, zorder; };
-bool disp_find_place(int fd, struct disp_place *);
-int disp_get(int fd, unsigned channel, unsigned layer, struct disp_layer *);
-int disp_set(int fd, struct disp_layer *);
-int disp_off(int fd, unsigned channel, unsigned layer);
+/* 1: *l is the layer as it is now. 0: this screen has no such layer. -1: no answer. */
+int disp_get(int fd, unsigned channel, unsigned layer, struct disp_layer *l);
+/* Only for a layer that disp_get found: the kernel does not check that it exists.
+ * True when the layer is on as asked: a buffer the display cannot use only switches it off. */
+bool disp_put(int fd, struct disp_layer *l);
+/* The same place, size and kind of picture; whose buffer it is cannot be told. */
+bool disp_same(const struct disp_layer *a, const struct disp_layer *b);
+/* Take *l off, unless something else is in its place by now. */
+void disp_off(int fd, const struct disp_layer *l);
+
+/* A layer stays on when its program is killed. So what is on is written down first, and
+ * another program can take it off by that. */
+bool disp_note(const struct disp_layer *l);
+void disp_off_noted(void);
+
+enum disp_answer { DISP_OK, DISP_SILENT, DISP_NO_DASHBOARD, DISP_NONE_FREE };
+const char *disp_answer_name(enum disp_answer);
+
+struct disp_place { unsigned channel, layer, zorder, color_space; };
+/* Where a picture that covers `area` goes: a UI channel with no other layer on, right over the
+ * dashboard and under everything else. `mine` is the layer it has now, or NULL. Asked again
+ * while the picture shows, because the Launcher and the camera box take channels too. */
+enum disp_answer disp_find_place(int fd, const struct disp_rect *area, const struct disp_layer *mine,
+                                 struct disp_place *place);
+
+/* A picture in memory that this process writes and the display reads. */
+struct disp_memory { int fd; uint8_t *pixels; int width, height, stride; };
+bool disp_memory_new(struct disp_memory *, int width, int height);
+void disp_memory_free(struct disp_memory *);
+/* It as a layer, filling `window`. */
+struct disp_layer disp_picture(const struct disp_memory *, const struct disp_place *, const struct disp_rect *window);
 
 #endif

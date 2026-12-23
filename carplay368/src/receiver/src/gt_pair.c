@@ -156,3 +156,13 @@ bool c703_gt_bt_save(void *context, const uint8_t peer[6], const uint8_t key[C70
     sodium_memzero(&updated, sizeof(updated));
     return ok;
 }
+
+void c703_gt_bt_forget(void *context, const uint8_t peer[6]) {
+    struct c703_gt_pair *pair = context;
+    if (!pair->record.have_bond || sodium_memcmp(peer, pair->peer, 6)) return;
+    struct c703_gt_pair_record updated = pair->record;
+    updated.have_bond = 0;
+    sodium_memzero(updated.bond, sizeof(updated.bond));
+    (void)commit(pair, &updated);
+    sodium_memzero(&updated, sizeof(updated));
+}

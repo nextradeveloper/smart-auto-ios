@@ -286,7 +286,7 @@ final class HandlebarKeysSetup: ObservableObject {
                 let payload = try? HandlebarKeysPayload.load()
                 let removed = (try? await Self.offMain {
                     // the rear camera and CarPlay on the dash follow zt_keyd: they go too
-                    try? DashCarPlaySetup.removeIfInstalled(with: shell)
+                    try? DashCarPlaySetup.remove(with: shell)
                     try? RearCameraSetup.remove(with: shell)
                     try shell.sh("mkdir -p \(DashPaths.directory)")
                     if let payload { try shell.put(payload.setupScript, to: DashPaths.script) }
@@ -486,7 +486,7 @@ final class HandlebarKeysSetup: ObservableObject {
                 progress = 0.25
                 let out = try await perform("remove") {
                     // the rear camera and CarPlay on the dash follow zt_keyd: they go first
-                    try DashCarPlaySetup.removeIfInstalled(with: shell)
+                    try DashCarPlaySetup.remove(with: shell)
                     try RearCameraSetup.remove(with: shell)
                     try shell.sh("mkdir -p \(DashPaths.directory)")
                     try shell.put(payload.setupScript, to: DashPaths.script)

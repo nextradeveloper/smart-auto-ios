@@ -42,6 +42,12 @@ targets:
       - path: ztkeyd
         type: folder
         buildPhase: resources
+      # CarPlay on the dash (carplay368/, AGPL-3.0): the build the app installs there, DashCarPlay.build.
+      - path: carplay368/payload/2
+        type: folder
+        buildPhase: resources
+      - path: carplay368/NOTICE.md
+        buildPhase: resources
     info:
       path: SmartAuto/Info.plist
       properties:

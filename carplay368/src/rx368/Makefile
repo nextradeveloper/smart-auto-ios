@@ -12,16 +12,16 @@ MODULES = airplay ap_peer audio cedar_client classic clock discovery gt_discover
 OBJECTS = $(MODULES:%=$(OUT)/%.o)
 
 all: $(OUT)/rx368
-$(OUT)/%.o: $(R)/src/%.c
+$(OUT)/%.o: $(R)/src/%.c $(wildcard $(R)/include/*.h)
 	@mkdir -p $(OUT)
 	$(CC) $(WARN) -O2 -I$(R)/include -c $< -o $@
-$(OUT)/bonjour_client.o: $(R)/bonjour/client.c $(OUT)/bonjour/libdns_sd.a
+$(OUT)/bonjour_client.o: $(R)/bonjour/client.c $(OUT)/bonjour/libdns_sd.a $(wildcard $(R)/include/*.h)
 	$(CC) $(WARN) -O2 -I$(R)/include -I$(OUT)/bonjour/include -c $< -o $@
-$(OUT)/rx368: rx368.c hotspot368.c dash368.c disp368.c $(wildcard *.h) demo.h264 $(OBJECTS) $(OUT)/bonjour_client.o
+$(OUT)/rx368: rx368.c hotspot368.c dash368.c disp368.c $(wildcard *.h $(R)/include/*.h) demo.h264 $(OBJECTS) $(OUT)/bonjour_client.o
 	$(CC) $(WARN) -O2 -static -s -I$(R)/include -DDEMO_FILE='"demo.h264"' $(filter %.c %.o,$^) \
 		$(OUT)/bonjour/libdns_sd.a -lplist-2.0 -lsodium -lcrypto -lpthread -o $@
 
-$(OUT)/worker368: worker368.c disp368.c $(wildcard *.h)
+$(OUT)/worker368: worker368.c disp368.c pixels368.c $(wildcard *.h $(R)/include/*.h)
 	@mkdir -p $(OUT)
 	$(CC) $(WARN) -O2 -fno-stack-protector -mno-outline-atomics -U_FORTIFY_SOURCE -I$(R)/include -nostdlib -no-pie \
 		-Wl,-z,defs -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1 $(filter %.c,$^) -L$(DASH_LIB) \

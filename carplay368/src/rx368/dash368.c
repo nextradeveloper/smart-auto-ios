@@ -9,9 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
-enum { QUIET_MS = 12000, RETRY_MS = 2000 }; /* zt_keyd says ALIVE every 5 s */
+enum { QUIET_MS = 12000, RETRY_MS = 2000, AGAIN_MS = 1000 }; /* zt_keyd says ALIVE every 5 s */
 
 static const char *const key_names[DASH_KEYS] = {"MOD", "SET", "OK", "BACK", "J1", "J2", "J3", "J4"};
 static const char *const action_names[C703_HID_ACTION_COUNT] = {
@@ -68,6 +69,12 @@ void dash_line(struct dash *d, const char *line) {
     }
 }
 
+static uint64_t now_ms(void) {
+    struct timespec t;
+    (void)clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u;
+}
+
 static bool wait_for(int fd, int stop_fd, int ms, bool *stop) {
     struct pollfd fds[] = {{stop_fd, POLLIN, 0}, {fd, POLLIN, 0}};
     int n;
@@ -86,9 +93,13 @@ void dash_run(struct dash *d, int stop_fd) {
             atomic_store(&d->connected, true);
             char text[512];
             size_t used = 0;
-            while (wait_for(fd, stop_fd, QUIET_MS, &stop)) {
+            uint64_t heard = now_ms();
+            while (!stop && now_ms() - heard < QUIET_MS) {
+                if (d->changed) d->changed(d->context, atomic_load(&d->visible));
+                if (!wait_for(fd, stop_fd, AGAIN_MS, &stop)) continue;
                 const ssize_t n = recv(fd, text + used, sizeof(text) - 1 - used, 0);
                 if (n <= 0) break;
+                heard = now_ms();
                 used += (size_t)n;
                 text[used] = 0;
                 char *line = text, *end;

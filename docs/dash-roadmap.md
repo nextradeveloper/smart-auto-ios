@@ -12,7 +12,7 @@ is released until all validated features ship together in one build.
 |---|---|---|
 | A | zt_keyd 8 + profile set 3, joystick directions, rear camera on turn signal (try first) | code done, **CI compile of the camera page + bike tests pending** |
 | B | reach dashes with telnet closed (150X/350) via the factory OTA port | **finding + detection done; installer design pending a real-bike port scan** |
-| C | CarPlay drawn on the dash screen | **368G port and app page done; not yet tried on a dash** |
+| C | CarPlay drawn on the dash screen | **368G port and app page done; no picture on a real bike yet** |
 | D | day/night, media, diagnostics, reconnection, plugins | backlog, folded in below |
 
 ## Phase A — OBD and vehicle controls
@@ -74,19 +74,24 @@ dimension (telnet-23 vs OTA-8081) to `DashModel`/reports rather than hardcoding 
 ## Phase C — CarPlay on the dash
 
 A port of evoking6/zontes-carplay to the 368G, in [carplay368/](../carplay368/README.md) (AGPL-3.0;
-the owner of this app chose to port that code). The app does not contain the program: it downloads
-one pinned build from `carplay368/payload/<n>` on `main` and checks its SHA-256
-(`DashCarPlay.files`).
+the owner of this app chose to port that code). The app brings one build of it, a folder of
+`carplay368/payload/` (`DashCarPlay.build`), and installs it when the rider asks.
 
 - App: `DashCarPlaySetup`, `DashCarPlayView` (Settings › Handlebar buttons › CarPlay on the dash).
-  Check, an 8 s test picture, two questions, find the iPhone, install; remove at any time. Removing
-  zt_keyd removes it too. A dash that fails the check can send it: `<model>-carplay-<id>.zip`.
-- Checked in the VM with stand-ins for the hardware, and the decoder process with the 368G's own
-  libraries: see "What was checked" in its README. **It has not run on a dash.** Open: Bluetooth on
-  `/dev/ttyS1`, the picture, a session with an iPhone, joystick directions, other models' area.
-- A new build: a new folder `payload/<n+1>` with `carplay368/tools/build_payload.py`, which also
-  writes the sums into `DashCarPlaySetup.swift`; then change `DashCarPlay.source`. Never change a
-  folder that is out.
+  Check, an 8 s test picture, two questions, the owner's MFi files, find the iPhone, install;
+  update and remove at any time. Removing zt_keyd removes it too. A dash that fails the check, or
+  a CarPlay that does not come up, can be sent: `<model>-carplay-<id>.zip`.
+- **The owner brings their own MFi identity** (`certificate.p7b` and its key). The app has none to
+  offer for the dash; without one no iPhone opens CarPlay.
+- Build 1 was checked on a 368G on 2026-12-23: hotspot, Bluetooth chip and decoder answered, but it
+  wanted a second video channel, which this dash does not have. Build 2 draws in a free UI channel,
+  under the rear camera box.
+- Checked in the VM with stand-ins for the hardware and a test phone that does the real protocols,
+  from the check to the removal: see "What was checked" in its README. Open, on a bike only: the
+  real decoder's picture and speed, an iPhone that accepts the identity and stays connected, the
+  sound staying on the phone, joystick directions, other models.
+- A new build: a new folder `payload/<n+1>` with `carplay368/tools/build_payload.py`; then its number
+  in `project.yml` and as `DashCarPlay.build`. Never change a folder that is out.
 
 ## Phase D — backlog (do when justified and safe)
 
@@ -99,11 +104,11 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
 
 1. **No local Swift compiler.** Phase A code is written but unverified until a CI build (~20 min).
    Pushing is gated on the user's go (we ship one unified release).
-2. **Rear camera** needs the app's try on a real 368G (DVR second-client? layer position? the
-   Launcher's periodic `closeDVR`? mirror via G2D?). Cannot be shown in the VM.
+2. **Rear camera**: the box in a layer of its own has only been seen in the VM; needs the app's try
+   on a real 368G.
 3. **Phase B installer** needs a real 150X/350 port scan to confirm 8081, then bench testing before
    any OTA write.
-4. **Phase C** needs a dash shell + hardware + multi-week RE; design-only for now.
+4. **Phase C** needs the owner's own MFi identity and a try on a real 368G.
 5. Signing key `C:\Users\PC\.smartauto\ztprof_ed25519.key` is local-only; the user uploads the
    signed `zt_keyd.prof` to Supabase `dash-config`.
 
@@ -111,5 +116,6 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
 
 - Dash: zt_keyd 8 + profile set 3 (joystick directions, BACK, TURN, SD).
 - App: guided joystick-direction setup; rear camera while signalling, tried before it is installed;
+  CarPlay on the 368G's own screen (build 2); reports over mobile data beside the bike;
   dash port scan now probes the factory OTA port (8081/8082); `currentVersion`/`requiredVersion` 8.
 - Docs: this roadmap; compatibility doc updated for zt_keyd 8 and the camera experiment.

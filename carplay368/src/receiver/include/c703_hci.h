@@ -22,6 +22,8 @@ struct c703_hci_bond {
     void *context;
     bool (*lookup)(void *, const uint8_t peer[6], uint8_t key[C703_BT_LINK_KEY_SIZE]);
     bool (*save)(void *, const uint8_t peer[6], const uint8_t key[C703_BT_LINK_KEY_SIZE]);
+    /* The peer no longer has the stored key: its owner removed this device there. */
+    void (*forget)(void *, const uint8_t peer[6]);
 };
 
 /* Exclusive controller, one user-selected BR/EDR peer. peer is in HCI byte

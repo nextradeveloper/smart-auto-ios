@@ -30,5 +30,6 @@ bool c703_gt_air_lookup(void *, const uint8_t *, size_t, uint8_t key[C703_AP_KEY
 bool c703_gt_air_save(void *, const uint8_t *, size_t, const uint8_t key[C703_AP_KEY]);
 bool c703_gt_bt_lookup(void *, const uint8_t peer[6], uint8_t key[C703_BT_LINK_KEY_SIZE]);
 bool c703_gt_bt_save(void *, const uint8_t peer[6], const uint8_t key[C703_BT_LINK_KEY_SIZE]);
+void c703_gt_bt_forget(void *, const uint8_t peer[6]);
 
 #endif

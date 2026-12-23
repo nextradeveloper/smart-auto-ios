@@ -293,6 +293,8 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
     case AUTHENTICATED:
         if (n != 3) return C703_INVALID;
         if (h->state != C703_HCI_PAIRING || le(p + 1) != h->handle) return 0;
+        if ((p[0] == 0x05 || p[0] == 0x06) && h->resumed_bond && h->bond->forget) /* another key, or none */
+            h->bond->forget(h->bond->context, h->peer);
         if (p[0] || (!h->resumed_bond && (!h->confirmed || !h->ssp_complete || !h->authenticated_key)))
             return C703_HCI_DENIED;
         wait_for(h, C703_HCI_ENCRYPTING, CONTROL_MS);
