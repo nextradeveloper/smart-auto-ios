@@ -28056,6 +28056,34 @@
           }
         }
       }
+    },
+    "กล้องบนจอเริ่มใหม่ก่อน แล้วภาพจะขึ้น 8 วินาที": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dash camera restarts first, then the picture shows for 8 seconds"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກ້ອງເທິງຈໍເລີ່ມໃໝ່ກ່ອນ ແລ້ວພາບຈະຂຶ້ນ 8 ວິນາທີ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera skrin dimulakan semula dahulu, kemudian gambar muncul selama 8 saat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表摄像头先重新启动，然后画面显示 8 秒"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

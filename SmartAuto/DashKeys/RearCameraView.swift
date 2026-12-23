@@ -105,7 +105,6 @@ struct RearCameraView: View {
         case .intro: String(localized: "กล้องหลังตอนเปิดไฟเลี้ยว (BETA)")
         case .trying: String(localized: "ดูที่จอรถ")
         case .asking(.seen): String(localized: "เห็นภาพกล้องหลังไหม")
-        case .asking(.speed): String(localized: "ยังเห็นความเร็วอยู่ไหม")
         case .asking(.sides): String(localized: "ของทางซ้ายของรถ อยู่ฝั่งไหนของภาพ")
         case .usable: String(localized: "พร้อมติดตั้ง")
         case .notYet: String(localized: "จอนี้ยังใช้ไม่ได้")
@@ -125,7 +124,7 @@ struct RearCameraView: View {
             RearCamera.isInstalled
                 ? String(localized: "ติดตั้งแล้ว")
                 : String(localized: "ลองดูภาพบนจอก่อน ยังไม่ติดตั้ง")
-        case .trying: String(localized: "ภาพจะขึ้นราว 8 วินาที")
+        case .trying: String(localized: "กล้องบนจอเริ่มใหม่ก่อน แล้วภาพจะขึ้น 8 วินาที")
         case .asking: String(localized: "ไม่แน่ใจ กดดูอีกครั้ง")
         case .usable: String(localized: "ภาพจะขึ้นเองเมื่อเปิดไฟเลี้ยว")
         case .notYet, .noCamera: reportMessage

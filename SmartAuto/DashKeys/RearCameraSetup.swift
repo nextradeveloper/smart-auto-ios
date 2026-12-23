@@ -3,7 +3,8 @@ import Foundation
 /// The rear camera on the dash while a turn signal is on, through zt_cam: a small program this app
 /// installs next to zt_keyd (bundled in ztkeyd/, built and tested in the Zontes project's
 /// tools/zt_cam). It follows zt_keyd's TURN lines and asks the dash's own camera program to show
-/// or hide the picture; the recordings are not touched.
+/// or hide the picture. zt_dvr.so, loaded into that program, makes the picture a mirrored box in
+/// the middle of the screen, over any theme; the recordings are not touched.
 enum RearCamera {
     private static let installedKey = "rearCameraInstalled"
 
@@ -20,18 +21,20 @@ enum RearCamera {
     /// The files sent to the dash, in order.
     static func files(from bundle: Bundle = .main) throws -> [(name: String, data: Data)] {
         let binary = try HandlebarKeysPayload.file("zt_cam", in: bundle)
+        let library = try HandlebarKeysPayload.file("zt_dvr.so", in: bundle)
         let initScript = try HandlebarKeysPayload.file("S98ztcam", in: bundle)
-        let sums = "\(ClusterShell.md5(binary))  zt_cam\n\(ClusterShell.md5(initScript))  S98ztcam\n"
-        return [("zt_cam", binary), ("S98ztcam", initScript),
+        let sums = "\(ClusterShell.md5(binary))  zt_cam\n\(ClusterShell.md5(library))  zt_dvr.so\n"
+            + "\(ClusterShell.md5(initScript))  S98ztcam\n"
+        return [("zt_cam", binary), ("zt_dvr.so", library), ("S98ztcam", initScript),
                 ("ztcam_setup.sh", try HandlebarKeysPayload.file("ztcam_setup.sh", in: bundle)),
                 ("md5.txt", Data(sums.utf8))]
     }
 }
 
-/// What the rider saw during the try. Only a picture that is there, leaves the speed in sight and
-/// reads like a mirror (left of the bike on the left) may be installed.
+/// What the rider saw during the try. Only a picture that is there and reads like a mirror (left
+/// of the bike on the left) may be installed.
 struct RearCameraAnswers: Equatable {
-    enum Question: String, CaseIterable { case seen, speed, sides }
+    enum Question: String, CaseIterable { case seen, sides }
 
     private(set) var given: [Question: Bool] = [:]
 
@@ -46,7 +49,7 @@ struct RearCameraAnswers: Equatable {
         if let asking { given[asking] = good }
     }
 
-    /// For the report: `seen yes`, `speed no`, `sides -`.
+    /// For the report: `seen yes`, `sides -`.
     var text: String {
         Question.allCases.map { question in
             "\(question.rawValue) \(given[question].map { $0 ? "yes" : "no" } ?? "-")\n"
@@ -121,7 +124,9 @@ final class RearCameraSetup: ObservableObject {
                     ask()
                 case "FAIL nocamera":
                     phase = .noCamera
-                case "FAIL noanswer":
+                case "FAIL noanswer", "FAIL nopicture", "FAIL nodraw", "FAIL nohook", "FAIL nostart", "FAIL ended",
+                     "FAIL startscript":
+                    // the script put the dash back as it was
                     phase = .notYet
                 default:
                     throw Self.failure(out, String(localized: "แสดงภาพไม่สำเร็จ ลองอีกครั้ง"))
@@ -291,7 +296,7 @@ final class RearCameraSetup: ObservableObject {
         }
         progress = 0.7
         return try await perform(step) {
-            try shell.run("sh \(RearCamera.script) \(command); rm -rf \(RearCamera.directory)", timeout: 60).output
+            try shell.run("sh \(RearCamera.script) \(command); rm -rf \(RearCamera.directory)", timeout: 120).output
         }
     }
 

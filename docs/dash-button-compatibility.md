@@ -56,18 +56,27 @@ first check pointed at never moves with it either (70 checks from riders, Decemb
 The turn signals are read (`TURN`, all 11 builds). The picture belongs to the dash's own camera
 program, `/usr/bin/DVR`; the Launcher asks it to show or hide a camera with 4-byte commands on the
 local socket `DVR_Server`. `tools/zt_cam` in the Zontes project sends the same commands and follows
-`TURN`. Only what it sends is tested; no picture has been seen yet.
+`TURN`.
 
-- **In the app** (Handlebar buttons › Rear camera; needs zt_keyd 8): shows the picture for 8 s without
-  installing anything, asks whether it was seen, whether the speed stayed in sight and which side
-  the bike's left is on, and installs only when all three are right. Otherwise the rider sends
-  `<model>-cam-<id>.zip` (`camera.txt`: the display layers during the try and the answers; `DVR`).
-- **To learn on a bike** (from that report): whether DVR takes a second client, where the
-  picture lies and whether the dashboard covers it, and whether the Launcher's own repeated "hide"
-  wins.
-- **Mirror.** The picture must read like a rear-view mirror. The camera driver's flip is out: each
-  camera has one video node, so the recordings would be mirrored too. The kernel has G2D, which can
-  mirror only what is shown, if it can reach DVR's picture.
+**First try on a bike (368G, 2026-12-23):** the picture came, but full screen, only with the theme
+that has a see-through middle, and with left and right swapped. Why, from the dash's own
+`libsdk_camera.so`, `libsdk_disp.so` and kernel: DVR puts its layer at zorder 1 and the dashboard is
+at zorder 5; nothing mirrors the picture.
+
+- **`zt_dvr.so`** is loaded into DVR (`LD_PRELOAD` on the line of `/etc/start_dvr.sh` that starts it).
+  While `zt_cam` asks for it (`/tmp/zt_overlay`), each frame DVR gives the display becomes a box half
+  the screen high, in the middle, one zorder above everything else, from a copy mirrored by the 2D
+  engine (`/dev/g2d`). DVR's own frames are only read, so recordings are not mirrored, and the dash's
+  camera page stays as it was. If a frame cannot be mirrored it is not shown.
+- **In the app** (Handlebar buttons › Rear camera; needs zt_keyd 8): starts DVR again with the library
+  from memory, shows the picture for 8 s, starts DVR again without it, then asks whether it was seen
+  and which side the bike's left is on. Installs only when both are right. Otherwise the rider sends
+  `<model>-cam-<id>.zip` (`camera.txt`: layers, what the library saw, the answers; `DVR`).
+- **Recording** stops for the seconds DVR takes to start: twice in a try, once in an install.
+- **Tested** in the VM with the dash's own loader, libc, camera and display libraries against a
+  stand-in for the kernel's devices. **The box has not been seen on a bike yet**, nor has the real
+  DVR program been seen: the script checks that the library is really in it, or puts all back.
+- The box can cover the speed on some themes while signalling.
 - **Which bikes.** Needs telnet, like zt_keyd, and a rear camera: not 150X, 350D, 350E.
 
 ## Dashes that refuse the installer

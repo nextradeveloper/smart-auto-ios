@@ -305,24 +305,24 @@ final class HandlebarKeysTests: XCTestCase {
     /// The rear camera's files too, listed with the md5 its script checks.
     func testBundleCarriesTheRearCameraFiles() throws {
         let files = try RearCamera.files()
-        XCTAssertEqual(files.map(\.name), ["zt_cam", "S98ztcam", "ztcam_setup.sh", "md5.txt"])
-        XCTAssertEqual(files[0].data.prefix(4), Data([0x7F, 0x45, 0x4C, 0x46]))   // ELF
-        XCTAssertEqual(files[0].data[18], 0xB7)                                      // e_machine AArch64
-        for script in files[1 ... 2] {
+        XCTAssertEqual(files.map(\.name), ["zt_cam", "zt_dvr.so", "S98ztcam", "ztcam_setup.sh", "md5.txt"])
+        for program in files[0 ... 1] {
+            XCTAssertEqual(program.data.prefix(4), Data([0x7F, 0x45, 0x4C, 0x46]))   // ELF
+            XCTAssertEqual(program.data[18], 0xB7)                                      // e_machine AArch64
+        }
+        for script in files[2 ... 3] {
             XCTAssertTrue(script.data.starts(with: Data("#!/bin/sh\n".utf8)))
             XCTAssertFalse(script.data.contains(0x0D))
         }
-        XCTAssertEqual(String(decoding: files[3].data, as: UTF8.self),
-                       "\(ClusterShell.md5(files[0].data))  zt_cam\n\(ClusterShell.md5(files[1].data))  S98ztcam\n")
+        XCTAssertEqual(String(decoding: files[4].data, as: UTF8.self),
+                       files[0 ... 2].map { "\(ClusterShell.md5($0.data))  \($0.name)\n" }.joined())
     }
 
-    /// Only a picture that was seen, leaves the speed in sight and has its sides right may be installed.
+    /// Only a picture that was seen and has its sides right may be installed.
     func testRearCameraNeedsEveryAnswerGood() {
         var good = RearCameraAnswers()
         XCTAssertEqual(good.asking, .seen)
         XCTAssertFalse(good.isGood)
-        good.answer(true)
-        XCTAssertEqual(good.asking, .speed)
         good.answer(true)
         XCTAssertEqual(good.asking, .sides)
         XCTAssertFalse(good.isGood)
@@ -334,16 +334,15 @@ final class HandlebarKeysTests: XCTestCase {
         unseen.answer(false)
         XCTAssertNil(unseen.asking)
         XCTAssertFalse(unseen.isGood)
-        XCTAssertEqual(unseen.text, "seen no\nspeed -\nsides -\n")
+        XCTAssertEqual(unseen.text, "seen no\nsides -\n")
 
-        // the picture covers the speed: still asks the sides, for the report
-        var covering = RearCameraAnswers()
-        covering.answer(true)
-        covering.answer(false)
-        XCTAssertEqual(covering.asking, .sides)
-        covering.answer(true)
-        XCTAssertFalse(covering.isGood)
-        XCTAssertEqual(covering.text, "seen yes\nspeed no\nsides yes\n")
+        // left and right the wrong way round
+        var swapped = RearCameraAnswers()
+        swapped.answer(true)
+        swapped.answer(false)
+        XCTAssertNil(swapped.asking)
+        XCTAssertFalse(swapped.isGood)
+        XCTAssertEqual(swapped.text, "seen yes\nsides no\n")
     }
 
     /// Every model shows a picture of its own switch, in the app, with its buttons inside it.

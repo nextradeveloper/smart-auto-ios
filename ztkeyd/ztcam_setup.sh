@@ -1,21 +1,26 @@
 #!/bin/sh
-# Try, install or remove zt_cam (rear camera while a turn signal is on) on the cluster.
+# Try, install or remove the rear camera while a turn signal is on, on the cluster:
+# zt_cam (says when) and zt_dvr.so (a box in mid-screen, mirrored), see zt_cam.c, zt_dvr.c.
 #
-#   sh ztcam_setup.sh try       show the rear camera for 8 s from /tmp (memory); installs
-#                               nothing. Also prints the display layers before, during and
-#                               after, to learn where the picture lies.
-#   sh ztcam_setup.sh install   needs zt_cam + S98ztcam + md5.txt in $SRC, and zt_keyd running
+#   sh ztcam_setup.sh try       show the rear camera for 8 s from /tmp (memory); installs nothing.
+#                               The dash's camera program, DVR, is started again with zt_dvr.so,
+#                               and once more without it at the end, whatever happens in between.
+#   sh ztcam_setup.sh install   needs the files and md5.txt in $SRC, and zt_keyd running
 #   sh ztcam_setup.sh status
 #   sh ztcam_setup.sh remove
 #
-# Everything install adds: /usr/bin/zt_cam and /etc/init.d/S98ztcam. It changes no
-# file that was there before; remove deletes exactly those two. zt_cam only asks the
-# dash's own camera program to show or hide the picture: it never touches the
-# recordings. The last line is "OK <command>" or "FAIL <reason>".
+# install adds /usr/bin/zt_cam, /usr/lib/zt_dvr.so and /etc/init.d/S98ztcam, and puts
+# "LD_PRELOAD=/usr/lib/zt_dvr.so " in front of the one line of /etc/start_dvr.sh that starts DVR.
+# If the library is missing the loader skips it and DVR starts as before. remove takes all of
+# that away again. DVR stops recording for the few seconds it takes to start; its recordings are
+# not touched. The last line is "OK <command>" or "FAIL <reason>".
 BIN=/usr/bin/zt_cam
 INIT=/etc/init.d/S98ztcam
+LIB=/usr/lib/zt_dvr.so
+START=/etc/start_dvr.sh
 SRC=${ZT_SRC:-/tmp/ztcam}
 DVR=/tmp/DVR_Server
+LINE='FRAMEBUFFER=/dev/fb0 DVR &'
 
 fail() { echo "FAIL $*"; exit 1; }
 md5() { md5sum < "$1" | cut -d' ' -f1; }
@@ -25,21 +30,73 @@ stop_daemon() {   # asked to end, zt_cam hides the picture first
     for p in $(pidof zt_cam); do kill -9 $p; done
 }
 runs() { "$1" > /dev/null 2>&1; [ $? -eq 2 ]; }   # no command: says how to use it
-camera() { [ -S $DVR ] || fail "nocamera"; }
+camera() { [ -S $DVR ] && pidof DVR > /dev/null || fail "nocamera"; }
 layers() { echo "== layers $1"; cat /sys/class/disp/disp/attr/sys 2>&1; }
+
+hooked() { grep -q "^LD_PRELOAD=$LIB $LINE" $START 2> /dev/null; }
+hookable() { hooked || [ "$(grep -c "^$LINE" $START 2> /dev/null)" = 1 ] || fail "startscript"; }
+rewrite() {   # sed expression: the start script changed in one step, same mode
+    rm -f $START.zt
+    cp -p $START $START.zt && sed "$1" $START > $START.zt && [ -s $START.zt ] && mv -f $START.zt $START && return 0
+    rm -f $START.zt
+    return 1
+}
+hook() { hooked || rewrite "s|^$LINE|LD_PRELOAD=$LIB &|"; }
+unhook() { ! hooked || rewrite "s|^LD_PRELOAD=$LIB ||"; }
+
+# Starts DVR again as $START does, $1 (or nothing) loaded into it. True when it answers.
+restart_dvr() {
+    for p in $(pidof DVR); do kill $p; done
+    for _ in 1 2 3; do pidof DVR > /dev/null || break; sleep 1; done
+    for p in $(pidof DVR); do kill -9 $p; done
+    rm -f $DVR
+    sed -n '/^export /p' $START > /tmp/zt_dvr.env
+    (
+        trap '' HUP   # must outlive this script and its telnet session
+        cd /
+        . /tmp/zt_dvr.env
+        [ -z "$1" ] || export LD_PRELOAD="$1"
+        FRAMEBUFFER=/dev/fb0 exec DVR
+    ) > /dev/null 2>&1 < /dev/null &
+    n=0
+    while [ $n -lt 20 ]; do
+        sleep 1
+        [ -S $DVR ] && pidof DVR > /dev/null && { rm -f /tmp/zt_dvr.env; return 0; }
+        n=$((n + 1))
+    done
+    rm -f /tmp/zt_dvr.env
+    return 1
+}
+loaded() {   # library, zt_cam: the library is in the DVR that runs now
+    p=$(pidof DVR) && grep -q "$1" /proc/$p/maps && [ "$($2 ready 2> /dev/null)" = "$p" ]
+}
+restore() {
+    trap - EXIT
+    trap '' HUP INT TERM
+    if hooked; then restart_dvr $LIB; else restart_dvr ""; fi || echo "DVR did not answer after the try"
+    [ ! -x $INIT ] || $INIT start
+}
 
 case "$1" in
 try)
-    [ -s $SRC/zt_cam ] || fail "$SRC/zt_cam missing"
+    for f in zt_cam zt_dvr.so; do [ -s $SRC/$f ] || fail "$SRC/$f missing"; done
     echo "== system"
-    md5sum /usr/bin/Launcher /usr/bin/DVR 2>&1
-    ls -l /dev/disp /dev/g2d /dev/ion /dev/video* /tmp 2>&1
+    md5sum /usr/bin/Launcher /usr/bin/DVR $START 2>&1
+    ls -l /dev/disp /dev/g2d /dev/ion /dev/cedar_dev /dev/video* /tmp 2>&1
     camera
     chmod 755 $SRC/zt_cam
     runs $SRC/zt_cam || fail "zt_cam does not run on this cluster"
+    hookable
     layers before
+    stop_daemon
+    trap restore EXIT
+    trap 'exit 1' HUP INT TERM
+    restart_dvr $SRC/zt_dvr.so || fail "nostart"
+    loaded $SRC/zt_dvr.so $SRC/zt_cam || { grep '\.so' /proc/$(pidof DVR)/maps | awk '{ print $6 }' | sort -u; fail "nohook"; }
     $SRC/zt_cam show rear 8 > $SRC/log 2>&1 &
     show=$!
+    n=0
+    while [ $n -lt 25 ] && kill -0 $show 2> /dev/null && ! grep -q '^picture' $SRC/log; do sleep 1; n=$((n + 1)); done
     sleep 2; layers during; sleep 3; layers during
     wait $show; code=$?
     layers after
@@ -47,36 +104,55 @@ try)
     # DVR answers every request: keep each different line once
     sort $SRC/log | uniq -c
     rm -f $SRC/log
-    [ $code -eq 0 ] || fail "noanswer"
+    echo "== kernel"
+    dmesg 2> /dev/null | grep -i 'g2d\|iommu\|\[DISP\]' | tail -n 20
+    loaded $SRC/zt_dvr.so $SRC/zt_cam || fail "ended"
+    case $code in
+        0) ;;
+        1) fail "noanswer" ;;
+        4) fail "nopicture" ;;
+        5) fail "nodraw" ;;
+        *) fail "nohook" ;;
+    esac
+    restore
     echo "OK try"
     ;;
 
 install)
-    for f in zt_cam S98ztcam md5.txt; do [ -s $SRC/$f ] || fail "$SRC/$f missing"; done
-    for f in zt_cam S98ztcam; do
+    for f in zt_cam zt_dvr.so S98ztcam md5.txt; do [ -s $SRC/$f ] || fail "$SRC/$f missing"; done
+    for f in zt_cam zt_dvr.so S98ztcam; do
         [ "$(md5 $SRC/$f)" = "$(awk -v f=$f '$2 == f { print $1 }' $SRC/md5.txt)" ] || fail "$f damaged in transfer"
     done
     camera
     pidof zt_keyd > /dev/null || fail "nokeyd"
+    hookable
     stop_daemon
-    cp $SRC/zt_cam $BIN.new && chmod 755 $BIN.new && runs $BIN.new && mv -f $BIN.new $BIN || {
-        rm -f $BIN $BIN.new $INIT; sync; fail "cannot install $BIN"; }
-    cp $SRC/S98ztcam $INIT.new && chmod 755 $INIT.new && mv -f $INIT.new $INIT || {
-        rm -f $BIN $INIT $INIT.new; sync; fail "cannot write $INIT"; }
+    undo() {
+        unhook
+        rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new; sync
+        [ -z "$1" ] || restart_dvr ""
+    }
+    cp $SRC/zt_cam $BIN.new && chmod 755 $BIN.new && runs $BIN.new && mv -f $BIN.new $BIN || { undo; fail "cannot install $BIN"; }
+    cp $SRC/zt_dvr.so $LIB.new && chmod 755 $LIB.new && [ "$(md5 $LIB.new)" = "$(md5 $SRC/zt_dvr.so)" ] &&
+        mv -f $LIB.new $LIB || { undo; fail "cannot install $LIB"; }
+    cp $SRC/S98ztcam $INIT.new && chmod 755 $INIT.new && mv -f $INIT.new $INIT || { undo; fail "cannot write $INIT"; }
+    hook && hooked || { undo; fail "cannot change $START"; }
     sync
+    trap '' HUP INT TERM   # to the end: DVR is not left stopped
+    restart_dvr $LIB && loaded $LIB $BIN || { undo again; fail "the camera program does not run with $LIB, nothing left installed"; }
     $INIT start
     sleep 2
-    if ! pidof zt_cam > /dev/null; then
-        rm -f $BIN $INIT; sync
-        fail "zt_cam did not start, nothing left installed"
-    fi
+    pidof zt_cam > /dev/null && loaded $LIB $BIN || { stop_daemon; undo again; fail "zt_cam did not start, nothing left installed"; }
     rm -rf $SRC
     echo "OK install"
     ;;
 
 status)
     if [ -e $BIN ]; then echo "binary $(md5 $BIN)"; else echo "binary none"; fi
+    if [ -e $LIB ]; then echo "library $(md5 $LIB)"; else echo "library none"; fi
     if [ -e $INIT ]; then echo "init $(md5 $INIT)"; else echo "init none"; fi
+    hooked && echo "startscript yes" || echo "startscript no"
+    loaded $LIB $BIN && echo "loaded yes" || echo "loaded no"
     echo "running $(pidof zt_cam || echo no)"
     [ -S $DVR ] && echo "camera yes" || echo "camera no"
     echo "OK status"
@@ -84,9 +160,11 @@ status)
 
 remove)
     stop_daemon
-    rm -f $BIN $BIN.new $INIT $INIT.new
+    unhook
+    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new
     sync
-    [ -e $BIN ] || [ -e $INIT ] && fail "could not remove $BIN / $INIT"
+    # DVR may go on with the library until the next start: it does nothing without zt_cam
+    [ -e $BIN ] || [ -e $LIB ] || [ -e $INIT ] || hooked && fail "could not remove everything"
     echo "OK remove"
     ;;
 
