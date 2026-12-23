@@ -318,6 +318,24 @@ final class HandlebarKeysTests: XCTestCase {
                        files[0 ... 2].map { "\(ClusterShell.md5($0.data))  \($0.name)\n" }.joined())
     }
 
+    /// An installed camera is offered again when the app brings other files than it put on the dash.
+    func testRearCameraKnowsWhatItInstalled() {
+        let defaults = UserDefaults.standard
+        let kept = ["rearCameraInstalled", "rearCameraSums"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in kept { defaults.set(value, forKey: key) } }
+
+        RearCamera.note(installed: true)
+        XCTAssertTrue(RearCamera.isInstalled)
+        XCTAssertFalse(RearCamera.isOutdated)
+        // put there by a build that did not note its files
+        defaults.removeObject(forKey: "rearCameraSums")
+        XCTAssertTrue(RearCamera.isInstalled)
+        XCTAssertTrue(RearCamera.isOutdated)
+        RearCamera.note(installed: false)
+        XCTAssertFalse(RearCamera.isInstalled)
+        XCTAssertFalse(RearCamera.isOutdated)
+    }
+
     /// Only a picture that was seen and has its sides right may be installed.
     func testRearCameraNeedsEveryAnswerGood() {
         var good = RearCameraAnswers()

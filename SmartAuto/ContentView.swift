@@ -34,6 +34,7 @@ struct ContentView: View {
 
 private struct MainShellView: View {
     @EnvironmentObject private var model: ZontesAppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selection = 0
     @StateObject private var bluetooth = VehicleBluetoothMonitor.shared
     @StateObject private var carPlay = CarPlayDash()
@@ -75,6 +76,11 @@ private struct MainShellView: View {
             carPlay.stop()
         }
         .onAppear { PrivacyLock.shared.trips = carPlay.trips }
+        // dash reports that waited for internet
+        .task { await DashReports.sendPending() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { Task { await DashReports.sendPending() } }
+        }
         .tint(AppTheme.accent)
         .fullScreenCover(isPresented: Binding(
             get: { ridingWarningAccepted < AppPolicy.ridingWarningVersion },

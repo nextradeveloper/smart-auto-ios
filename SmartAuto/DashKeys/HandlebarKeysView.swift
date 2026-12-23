@@ -70,7 +70,7 @@ struct HandlebarKeysView: View {
         .task {
             await DashConfig.refresh()
             // a dash report collected without internet goes out now
-            if !DashReports.pending().isEmpty { await DashReports.sendPending() }
+            await DashReports.sendPending()
         }
         .onDisappear { monitor.watch(false) }
         .fullScreenCover(item: $flow, onDismiss: {

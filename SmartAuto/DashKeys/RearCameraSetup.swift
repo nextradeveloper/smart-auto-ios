@@ -1,18 +1,32 @@
 import Foundation
 
-/// The rear camera on the dash while a turn signal is on, through zt_cam: a small program this app
-/// installs next to zt_keyd (bundled in ztkeyd/, built and tested in the Zontes project's
-/// tools/zt_cam). It follows zt_keyd's TURN lines and asks the dash's own camera program to show
-/// or hide the picture. zt_dvr.so, loaded into that program, makes the picture a mirrored box in
-/// the middle of the screen, over any theme; the recordings are not touched.
+/// The rear camera on the dash while a turn signal is on (bundled in ztkeyd/, built and tested in
+/// the Zontes project's tools/zt_cam). zt_dvr.so, loaded into the dash's own camera program, draws
+/// the rear picture as a mirrored box in the middle of the screen, over any theme, while zt_cam
+/// says so; zt_cam follows zt_keyd's TURN lines. The recordings are not touched.
 enum RearCamera {
     private static let installedKey = "rearCameraInstalled"
+    private static let sumsKey = "rearCameraSums"
 
-    static var isInstalled: Bool {
-        get { UserDefaults.standard.bool(forKey: installedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: installedKey) }
+    static var isInstalled: Bool { UserDefaults.standard.bool(forKey: installedKey) }
+
+    /// Whether the dash has other files than this app brings. Builds up to 166 did not note
+    /// theirs; those could not draw over every theme.
+    static var isOutdated: Bool { isInstalled && UserDefaults.standard.string(forKey: sumsKey) != sums }
+
+    /// Notes that this app's files are on the dash, or that none are.
+    static func note(installed: Bool) {
+        UserDefaults.standard.set(installed, forKey: installedKey)
+        UserDefaults.standard.set(installed ? sums : nil, forKey: sumsKey)
     }
 
+    /// The md5.txt of this app's files.
+    private static let sums: String? = {
+        guard let list = try? files().last?.data else { return nil }
+        return String(decoding: list, as: UTF8.self)
+    }()
+
+    static let program = "/usr/bin/zt_cam"
     static let directory = "/tmp/ztcam"
     static let script = "/tmp/ztcam/ztcam_setup.sh"
     /// The first zt_keyd that reports the turn signals.
@@ -71,6 +85,8 @@ final class RearCameraSetup: ObservableObject {
         case needsUpdate   // zt_keyd on the dash is too old to report the turn signals
         case installing
         case installed
+        case checking      // an installed camera: what the dash says of it goes to the team
+        case checked
         case removing
         case removed
         case failed(String)
@@ -82,8 +98,8 @@ final class RearCameraSetup: ObservableObject {
     @Published private(set) var report: HandlebarKeysSetup.PortCheck = .idle
 
     private var answers = RearCameraAnswers()
-    /// What the script said of the try, for the report.
-    private var tryOutput = ""
+    /// What the script said, for the report.
+    private var output = ""
     private var packed: URL?
     private var retry: (() -> Void)?
     private var keys: DashKeyClient?
@@ -92,7 +108,7 @@ final class RearCameraSetup: ObservableObject {
 
     nonisolated init() {}
 
-    var isWorking: Bool { [.trying, .installing, .removing].contains(phase) }
+    var isWorking: Bool { [.trying, .installing, .checking, .removing].contains(phase) }
 
     var activeStep: String? {
         (steps.first { $0.state == .running } ?? steps.last { $0.state == .done })?.id
@@ -112,20 +128,20 @@ final class RearCameraSetup: ObservableObject {
     func tryPicture() {
         begin(.trying, retry: { [weak self] in self?.tryPicture() }, last: Self.step("show", String(localized: "แสดงภาพ 8 วินาที")))
         answers = RearCameraAnswers()
-        tryOutput = ""
+        output = ""
         report = .idle
         packed = nil
         Task {
             do {
                 guard let out = try await runScript("try", step: "show") else { return }
-                tryOutput = out
+                output = out
                 switch HandlebarKeysSetup.verdict(out) {
                 case "OK try":
                     ask()
                 case "FAIL nocamera":
                     phase = .noCamera
-                case "FAIL noanswer", "FAIL nopicture", "FAIL nodraw", "FAIL nohook", "FAIL nostart", "FAIL ended",
-                     "FAIL startscript":
+                case "FAIL startscript", "FAIL nostart", "FAIL nohook", "FAIL ended", "FAIL nopicture", "FAIL nodraw",
+                     "FAIL zt_cam does not run on this cluster":
                     // the script put the dash back as it was
                     phase = .notYet
                 default:
@@ -162,7 +178,7 @@ final class RearCameraSetup: ObservableObject {
                 guard HandlebarKeysSetup.verdict(out) == "OK install" else {
                     throw Self.failure(out, String(localized: "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม"))
                 }
-                RearCamera.isInstalled = true
+                RearCamera.note(installed: true)
                 await finish(.installed)
             } catch {
                 fail(error)
@@ -190,50 +206,99 @@ final class RearCameraSetup: ObservableObject {
 
     /// Takes zt_cam off the dash, whether it is there or not.
     nonisolated static func remove(with shell: ClusterShell) throws {
-        let script = try HandlebarKeysPayload.file("ztcam_setup.sh")
-        _ = try shell.sh("mkdir -p \(RearCamera.directory)")
-        try shell.put(script, to: RearCamera.script)
-        let out = try shell.run("sh \(RearCamera.script) remove; rm -rf \(RearCamera.directory)", timeout: 60).output
+        let out = try run("remove", with: shell)
         guard HandlebarKeysSetup.verdict(out) == "OK remove" else {
             throw failure(out, String(localized: "ถอนไม่สำเร็จ ลองอีกครั้ง"))
         }
-        RearCamera.isInstalled = false
+        RearCamera.note(installed: false)
+    }
+
+    /// Runs a command of the script that needs no other file.
+    private nonisolated static func run(_ command: String, with shell: ClusterShell) throws -> String {
+        let script = try HandlebarKeysPayload.file("ztcam_setup.sh")
+        _ = try shell.sh("mkdir -p \(RearCamera.directory)")
+        try shell.put(script, to: RearCamera.script)
+        return try shell.run("sh \(RearCamera.script) \(command); rm -rf \(RearCamera.directory)", timeout: 60).output
     }
 
     // MARK: Report
 
-    /// The try, the answers and the dash's camera program, sent to the team as
-    /// `<model>-cam-<id>.zip` (or kept until the phone has internet).
-    func sendReport() {
-        guard report == .idle || report == .kept else { return }
-        report = .working
-        let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        let model = DashModel.saved
-        let text = "model \(model?.id ?? "?")\napp \(app)\nztkeyd \(keydVersion ?? 0)\n\(answers.text)\n\(tryOutput)\n"
+    /// An installed camera: its files, the signals it heard and the boxes it drew, to the team.
+    func check() {
+        phase = .checking
+        retry = { [weak self] in self?.check() }
+        progress = 0
+        steps = [Self.step("connect", String(localized: "เชื่อมต่อจอ")), Self.step("check", String(localized: "ตรวจกล้องหลัง")),
+                 Self.step("send", String(localized: "ส่งผลตรวจให้ทีม"))]
+        answers = RearCameraAnswers()
+        output = ""
+        report = .idle
+        packed = nil
         Task {
-            if packed == nil {
-                var files = ["camera.txt": Data(text.utf8)]
-                if let program = try? await HandlebarKeysSetup.offMain({ try Self.cameraProgram() }) {
-                    files["DVR"] = program
+            do {
+                let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
+                defer { shell.close() }
+                progress = 0.3
+                let out = try await perform("check") { try Self.run("status", with: shell) }
+                guard HandlebarKeysSetup.verdict(out) == "OK status" else {
+                    throw Self.failure(out, String(localized: "ตรวจจอไม่สำเร็จ ลองอีกครั้ง"))
                 }
-                let name = "\(model?.reportKey ?? "unknown")-cam-\(DashReports.uniquePart())"
-                packed = try? DashReports.pack(name: name, files: files)
-            }
-            guard let file = packed else {
-                report = .idle
-                return
-            }
-            if (try? await DashReports.upload(file)) != nil {
-                try? FileManager.default.removeItem(at: file)
-                packed = nil
-                report = .sent
-            } else {
-                report = .kept
+                // gone from the dash (new dash software): it can be installed again
+                if out.contains("none \(RearCamera.program)") { RearCamera.note(installed: false) }
+                output = out
+                progress = 0.6
+                mark("send", .running)
+                report = .working
+                await send()
+                mark("send", report == .sent ? .done : .failed)
+                guard report != .idle else { throw SetupError(String(localized: "รวมไฟล์ไม่สำเร็จ")) }
+                await finish(.checked)
+            } catch {
+                fail(error)
             }
         }
     }
 
-    /// /usr/bin/DVR (under 1 MB on the 368G): how it draws the picture is what the team needs.
+    /// The try and the answers, or the check of an installed camera, sent to the team as
+    /// `<model>-cam-<id>.zip` (or kept until the phone has internet).
+    func sendReport() {
+        guard report == .idle || report == .kept else { return }
+        report = .working
+        Task { await send() }
+    }
+
+    /// Leaves `report` as `.sent`, `.kept`, or `.idle` when there is no file to send.
+    private func send() async {
+        if packed == nil {
+            let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+            let model = DashModel.saved
+            let keyd = keydVersion.map { "\($0)" } ?? "-"
+            let text = "model \(model?.id ?? "?")\napp \(app)\nztkeyd \(keyd)\n\(answers.text)\n\(output)\n"
+            var files = ["camera.txt": Data(text.utf8)]
+            if phase != .checking, !output.contains(Self.knownProgram),
+               let program = try? await HandlebarKeysSetup.offMain({ try Self.cameraProgram() }) {
+                files["DVR"] = program
+            }
+            let name = "\(model?.reportKey ?? "unknown")-cam-\(DashReports.uniquePart())"
+            packed = try? DashReports.pack(name: name, files: files)
+        }
+        guard let file = packed else {
+            report = .idle
+            return
+        }
+        if (try? await DashReports.upload(file)) != nil {
+            try? FileManager.default.removeItem(at: file)
+            packed = nil
+            report = .sent
+        } else {
+            report = .kept
+        }
+    }
+
+    /// The md5 of the camera program the team has (368G).
+    private static let knownProgram = "ce9d32abc441480fca08dd97ac63b703"
+
+    /// Another /usr/bin/DVR (under 1 MB on the 368G): the team tests the box with it.
     private nonisolated static func cameraProgram() throws -> Data {
         let shell = try HandlebarKeysSetup.connectToDash()
         defer { shell.close() }

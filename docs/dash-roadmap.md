@@ -29,8 +29,11 @@ Done this round (not yet compiled — no local Swift toolchain, CI is the only c
 - **Rear camera while signalling** (`RearCameraSetup`, `RearCameraView`; `zt_cam`, `zt_dvr.so`,
   `S98ztcam`, `ztcam_setup.sh` in `ztkeyd/`): shows the camera for 8 s from memory, asks what the
   rider saw, and installs only a picture that was seen and has its sides right. Otherwise the rider
-  can send `<model>-cam-<id>.zip`. Seen on a 368G on 2026-12-23: full screen, one theme only, sides
-  swapped. Now a mirrored box over any theme; **that has not been seen on a bike yet.**
+  can send `<model>-cam-<id>.zip`. Two tries on a 368G on 2026-12-23: full screen in one theme with
+  the sides swapped, then nothing (the Launcher keeps telling DVR to stop showing). Now a mirrored
+  box in a layer of its own over any theme; **that has not been seen on a bike yet.**
+- **Reports from beside the bike**: its Wi-Fi has no internet, so `DashReports` sends over mobile
+  data there (`MobileData`), and what still waits goes out when the app is next opened.
 - The turn-signal-left-on chime was dropped at the owner's wish.
 - SET/MODE/OK and debounce/gesture/mapping already existed (`HandlebarMapping`,
   `HandlebarGestureReader`, `HandlebarGate`); conflicts with the dash's own menu are avoided by the
@@ -40,9 +43,10 @@ Tests: `test_profiles.py` 285/285 and `test_zt_keyd.py` (real V1 Launcher) all p
 old zt_keyd 7 still accepts the set-3 file. App unit tests added for the joystick lesson, taught
 signals, TURN parsing and the rear camera's files and answers — these run in CI only.
 
-Rear camera on turn signal (`tools/zt_cam` in the Zontes repo): `zt_cam.c` sends the dash's own
-`DVR_Server` show/hide commands and follows `TURN`; `zt_dvr.c` changes how DVR draws meanwhile.
-`test_zt_cam.py`, `test_zt_dvr.py` and `test_ztcam_setup.py` (try, install, remove) pass in the VM.
+Rear camera on turn signal (`tools/zt_cam` in the Zontes repo): `zt_dvr.c`, loaded into the dash's
+DVR, draws the rear picture in a layer of its own; `zt_cam.c` follows `TURN` and says until when.
+`test_zt_cam.py` builds both and passes in the VM with the bike's DVR: the box, faults of the
+display and memory, signals, try, install, remove, and the pictures against numpy and ffmpeg.
 See `docs/dash-button-compatibility.md`.
 
 ## Phase B — reaching more models

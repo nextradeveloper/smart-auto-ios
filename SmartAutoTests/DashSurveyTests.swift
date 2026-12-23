@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import SmartAuto
 
@@ -80,6 +81,46 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertFalse(pending.contains(other.lastPathComponent))
     }
 
+    /// Storage answers a name it has with 409 inside a 400; anything else refused is not in.
+    func testStorageAnswers() {
+        let taken = Data(#"{"statusCode":"409","error":"Duplicate","message":"The resource already exists"}"#.utf8)
+        let refused = Data(#"{"statusCode":"403","error":"Unauthorized","message":"new row violates row-level security policy"}"#.utf8)
+        XCTAssertEqual(DashReports.outcome(status: 200, answer: Data()), .sent)
+        XCTAssertEqual(DashReports.outcome(status: 400, answer: taken), .alreadyHave)
+        XCTAssertEqual(DashReports.outcome(status: 409, answer: Data()), .alreadyHave)
+        XCTAssertNil(DashReports.outcome(status: 400, answer: refused))
+    }
+
+    /// The exchange used over mobile data, with a server on this device in place of Supabase.
+    func testReportOverItsOwnConnection() async throws {
+        let answer = #"{"statusCode":"409","error":"Duplicate"}"#
+        let server = try LocalServer(answer: "HTTP/1.1 400 Bad Request\r\nContent-Length: \(answer.utf8.count)\r\n\r\n\(answer)")
+        let port = try await server.start()
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/storage/v1/object/a%20b.zip")))
+        request.httpMethod = "POST"
+        request.setValue("false", forHTTPHeaderField: "x-upsert")
+        request.timeoutInterval = 20
+        let report = Data((0 ..< 300_000).map { UInt8(truncatingIfNeeded: $0) })
+        let message = try XCTUnwrap(MobileData.message(for: request, body: report))
+        server.expected = message.count
+
+        let (status, body) = try await MobileData.send(request, body: report, parameters: .tcp)
+        XCTAssertEqual(status, 400)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), answer)
+        XCTAssertEqual(server.received, message)
+        let head = String(decoding: message.dropLast(report.count), as: UTF8.self).lowercased()
+        XCTAssertEqual(head.components(separatedBy: "\r\n"),
+                       ["post /storage/v1/object/a%20b.zip http/1.1", "host: 127.0.0.1", "x-upsert: false",
+                        "content-length: 300000", "connection: close", "", ""])
+    }
+
+    func testOnlyWholeAnswersCount() {
+        XCTAssertNil(MobileData.parse(Data()))
+        XCTAssertNil(MobileData.parse(Data("HTTP/1.1 200 OK\r\nContent-Le".utf8)))
+        XCTAssertNil(MobileData.parse(Data("SSH-2.0-dropbear\r\n\r\n".utf8)))
+        XCTAssertEqual(MobileData.parse(Data("HTTP/1.1 200 OK\r\n\r\n".utf8))?.status, 200)
+    }
+
     /// Every model goes to the live check; the two names of the ETC dash are the same dash.
     func testEveryModelIsCheckedLive() {
         let etc = DashModel.bundled.filter { $0.id == "368G ETC (2026)" || $0.id == "368E ETC" }
@@ -89,5 +130,57 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertEqual(DashModel.bundled.first { $0.id == "368G" }?.status, .works)
         XCTAssertEqual(DashModel.bundled.first { $0.id == "368G" }?.pad, .modSet)
         for dash in DashModel.bundled { XCTAssertFalse(dash.detail.isEmpty, dash.id) }
+    }
+}
+
+/// Takes one request of `expected` bytes on this device, answers and closes.
+private final class LocalServer: @unchecked Sendable {
+    var expected = 0
+    private(set) var received = Data()
+    private let answer: Data
+    private let listener: NWListener
+    private var connection: NWConnection?
+    private let queue = DispatchQueue(label: "local-server")
+
+    init(answer: String) throws {
+        self.answer = Data(answer.utf8)
+        listener = try NWListener(using: .tcp)
+    }
+
+    deinit { listener.cancel() }
+
+    /// The port it listens on.
+    func start() async throws -> UInt16 {
+        let ready = AsyncThrowingStream<UInt16, Error> { stream in
+            listener.newConnectionHandler = { [weak self] connection in self?.take(connection) }
+            listener.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .ready: stream.yield(self?.listener.port?.rawValue ?? 0)
+                case let .failed(error): stream.finish(throwing: error)
+                default: break
+                }
+            }
+            listener.start(queue: queue)
+        }
+        for try await port in ready { return port }
+        throw URLError(.cannotConnectToHost)
+    }
+
+    private func take(_ connection: NWConnection) {
+        self.connection = connection
+        connection.start(queue: queue)
+        read(connection)
+    }
+
+    private func read(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            if let data { received.append(data) }
+            if received.count >= expected {
+                connection.send(content: answer, contentContext: .finalMessage, isComplete: true, completion: .idempotent)
+            } else if !isComplete, error == nil {
+                read(connection)
+            }
+        }
     }
 }
