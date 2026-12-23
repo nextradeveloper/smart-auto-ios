@@ -1,0 +1,17 @@
+#!/bin/sh
+# Rear camera while a turn signal is on, for Smart Auto (zt_cam). Installed and
+# removed by ztcam_setup.sh (the Smart Auto app runs it). Returns at once, so it
+# never holds up the boot. zt_cam waits by itself for zt_keyd, which tells it
+# when a signal is on; see the top of zt_cam.c.
+BIN=/usr/bin/zt_cam
+
+case "$1" in
+    start)
+        [ -x $BIN ] || exit 0
+        $BIN auto > /dev/null 2>&1 < /dev/null &
+        ;;
+    stop)
+        for p in $(pidof zt_cam); do kill $p; done
+        ;;
+esac
+exit 0

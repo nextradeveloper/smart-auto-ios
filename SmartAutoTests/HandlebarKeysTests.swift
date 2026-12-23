@@ -22,6 +22,16 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(DashKeyMessage(line: "WATCHING fields 41 inputs 2"), .watch("WATCHING fields 41 inputs 2"))
         XCTAssertEqual(DashKeyMessage(line: "FIELD 23 0100 00"), .watch("FIELD 23 0100 00"))
         XCTAssertEqual(DashKeyMessage(line: "INPUT 1 1 103 1"), .watch("INPUT 1 1 103 1"))
+        // zt_keyd 8
+        XCTAssertEqual(DashKeyMessage(line: "KEY J1 SHORT"), .joystick(1, .short))
+        XCTAssertEqual(DashKeyMessage(line: "KEY J4 LONG"), .joystick(4, .long))
+        XCTAssertNil(DashKeyMessage(line: "KEY J5 SHORT"))
+        XCTAssertEqual(DashKeyMessage(line: "JOY 04"), .watch("JOY 04"))
+        XCTAssertEqual(DashKeyMessage(line: "TURN left"), .turn(.left))
+        XCTAssertEqual(DashKeyMessage(line: "TURN off"), .turn(.off))
+        XCTAssertEqual(DashKeyMessage(line: "TURN both"), .turn(.both))
+        XCTAssertNil(DashKeyMessage(line: "TURN sideways"))
+        XCTAssertEqual(DashKeyMessage(line: "SD 4d8 00000004"), .watch("SD 4d8 00000004"))
         XCTAssertNil(DashKeyMessage(line: "FIELD"))
         XCTAssertNil(DashKeyMessage(line: "KEY MODE SHORT"))
         XCTAssertNil(DashKeyMessage(line: "STATUS fine"))
@@ -70,6 +80,41 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertNil(HandlebarAction.controlMode.control)
         XCTAssertEqual(HandlebarAction.right.control, .nudgeRight)
         XCTAssertEqual(HandlebarAction.up.control, .nudgeUp)
+    }
+
+    /// The rider is asked for each way; a held push is one answer, a signal has one way.
+    func testJoystickLesson() {
+        var lesson = JoystickLesson()
+        XCTAssertEqual(lesson.asking, .up)
+        XCTAssertEqual(lesson.hear(3, at: 10), .learned)
+        XCTAssertEqual(lesson.asking, .down)
+        XCTAssertEqual(lesson.hear(3, at: 10.5), .ignored)      // still the same push
+        XCTAssertEqual(lesson.hear(3, at: 12), .taken(.up))
+        XCTAssertEqual(lesson.hear(1, at: 13), .learned)
+        lesson.skip()                                            // left gives no signal
+        XCTAssertEqual(lesson.asking, .right)
+        XCTAssertEqual(lesson.step, 4)
+        XCTAssertEqual(lesson.hear(4, at: 20), .learned)
+        XCTAssertNil(lesson.asking)
+        XCTAssertEqual(lesson.hear(2, at: 30), .ignored)
+        XCTAssertFalse(lesson.ways.isComplete)
+        XCTAssertEqual(lesson.ways.text, "UP=3 DOWN=1 RIGHT=4")
+        XCTAssertEqual(JoystickWays(text: lesson.ways.text), lesson.ways)
+        XCTAssertEqual(lesson.ways.key(4, .long), HandlebarKey(button: .right, press: .long))
+        XCTAssertNil(lesson.ways.key(2, .short))
+        // damaged or doubled: only what makes sense
+        XCTAssertEqual(JoystickWays(text: "UP=1 DOWN=1 LEFT=9 OK=2 x").text, "UP=1")
+    }
+
+    func testTaughtJoystickSignalsBecomePresses() {
+        let router = HandlebarRouter()
+        router.ways = { JoystickWays(text: "UP=2") }
+        router.actionFor = { HandlebarMapping.defaultAction($0, $1, joystick: true) }
+        var seen: [HandlebarAction] = []
+        router.onAction = { _, _, action in seen.append(action) }
+        router.receive(.joystick(2, .short))
+        router.receive(.joystick(3, .short))   // not taught
+        XCTAssertEqual(seen, [.previous])
     }
 
     func testJoystickReachesCarPlayOnlyOnceTaken() {
@@ -257,6 +302,50 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertFalse(profiles.contains(0x0D))
     }
 
+    /// The rear camera's files too, listed with the md5 its script checks.
+    func testBundleCarriesTheRearCameraFiles() throws {
+        let files = try RearCamera.files()
+        XCTAssertEqual(files.map(\.name), ["zt_cam", "S98ztcam", "ztcam_setup.sh", "md5.txt"])
+        XCTAssertEqual(files[0].data.prefix(4), Data([0x7F, 0x45, 0x4C, 0x46]))   // ELF
+        XCTAssertEqual(files[0].data[18], 0xB7)                                      // e_machine AArch64
+        for script in files[1 ... 2] {
+            XCTAssertTrue(script.data.starts(with: Data("#!/bin/sh\n".utf8)))
+            XCTAssertFalse(script.data.contains(0x0D))
+        }
+        XCTAssertEqual(String(decoding: files[3].data, as: UTF8.self),
+                       "\(ClusterShell.md5(files[0].data))  zt_cam\n\(ClusterShell.md5(files[1].data))  S98ztcam\n")
+    }
+
+    /// Only a picture that was seen, leaves the speed in sight and has its sides right may be installed.
+    func testRearCameraNeedsEveryAnswerGood() {
+        var good = RearCameraAnswers()
+        XCTAssertEqual(good.asking, .seen)
+        XCTAssertFalse(good.isGood)
+        good.answer(true)
+        XCTAssertEqual(good.asking, .speed)
+        good.answer(true)
+        XCTAssertEqual(good.asking, .sides)
+        XCTAssertFalse(good.isGood)
+        good.answer(true)
+        XCTAssertNil(good.asking)
+        XCTAssertTrue(good.isGood)
+
+        var unseen = RearCameraAnswers()
+        unseen.answer(false)
+        XCTAssertNil(unseen.asking)
+        XCTAssertFalse(unseen.isGood)
+        XCTAssertEqual(unseen.text, "seen no\nspeed -\nsides -\n")
+
+        // the picture covers the speed: still asks the sides, for the report
+        var covering = RearCameraAnswers()
+        covering.answer(true)
+        covering.answer(false)
+        XCTAssertEqual(covering.asking, .sides)
+        covering.answer(true)
+        XCTAssertFalse(covering.isGood)
+        XCTAssertEqual(covering.text, "seen yes\nspeed no\nsides yes\n")
+    }
+
     /// Every model shows a picture of its own switch, in the app, with its buttons inside it.
     func testEveryModelHasItsSwitchPicture() throws {
         for dash in DashModel.bundled {
@@ -302,5 +391,56 @@ final class HandlebarKeysTests: XCTestCase {
         check.receive(.profiles(3))
         check.receive(.status(.unsupported))
         XCTAssertFalse(check.needsUpdate)
+    }
+
+    // MARK: CarPlay on the dash
+
+    /// The sums in the app are those of the folder it downloads from, and md5.txt is for the dash.
+    func testDashCarPlayFilesMatchTheRepository() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("carplay368/payload").appendingPathComponent(DashCarPlay.source.lastPathComponent)
+        XCTAssertEqual(DashCarPlay.files.map(\.name).sorted(),
+                       try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted())
+        for file in DashCarPlay.files {
+            let data = try Data(contentsOf: folder.appendingPathComponent(file.name))
+            XCTAssertTrue(DashCarPlay.matches(data, file.sha256), file.name)
+            XCTAssertFalse(DashCarPlay.matches(data + Data([0]), file.sha256), file.name)
+        }
+    }
+
+    func testDashCarPlayReadsTheSearch() {
+        let phones = DashCarPlay.phones(in: """
+        PHONE A4:55:66:77:88:01
+        PHONE A4:55:66:77:88:02 iPhone ของเอ
+        PHONE short name
+        OK scan
+        """)
+        XCTAssertEqual(phones.map(\.id), ["A4:55:66:77:88:02", "A4:55:66:77:88:01"])
+        XCTAssertEqual(phones.map(\.name), ["iPhone ของเอ", ""])
+        XCTAssertEqual(DashCarPlay.withoutAddresses("BLUETOOTH ok address A4:55:66:77:88:02 maker 1"),
+                       "BLUETOOTH ok address - maker 1")
+    }
+
+    func testDashCarPlayStage() {
+        func stage(_ name: String) -> DashCarPlay.Stage { .init(status: "{\"stage\":\"\(name)\",\"last\":null}") }
+        XCTAssertEqual(stage("WAIT_PAGE"), .openPage)
+        XCTAssertEqual(stage("CONNECTING"), .connecting)
+        XCTAssertEqual(stage("PICTURE"), .showing)
+        XCTAssertEqual(stage("REFUSED"), .refused)
+        XCTAssertEqual(stage("NO_KEY_READER"), .problem("NO_KEY_READER"))
+        XCTAssertEqual(DashCarPlay.Stage(status: ""), .stopped)
+        XCTAssertEqual(DashCarPlay.Stage(status: "running no\n{\"stage\":\"PICTURE\"}"), .stopped)
+    }
+
+    func testDashCarPlaySettingsAndIdentity() throws {
+        var ways = JoystickWays()
+        XCTAssertTrue(ways.learn(.up, signal: 3))
+        XCTAssertTrue(ways.learn(.left, signal: 1))
+        XCTAssertEqual(String(decoding: DashCarPlay.settings(for: ways), as: UTF8.self),
+                       "# Smart Auto\nkey=J3 SHORT up\nkey=J1 SHORT left\n")
+        let files = try DashCarPlay.identityFiles(EmbeddedMFiIdentity.load())
+        XCTAssertEqual(files.map(\.name), ["certificate.p7b", "key.pem"])
+        XCTAssertEqual(files[0].data.first, 0x30, "DER")
+        XCTAssertTrue(String(decoding: files[1].data, as: UTF8.self).hasPrefix("-----BEGIN PRIVATE KEY-----\n"))
     }
 }

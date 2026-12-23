@@ -63,6 +63,16 @@ public final class AccessoryIdentity {
         }
     }
 
+    /// X9.63 form of the private key: the owner's transfer to their own dash only (DashCarPlay).
+    func privateKeyX963() throws -> Data {
+        var error: Unmanaged<CFError>?
+        guard let data = SecKeyCopyExternalRepresentation(key, &error) else {
+            if let error { throw error.takeRetainedValue() }
+            throw ProtocolError.malformed("EC private key")
+        }
+        return data as Data
+    }
+
     public func sign(challenge: Data) throws -> Data {
         guard challenge.count == 32 else { throw ProtocolError.malformed("MFi v3 challenge must be 32 bytes") }
         var error: Unmanaged<CFError>?

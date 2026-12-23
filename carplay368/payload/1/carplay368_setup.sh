@@ -1,0 +1,184 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Try, install or remove CarPlay on the dash (rx368). The Smart Auto app runs this over
+# its own connection to the dash; the files are in $SRC, which is memory there.
+#
+#   check            is everything there that it needs? Changes nothing.
+#   demo [seconds]   a moving test picture on the dash. Installs nothing.
+#   scan             phones in Bluetooth range, for up to a minute: "PHONE <address> <name>"
+#   use <address>    the phone to use, from the last scan
+#   install          needs check, use, and the owner's identity in $SRC/mfi
+#   status
+#   remove           deletes everything install, scan and use added
+#
+# Everything it adds: $FILES, $CONF and $DATA. It changes no file that was there before, and
+# never touches the Launcher, which is also the theme. The last line is "OK <command>" or
+# "FAIL <reason>". A dash with telnet open to anyone is as private as its Wi-Fi password:
+# the identity is stored readable only by root, and remove deletes it.
+SRC=${CP_SRC:-/tmp/carplay368}
+DATA=/data/carplay368
+RUN=/tmp/carplay368-run
+CONF=/etc/carplay368.conf
+INIT=/etc/init.d/S98carplay368
+FILES="/usr/bin/rx368 /usr/bin/worker368 /usr/bin/mdnsd368 $INIT"
+PROGRAMS="rx368 worker368 mdnsd368"
+
+fail() { echo "FAIL $*"; exit 1; }
+md5() { md5sum < "$1" | cut -d' ' -f1; }
+installed() { [ -x /usr/bin/rx368 ] && [ -e $INIT ]; }
+running() { pidof rx368 > /dev/null; }
+stop() {   # asked to end, it takes the picture off first
+    for p in $(pidof rx368); do kill $p; done
+    for _ in 1 2 3 4 5 6; do running || break; sleep 1; done
+    for p in $(pidof rx368 worker368 mdnsd368); do kill -9 $p 2> /dev/null; done
+    [ -s $RUN/layer ] && rx clear > /dev/null
+    return 0
+}
+start() { installed && ! running && $INIT start; return 0; }
+
+# The programs just sent if there are any, else the installed ones. /tmp may refuse to run
+# programs; then a copy in /data does, gone again when this script ends.
+place=
+find_programs() {
+    [ -z "$place" ] || return 0
+    if [ -s $SRC/md5.txt ]; then
+        for f in $PROGRAMS S98carplay368; do
+            [ -s $SRC/$f.gz ] && { gzip -dc $SRC/$f.gz > $SRC/$f.part && mv -f $SRC/$f.part $SRC/$f && rm -f $SRC/$f.gz || fail "cannot unpack $f"; }
+            [ "$(md5 $SRC/$f)" = "$(awk -v f=$f '$2 == f { print $1 }' $SRC/md5.txt)" ] || fail "$f damaged in transfer"
+        done
+        cd $SRC && chmod 755 $PROGRAMS || fail "cannot use $SRC"
+        place=$SRC
+        $SRC/rx368 > /dev/null 2>&1
+        [ $? -eq 2 ] && return 0           # no command: says how to use it
+        place=/data/carplay368.try
+        trap 'rm -rf /data/carplay368.try' EXIT
+        rm -rf $place && mkdir -p $place && cp $PROGRAMS $place/ && cd $place && chmod 755 $PROGRAMS || fail "no room in /data"
+        $place/rx368 > /dev/null 2>&1
+        [ $? -eq 2 ] || fail "does not run on this dash"
+    elif installed; then place=/usr/bin
+    else fail "nothing sent"
+    fi
+}
+rx() {
+    find_programs
+    c=$CONF; [ -s $SRC/carplay368.conf ] && c=$SRC/carplay368.conf
+    if [ -s $c ]; then set -- -c $c "$@"; fi
+    m=$place/mdnsd368
+    $place/rx368 -w $place/worker368 -m $m "$@" 2>&1
+}
+# Run one command of rx368 with the receiver out of the way, and end as it ended.
+once() {
+    name=$1
+    was=; running && was=1
+    stop
+    out=$(rx "$@")
+    [ -z "$was" ] || start
+    echo "$out" | sed '$d'
+    last=$(echo "$out" | tail -n 1)
+    [ "$last" = OK ] || fail "${last#FAIL }"
+    echo "OK $name"
+}
+
+case "$1" in
+check)
+    find_programs
+    echo "launcher $(md5 /usr/bin/Launcher)"
+    pidof zt_keyd > /dev/null || fail nokeyd
+    was=; running && was=1
+    stop
+    out=$(rx probe)
+    [ -z "$was" ] || start
+    echo "$out" | sed '$d'
+    # the hotspot may still be coming up; the rest cannot change
+    echo "$out" | grep -q '^BLUETOOTH ok' || fail nobluetooth
+    echo "$out" | grep -q '^SCREEN ok' && echo "$out" | grep -q '^DECODER ok' || fail noscreen
+    echo "$out" | grep -q '^HOTSPOT ok' || fail nohotspot
+    echo "OK check"
+    ;;
+
+demo)
+    find_programs
+    once demo "${2:-8}"
+    ;;
+
+scan)
+    find_programs
+    # an iPhone answers only while its Bluetooth settings are open: give the rider time
+    was=; running && was=1
+    stop
+    for _ in 1 2 3 4 5; do
+        out=$(rx scan)
+        echo "$out" | grep -q '^PHONE' && break
+        echo "$out" | grep -q '^FAIL' && break
+    done
+    [ -z "$was" ] || start
+    echo "$out" | sed '$d'
+    last=$(echo "$out" | tail -n 1)
+    [ "$last" = OK ] || fail "${last#FAIL }"
+    echo "$out" | grep -q '^PHONE' || fail nophones
+    echo "OK scan"
+    ;;
+
+use)
+    find_programs
+    once use "$2"
+    ;;
+
+install)
+    [ -s $SRC/md5.txt ] || fail "nothing sent"
+    find_programs
+    for f in certificate.p7b key.pem; do [ -s $SRC/mfi/$f ] || [ -s $DATA/mfi/$f ] || fail nomfi; done
+    [ -s $DATA/phone ] || fail nophone
+    pidof zt_keyd > /dev/null || fail nokeyd
+    need=0; for f in $PROGRAMS; do need=$((need + $(wc -c < $place/$f) / 1024 + 64)); done
+    free=$(df -k /usr/bin | awk 'NR > 1 { n = $(NF - 2) } END { print n }')
+    # a df that says nothing does not stop it: each copy below is compared, and undone if it is short
+    [ -z "$free" ] || [ "$free" -gt $((need + 2048)) ] || fail "no room: $free kB free, $need needed"
+    stop
+    undo() { stop; rm -f $FILES $CONF; for f in $FILES $CONF; do rm -f $f.new; done; sync; }
+    for f in $PROGRAMS; do
+        cp $place/$f /usr/bin/$f.new && chmod 755 /usr/bin/$f.new && [ "$(md5 /usr/bin/$f.new)" = "$(md5 $place/$f)" ] || {
+            undo; fail "cannot write /usr/bin/$f"; }
+    done
+    cp $SRC/S98carplay368 $INIT.new && chmod 755 $INIT.new || { undo; fail "cannot write $INIT"; }
+    rm -f $CONF.new
+    [ ! -s $SRC/carplay368.conf ] || cp $SRC/carplay368.conf $CONF.new || { undo; fail "cannot write $CONF"; }
+    if [ -s $SRC/mfi/key.pem ]; then
+        mkdir -p $DATA/mfi && chmod 700 $DATA $DATA/mfi && cp $SRC/mfi/certificate.p7b $SRC/mfi/key.pem $DATA/mfi/ &&
+            chmod 600 $DATA/mfi/* && rm -rf $SRC/mfi || { undo; fail "cannot write $DATA"; }
+    fi
+    for f in $PROGRAMS; do mv -f /usr/bin/$f.new /usr/bin/$f || { undo; fail "cannot write /usr/bin/$f"; }; done
+    [ ! -e $CONF.new ] || mv -f $CONF.new $CONF
+    mv -f $INIT.new $INIT || { undo; fail "cannot write $INIT"; }
+    sync
+    $INIT start
+    sleep 3
+    running || { undo; fail "did not start, nothing left installed"; }
+    echo "OK install"
+    ;;
+
+status)
+    installed && echo "installed $(md5 /usr/bin/rx368)" || echo "installed no"
+    echo "running $(pidof rx368 || echo no)"
+    [ -s $DATA/phone ] && echo "phone $(cut -d' ' -f2 $DATA/phone)" || echo "phone none"
+    [ -s $RUN/status ] && cat $RUN/status
+    [ -s $RUN/cedar-error ] && echo "screen $(cat $RUN/cedar-error)"
+    tail -n 8 $RUN/log 2> /dev/null | sed 's/^/log /'
+    echo "OK status"
+    ;;
+
+remove)
+    stop
+    rm -f $FILES $CONF
+    for f in $FILES $CONF; do rm -f $f.new; done
+    rm -rf $DATA /data/carplay368.try $RUN
+    sync
+    for f in $FILES $CONF $DATA; do [ ! -e $f ] || fail "could not remove $f"; done
+    echo "OK remove"
+    ;;
+
+*)
+    echo "usage: sh $0 check|demo|scan|use|install|status|remove"
+    exit 2
+    ;;
+esac

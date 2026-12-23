@@ -9,15 +9,16 @@ struct HandlebarKeysPayload {
     /// Supabase. zt_keyd reads it first and falls back to the builds it was made with.
     var profiles: Data? = nil
 
-    static func load(from bundle: Bundle = .main) throws -> HandlebarKeysPayload {
-        func file(_ name: String) throws -> Data {
-            guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: "ztkeyd") else {
-                throw SetupError(String(localized: "แอปนี้ไม่มีไฟล์ตัวส่งปุ่ม (\(name))"))
-            }
-            return try Data(contentsOf: url)
+    static func file(_ name: String, in bundle: Bundle = .main) throws -> Data {
+        guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: "ztkeyd") else {
+            throw SetupError(String(localized: "แอปนี้ไม่มีไฟล์ตัวส่งปุ่ม (\(name))"))
         }
-        return HandlebarKeysPayload(binary: try file("zt_keyd"), initScript: try file("S97ztkeyd"),
-                                    setupScript: try file("ztkeyd_setup.sh"), profiles: DashConfig.profiles?.file)
+        return try Data(contentsOf: url)
+    }
+
+    static func load(from bundle: Bundle = .main) throws -> HandlebarKeysPayload {
+        HandlebarKeysPayload(binary: try file("zt_keyd", in: bundle), initScript: try file("S97ztkeyd", in: bundle),
+                             setupScript: try file("ztkeyd_setup.sh", in: bundle), profiles: DashConfig.profiles?.file)
     }
 
     /// md5.txt: ztkeyd_setup.sh refuses to install files that do not match it.
@@ -121,9 +122,12 @@ final class HandlebarKeysSetup: ObservableObject {
     @Published private(set) var dashVersion: Int?
     private static let heardLimit = 6000
 
-    /// The joystick's four ways are not read yet: the test records what the dash reports while
-    /// the rider pushes it, and the rider sends it to the team.
+    /// Joystick bikes: the test asks for each way in turn, records what the dash reports, and the
+    /// rider sends that to the team.
     var checksJoystick: Bool { dashModel?.pad == .joystick }
+    @Published private(set) var lesson: JoystickLesson?
+    /// The way that already has the signal just pushed.
+    @Published private(set) var sameAs: HandlebarKey.Button?
 
     nonisolated init(entry: HandlebarSetupEntry) {
         self.entry = entry
@@ -281,6 +285,9 @@ final class HandlebarKeysSetup: ObservableObject {
                 // installed but not reading the buttons: put the dash back as it was
                 let payload = try? HandlebarKeysPayload.load()
                 let removed = (try? await Self.offMain {
+                    // the rear camera and CarPlay on the dash follow zt_keyd: they go too
+                    try? DashCarPlaySetup.removeIfInstalled(with: shell)
+                    try? RearCameraSetup.remove(with: shell)
                     try shell.sh("mkdir -p \(DashPaths.directory)")
                     if let payload { try shell.put(payload.setupScript, to: DashPaths.script) }
                     return Self.verdict(try shell.run("sh \(DashPaths.script) remove", timeout: 60).output) == "OK remove"
@@ -299,6 +306,50 @@ final class HandlebarKeysSetup: ObservableObject {
     func showButtonTest() {
         phase = .tryIt
         listen()
+        if !JoystickWays.saved.isComplete { teachJoystick() }
+    }
+
+    /// Asks for the four ways from the start, once the dash runs a zt_keyd that tells them apart.
+    func teachJoystick() {
+        guard phase == .tryIt, checksJoystick, dashReadsJoystick else { return }
+        lesson = JoystickLesson()
+        sameAs = nil
+        if keyCheck == .sent { keyCheck = .idle }   // the new answers can be sent too
+        noteAsking()
+    }
+
+    func skipWay() {
+        lesson?.skip()
+        sameAs = nil
+        noteAsking()
+    }
+
+    private func noteAsking() {
+        guard let lesson else { return }
+        if let way = lesson.asking {
+            note("ASK \(way.rawValue)")
+        } else {
+            note("ASKED \(lesson.ways.text)")
+            if !lesson.ways.signals.isEmpty { JoystickWays.saved = lesson.ways }
+        }
+    }
+
+    private func pushed(_ signal: Int, _ press: HandlebarKey.Press) {
+        if let way = lesson?.asking {
+            switch lesson?.hear(signal, at: ProcessInfo.processInfo.systemUptime) {
+            case .learned:
+                sameAs = nil
+                lastKey = HandlebarKey(button: way, press: press)
+                presses += 1
+                noteAsking()
+            case let .taken(other): sameAs = other
+            default: break
+            }
+        } else if let key = JoystickWays.saved.key(signal, press) {
+            lastKey = key
+            unknownRaw = nil
+            presses += 1
+        }
     }
 
     private func listen() {
@@ -313,6 +364,10 @@ final class HandlebarKeysSetup: ObservableObject {
                 lastKey = key
                 unknownRaw = nil
                 presses += 1
+            case let .joystick(signal, press):
+                pushed(signal, press)
+            case .hello where phase == .tryIt && lesson == nil && !JoystickWays.saved.isComplete:
+                teachJoystick()
             case let .raw(value) where HandlebarKey.isUnknown(raw: value):
                 unknownRaw = value
                 EventLog.record("DASH", String(format: "Button test: unknown switch byte %02x", value))
@@ -329,7 +384,6 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     private func hear(_ message: DashKeyMessage) {
-        guard checksJoystick, heard.count < Self.heardLimit else { return }
         let line: String
         switch message {
         case let .hello(version): dashVersion = version; line = "ZTKEYD \(version)"
@@ -337,11 +391,18 @@ final class HandlebarKeysSetup: ObservableObject {
             guard Self.keepsInput(text, levels: &heardLevels) else { return }
             line = text
         case let .key(key): line = "KEY \(key.button.rawValue) \(key.press.rawValue)"
+        case let .joystick(signal, press): line = "KEY J\(signal) \(press.rawValue)"
+        case let .turn(turn): line = "TURN \(turn.rawValue)"
         case let .raw(value): line = String(format: "RAW %02x", value)
         case let .mode(mode): line = "MODE \(mode)"
         case let .status(status): line = "STATUS \(status.rawValue)"
         default: return
         }
+        note(line)
+    }
+
+    private func note(_ line: String) {
+        guard checksJoystick, heard.count < Self.heardLimit else { return }
         heard.append(String(format: "%7ld ", Int(Date().timeIntervalSince(heardSince) * 1000)) + line)
     }
 
@@ -363,13 +424,16 @@ final class HandlebarKeysSetup: ObservableObject {
     /// Whether the dash runs a zt_keyd that can report the joystick (7 and later).
     var dashCanWatch: Bool { (dashVersion ?? 0) >= 7 }
 
+    /// Whether the dash runs a zt_keyd that tells the joystick's ways apart (8 and later).
+    var dashReadsJoystick: Bool { (dashVersion ?? 0) >= 8 }
+
     /// The button test's record, sent to the team as `<model>-keys-<id>.zip` (or kept until the
     /// phone has internet).
     func sendKeyCheck() {
         guard keyCheck == .idle || keyCheck == .kept, let model = dashModel else { return }
         keyCheck = .working
         let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        let text = "model \(model.id)\napp \(app)\nztkeyd \(dashVersion ?? 0)\nlines \(heard.count)\n\n"
+        let text = "model \(model.id)\napp \(app)\nztkeyd \(dashVersion ?? 0)\nways \(JoystickWays.saved.text)\nlines \(heard.count)\n\n"
             + heard.joined(separator: "\n") + "\n"
         EventLog.record("DASH", "Joystick check: \(heard.count) lines, zt_keyd \(dashVersion ?? 0)")
         let name = "\(model.reportKey)-keys-\(DashReports.uniquePart())"
@@ -421,6 +485,9 @@ final class HandlebarKeysSetup: ObservableObject {
                 defer { shell.close() }
                 progress = 0.25
                 let out = try await perform("remove") {
+                    // the rear camera and CarPlay on the dash follow zt_keyd: they go first
+                    try DashCarPlaySetup.removeIfInstalled(with: shell)
+                    try RearCameraSetup.remove(with: shell)
                     try shell.sh("mkdir -p \(DashPaths.directory)")
                     try shell.put(payload.setupScript, to: DashPaths.script)
                     return try shell.run("sh \(DashPaths.script) remove", timeout: 60).output

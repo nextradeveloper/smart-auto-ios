@@ -88,7 +88,7 @@ struct HandlebarSetupView: View {
         case .preparing: String(localized: "กำลังเตรียมจอ")
         case .backedUp: String(localized: "สำรองข้อมูลแล้ว")
         case .installing: String(localized: "กำลังติดตั้ง")
-        case .tryIt: String(localized: "ลองกดปุ่มที่แฮนด์")
+        case .tryIt: model.lesson?.asking?.title ?? String(localized: "ลองกดปุ่มที่แฮนด์")
         case .unsupported: String(localized: "ซอฟต์แวร์จอรุ่นใหม่")
         case .closed: String(localized: "จอรุ่นนี้ยังไม่รองรับ")
         case .failed: String(localized: "ไม่สำเร็จ")
@@ -137,9 +137,16 @@ struct HandlebarSetupView: View {
             guard model.checksJoystick, let version = model.dashVersion else {
                 return String(localized: "กดปุ่มที่แฮนด์")
             }
-            guard version >= 7 else { return String(localized: "อัปเดตตัวส่งบนจอก่อน") }
+            guard version >= 8 else { return String(localized: "อัปเดตตัวส่งบนจอก่อน") }
+            if let lesson = model.lesson, lesson.asking != nil {
+                if let same = model.sameAs { return String(localized: "สัญญาณซ้ำกับ \(same.title)") }
+                return String(localized: "\(lesson.step) จาก \(JoystickWays.asked.count)")
+            }
             switch model.keyCheck {
-            case .idle: return String(localized: "โยกจอยทุกทิศ ทิศละ 3 ครั้ง กดปุ่มกลางไฟเลี้ยวค้าง 3 วิ แล้วกดส่งผลตรวจ")
+            case .idle:
+                return JoystickWays.saved.isComplete
+                    ? String(localized: "จำทิศจอยครบแล้ว")
+                    : String(localized: "บางทิศยังอ่านไม่ได้ ส่งผลตรวจให้ทีม")
             case .working: return String(localized: "กำลังส่งผลตรวจ")
             case .sent: return String(localized: "ส่งผลตรวจแล้ว ขอบคุณ")
             case .kept: return String(localized: "ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
@@ -212,7 +219,14 @@ struct HandlebarSetupView: View {
                     .buttonStyle(VehicleActionStyle())
                 Button("ไม่ใช่ตอนนี้") { dismiss() }
                     .buttonStyle(SetupSecondaryButtonStyle())
+            case .tryIt where model.lesson?.asking != nil:
+                Button("ข้ามทิศนี้") { model.skipWay() }
+                    .buttonStyle(SetupSecondaryButtonStyle())
             case .tryIt where model.checksJoystick && model.dashCanWatch:
+                if model.dashReadsJoystick && model.keyCheck != .working {
+                    Button("ตั้งทิศจอยใหม่") { model.teachJoystick() }
+                        .buttonStyle(SetupSecondaryButtonStyle())
+                }
                 switch model.keyCheck {
                 case .idle, .kept:
                     Button("ส่งผลตรวจให้ทีม") { model.sendKeyCheck() }
