@@ -46,38 +46,14 @@ enum DashCarPlay {
         return Data(("# Smart Auto\n" + lines.joined()).utf8)
     }
 
-    /// The owner's own MFi identity, from files they choose and never from the app itself. It is kept
-    /// only while the screen is open, and sent to nobody but their dash.
-    struct Identity {
-        let chain: Data
-        let key: P256.Signing.PrivateKey
-
-        /// The files are told apart by what is in them. Nil unless one is a key and another a
-        /// certificate.p7b with the certificate of that key, as rx368 will ask for.
-        init?(files: [Data]) {
-            // "signed data", at the start of a PKCS#7 file and not of a certificate on its own
-            let signedData = Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02])
-            let chains = files.filter { $0.count < 16_000 && $0.prefix(32).range(of: signedData) != nil }
-            let pairs = files.compactMap { file -> (key: P256.Signing.PrivateKey, chain: Data)? in
-                guard let key = Self.key(in: file),
-                      let chain = chains.first(where: { $0.range(of: key.publicKey.x963Representation) != nil })
-                else { return nil }
-                return (key, chain)
-            }
-            guard let pair = pairs.first else { return nil }
-            key = pair.key
-            chain = pair.chain
+    /// The MFi identity in the app, as rx368 reads it.
+    static func identityFiles() throws -> [(name: String, data: Data)] {
+        guard let chain = Data(base64Encoded: EmbeddedMFiIdentity.certificateChainBase64, options: .ignoreUnknownCharacters),
+              let secret = Data(base64Encoded: EmbeddedMFiIdentity.privateKeyX963Base64) else {
+            throw CocoaError(.fileReadCorruptFile)
         }
-
-        /// private.x963, or a PEM file.
-        private static func key(in file: Data) -> P256.Signing.PrivateKey? {
-            if let key = try? P256.Signing.PrivateKey(x963Representation: file) { return key }
-            return try? P256.Signing.PrivateKey(pemRepresentation: String(decoding: file, as: UTF8.self))
-        }
-
-        var files: [(name: String, data: Data)] {
-            [("certificate.p7b", chain), ("key.pem", Data((key.pemRepresentation + "\n").utf8))]
-        }
+        let key = try P256.Signing.PrivateKey(x963Representation: secret)
+        return [("certificate.p7b", chain), ("key.pem", Data((key.pemRepresentation + "\n").utf8))]
     }
 
     // MARK: What the dash says
@@ -138,7 +114,7 @@ enum DashCarPlay {
     }
 }
 
-/// check → test picture → the rider's answers → the owner's identity → find the iPhone → install.
+/// check → test picture → the rider's answers → find the iPhone → install.
 /// Until "install" every file is in the dash's memory.
 @MainActor
 final class DashCarPlaySetup: ObservableObject {
@@ -149,7 +125,6 @@ final class DashCarPlaySetup: ObservableObject {
         case intro
         case checking
         case asking(Question)
-        case needsIdentity     // the owner has not chosen their MFi files, or they cannot be used
         case findPhone
         case scanning
         case choosing([DashCarPlay.Phone])
@@ -167,8 +142,6 @@ final class DashCarPlaySetup: ObservableObject {
     @Published private(set) var progress: Double = 0
     @Published private(set) var report: HandlebarKeysSetup.PortCheck = .idle
     @Published private(set) var stage: DashCarPlay.Stage?
-    @Published private(set) var identity: DashCarPlay.Identity?
-    @Published private(set) var refusedIdentity = false
 
     private var retry: (() -> Void)?
     private var checkOutput = ""
@@ -263,34 +236,11 @@ final class DashCarPlaySetup: ObservableObject {
         switch (question, good) {
         case (.seen, true): phase = .asking(.speed)
         case (.seen, false): phase = .notYet(.notSeen)
-        case (.speed, true): goOn()
+        case (.speed, true):
+            // an update is for the iPhone the dash has
+            if DashCarPlay.isInstalled { install(for: nil) } else { phase = .findPhone }
         case (.speed, false): phase = .notYet(.coversSpeed)
         }
-    }
-
-    // MARK: The identity
-
-    /// What the dash does not have yet: the owner's identity, then their iPhone. After an update
-    /// it has both.
-    private func goOn() {
-        if identity == nil, !checkOutput.contains("\nMFI ok") {
-            phase = .needsIdentity
-        } else if DashCarPlay.isInstalled {
-            install(for: nil)
-        } else {
-            phase = .findPhone
-        }
-    }
-
-    func chooseIdentity(_ urls: [URL]) {
-        identity = DashCarPlay.Identity(files: urls.compactMap { url in
-            let isScoped = url.startAccessingSecurityScopedResource()
-            defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 65_536 else { return nil }
-            return try? Data(contentsOf: url)
-        })
-        refusedIdentity = identity == nil
-        if identity != nil, phase == .needsIdentity { goOn() }
     }
 
     // MARK: The phone
@@ -351,13 +301,13 @@ final class DashCarPlaySetup: ObservableObject {
     /// For the iPhone the rider chose; without one, a newer build for the iPhone the dash has.
     func install(for phone: DashCarPlay.Phone?) {
         let onlyPhone = phone != nil && DashCarPlay.isInstalled
-        let identity: [(name: String, data: Data)] = onlyPhone ? [] : (self.identity?.files ?? [])
         begin(.installing, retry: { [weak self] in self?.install(for: phone) }, steps: [
             step("connect", String(localized: "เชื่อมต่อจอ")),
             step("install", onlyPhone ? String(localized: "เปลี่ยน iPhone") : String(localized: "ติดตั้งและเปิดใช้งาน")),
         ])
         Task {
             do {
+                let identity = try onlyPhone ? [] : DashCarPlay.identityFiles()
                 let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
                 defer { shell.close() }
                 progress = 0.3
@@ -368,10 +318,8 @@ final class DashCarPlaySetup: ObservableObject {
                         guard !onlyPhone else { return "OK install" }
                     }
                     let folder = DashCarPlay.directory + "/mfi"
-                    if !identity.isEmpty {
-                        _ = try shell.sh("mkdir -p \(folder) && chmod 700 \(folder)")
-                        for (name, data) in identity { try shell.put(data, to: "\(folder)/\(name)") }
-                    }
+                    _ = try shell.sh("mkdir -p \(folder) && chmod 700 \(folder)")
+                    for (name, data) in identity { try shell.put(data, to: "\(folder)/\(name)") }
                     let out = try shell.run("sh \(DashCarPlay.script) install", timeout: 90).output
                     _ = try? shell.run("rm -rf \(folder)", timeout: 10)
                     return out
@@ -379,11 +327,6 @@ final class DashCarPlaySetup: ObservableObject {
                 switch HandlebarKeysSetup.verdict(out) {
                 case "OK install":
                     break
-                case "FAIL nomfi", "FAIL badmfi":
-                    self.identity = nil
-                    refusedIdentity = true
-                    phase = .needsIdentity
-                    return
                 case "FAIL nokeyd":
                     phase = .needsKeys
                     return
@@ -396,7 +339,6 @@ final class DashCarPlaySetup: ObservableObject {
                     throw failure(out, String(localized: "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม"))
                 }
                 if !onlyPhone { DashCarPlay.installedBuild = DashCarPlay.build }
-                self.identity = nil
                 _ = try? await HandlebarKeysSetup.offMain { try shell.run("rm -rf \(DashCarPlay.directory)", timeout: 10) }
                 await finish(.installed)
                 watch()
@@ -423,7 +365,7 @@ final class DashCarPlaySetup: ObservableObject {
         }
     }
 
-    /// Takes CarPlay and the owner's identity off the dash, whether they are there or not. Also
+    /// Takes CarPlay and its identity off the dash, whether they are there or not. Also
     /// together with the button reader, which CarPlay follows (HandlebarKeysSetup).
     nonisolated static func remove(with shell: ClusterShell) throws {
         guard HandlebarKeysSetup.verdict(try runScript("remove", with: shell)) == "OK remove" else {
@@ -497,7 +439,7 @@ final class DashCarPlaySetup: ObservableObject {
             let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
             let model = DashModel.saved
             let text = "model \(model?.id ?? "?")\napp \(app)\nbuild \(DashCarPlay.build)\n"
-                + "files chosen \(identity != nil)\n\(DashCarPlay.withoutAddresses(checkOutput))\n"
+                + "\(DashCarPlay.withoutAddresses(checkOutput))\n"
             let name = "\(model?.reportKey ?? "unknown")-carplay-\(DashReports.uniquePart())"
             packed = try? DashReports.pack(name: name, files: ["carplay.txt": Data(text.utf8)])
         }

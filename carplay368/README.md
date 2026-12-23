@@ -29,10 +29,9 @@ one build, a folder of [payload/](payload/), and installs it on the dash when th
 - It takes a UI channel of the display that nobody uses, right over the dashboard. Whatever else is
   shown, such as the box of the rear camera, stays on top. [Why, and what it costs](docs/ABI_368G.md#why-a-ui-channel).
 - The Launcher is not changed, restarted or loaded into.
-- The owner's own MFi accessory identity is needed; there is none in this folder. The owner chooses
-  the files in the app, which sends these and no others to `/data/carplay368/mfi`, readable only by
-  root. Anyone who can open the dash's telnet can read them, so the bike's Wi-Fi password protects
-  them. `remove` deletes them.
+- An MFi accessory identity is needed; there is none in this folder. The app sends the one it has
+  to `/data/carplay368/mfi`, readable only by root. Anyone who can open the dash's telnet can read
+  it, so the bike's Wi-Fi password protects it. `remove` deletes it.
 
 ## Install and remove
 
@@ -92,6 +91,6 @@ real protocols from Bluetooth pairing to the screen session, with an identity ma
 was no video engine to decode with, and BusyBox 1.35 stood in for the dash's 1.29.
 
 **Only a bike can show**, in the order the rider meets it: the picture of the real decoder and its
-colours, how long a picture takes, whether an iPhone accepts the owner's identity and stays
+colours, how long a picture takes, whether an iPhone accepts the identity and stays
 connected, the sound staying on the phone, which joystick way is which, and what the dash itself does
 with the same keys. The app checks the first two before it installs anything.

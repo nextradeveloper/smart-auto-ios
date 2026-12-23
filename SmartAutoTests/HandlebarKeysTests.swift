@@ -447,26 +447,15 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertTrue(DashCarPlay.isOutdated)
     }
 
-    /// Only a key together with the certificate that belongs to it, whatever the files are called.
-    func testDashCarPlayTakesOnlyAWholeIdentity() throws {
-        let key = P256.Signing.PrivateKey()
-        let leaf = Data([0x30, 0x82, 0x01, 0x00]) + key.publicKey.x963Representation
-        let chain = Data([0x30, 0x82, 0x01, 0x00, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02])
-            + key.publicKey.x963Representation
-
-        let identity = try XCTUnwrap(DashCarPlay.Identity(files: [leaf, key.x963Representation, chain]))
-        XCTAssertEqual(identity.files.map(\.name), ["certificate.p7b", "key.pem"])
-        XCTAssertEqual(identity.files[0].data, chain)
-        let pem = String(decoding: identity.files[1].data, as: UTF8.self)
+    /// The app's identity goes to the dash as the two files rx368 reads, and they belong together.
+    func testDashCarPlayBringsItsIdentity() throws {
+        let files = try DashCarPlay.identityFiles()
+        XCTAssertEqual(files.map(\.name), ["certificate.p7b", "key.pem"])
+        XCTAssertEqual(files[0].data, try AccessoryIdentityStore.loadBundledCertificates().chain)
+        let pem = String(decoding: files[1].data, as: UTF8.self)
         XCTAssertTrue(pem.hasPrefix("-----BEGIN PRIVATE KEY-----\n"))
-        XCTAssertEqual(try P256.Signing.PrivateKey(pemRepresentation: pem).rawRepresentation, key.rawRepresentation)
-        XCTAssertNotNil(DashCarPlay.Identity(files: [chain, Data(key.pemRepresentation.utf8)]))
-
-        XCTAssertNil(DashCarPlay.Identity(files: [chain, P256.Signing.PrivateKey().x963Representation]), "another key")
-        XCTAssertNil(DashCarPlay.Identity(files: [leaf, key.x963Representation]), "a certificate alone")
-        XCTAssertNil(DashCarPlay.Identity(files: [chain]), "no key")
-        XCTAssertNil(DashCarPlay.Identity(files: [chain + Data(count: 16_000), key.x963Representation]), "too long for rx368")
-        XCTAssertNil(DashCarPlay.Identity(files: []))
+        let key = try P256.Signing.PrivateKey(pemRepresentation: pem)
+        XCTAssertNotNil(files[0].data.range(of: key.publicKey.x963Representation))
     }
 
     func testDashCarPlayReadsTheSearch() {

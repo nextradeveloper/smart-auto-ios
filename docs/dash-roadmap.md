@@ -78,11 +78,11 @@ the owner of this app chose to port that code). The app brings one build of it, 
 `carplay368/payload/` (`DashCarPlay.build`), and installs it when the rider asks.
 
 - App: `DashCarPlaySetup`, `DashCarPlayView` (Settings › Handlebar buttons › CarPlay on the dash).
-  Check, an 8 s test picture, two questions, the owner's MFi files, find the iPhone, install;
+  Check, an 8 s test picture, two questions, find the iPhone, install;
   update and remove at any time. Removing zt_keyd removes it too. A dash that fails the check, or
   a CarPlay that does not come up, can be sent: `<model>-carplay-<id>.zip`.
-- **The owner brings their own MFi identity** (`certificate.p7b` and its key). The app has none to
-  offer for the dash; without one no iPhone opens CarPlay.
+- The app sends its own MFi identity (`EmbeddedMFiIdentity`) with the install; without one no iPhone
+  opens CarPlay. Whether an iPhone accepts this one is not known yet.
 - Build 1 was checked on a 368G on 2026-12-23: hotspot, Bluetooth chip and decoder answered, but it
   wanted a second video channel, which this dash does not have. Build 2 draws in a free UI channel,
   under the rear camera box.
@@ -108,7 +108,7 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
    on a real 368G.
 3. **Phase B installer** needs a real 150X/350 port scan to confirm 8081, then bench testing before
    any OTA write.
-4. **Phase C** needs the owner's own MFi identity and a try on a real 368G.
+4. **Phase C** needs a try on a real 368G, with an iPhone that accepts the app's MFi identity.
 5. Signing key `C:\Users\PC\.smartauto\ztprof_ed25519.key` is local-only; the user uploads the
    signed `zt_keyd.prof` to Supabase `dash-config`.
 

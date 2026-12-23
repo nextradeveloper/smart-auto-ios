@@ -27469,146 +27469,6 @@
         }
       }
     },
-    "ไฟล์ MFi ของคุณ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your MFi files"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ໄຟລ໌ MFi ຂອງທ່ານ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fail MFi anda"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "您的 MFi 文件"
-          }
-        }
-      }
-    },
-    "ต้องมีไฟล์ MFi ของคุณ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your MFi files are needed"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ຕ້ອງມີໄຟລ໌ MFi ຂອງທ່ານ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fail MFi anda diperlukan"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "需要您的 MFi 文件"
-          }
-        }
-      }
-    },
-    "ไม่มีไฟล์นี้ iPhone จะไม่เปิด CarPlay": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Without them the iPhone won't open CarPlay"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ບໍ່ມີໄຟລ໌ນີ້ iPhone ຈະບໍ່ເປີດ CarPlay"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tanpanya iPhone tidak akan membuka CarPlay"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有此文件，iPhone 不会打开 CarPlay"
-          }
-        }
-      }
-    },
-    "ใช้ไม่ได้ ต้องเป็น certificate.p7b กับ private.x963 ที่คู่กัน": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Can't be used. Choose certificate.p7b and the private.x963 that belongs to it"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ໃຊ້ບໍ່ໄດ້ ຕ້ອງເປັນ certificate.p7b ກັບ private.x963 ທີ່ຄູ່ກັນ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tidak dapat digunakan. Pilih certificate.p7b dan private.x963 yang sepadan"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法使用，请选择相匹配的 certificate.p7b 和 private.x963"
-          }
-        }
-      }
-    },
-    "เลือกไฟล์": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose files"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ເລືອກໄຟລ໌"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pilih fail"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "选择文件"
-          }
-        }
-      }
-    },
     "เปิดบลูทูธบน iPhone แล้วรอสักครู่": {
       "localizations": {
         "en": {
@@ -27693,30 +27553,30 @@
         }
       }
     },
-    "iPhone ไม่รับไฟล์ MFi นี้": {
+    "iPhone ไม่รับใบรับรอง MFi ของแอป": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The iPhone doesn't accept these MFi files"
+            "value": "The iPhone doesn't accept the app's MFi certificate"
           }
         },
         "lo": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone ບໍ່ຮັບໄຟລ໌ MFi ນີ້"
+            "value": "iPhone ບໍ່ຮັບໃບຢັ້ງຢືນ MFi ຂອງແອັບ"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone tidak menerima fail MFi ini"
+            "value": "iPhone tidak menerima sijil MFi aplikasi ini"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone 不接受此 MFi 文件"
+            "value": "iPhone 不接受应用的 MFi 证书"
           }
         }
       }
