@@ -105,7 +105,7 @@ enum DashReports {
     }
 
     /// Whether Supabase is reached the way the phone sends everything now.
-    private static func hasInternet() async -> Bool {
+    static func hasInternet() async -> Bool {
         var request = SupabaseProject.request("storage/v1/status")
         request.timeoutInterval = 5
         request.cachePolicy = .reloadIgnoringLocalCacheData

@@ -228,6 +228,16 @@ final class HandlebarKeysTests: XCTestCase {
                        files[0 ... 2].map { "\(ClusterShell.md5($0.data))  \($0.name)\n" }.joined())
     }
 
+    /// The blind-spot program is sold: it comes from the shop, never with the app.
+    func testBlindSpotFiles() throws {
+        XCTAssertThrowsError(try HandlebarKeysPayload.file("zt_blind", in: .main))
+        let goods = BlindSpotShop.Goods(licence: Data("ZTLIC\n".utf8), program: Data([0x7F, 0x45, 0x4C, 0x46]))
+        let files = try RearCamera.blindSpotFiles(goods)
+        XCTAssertEqual(files.map(\.name), ["zt_blind", "zt_blind.lic", "ztcam_setup.sh", "md5.txt"])
+        XCTAssertEqual(String(decoding: files[3].data, as: UTF8.self),
+                       files[0 ... 1].map { "\(ClusterShell.md5($0.data))  \($0.name)\n" }.joined())
+    }
+
     /// An installed camera is offered again when the app brings other files than it put on the dash.
     func testRearCameraKnowsWhatItInstalled() {
         let defaults = UserDefaults.standard
@@ -248,9 +258,9 @@ final class HandlebarKeysTests: XCTestCase {
 
     /// The rider is told what they can do about it, in words of their own.
     func testRearCameraAdvice() {
-        let causes = ["nocamera", "nopicture", "nodraw", "nostart"].map { RearCamera.advice(for: "FAIL \($0)") }
+        let causes = ["nocamera", "nopicture", "nodraw", "noroom", "nolicence", "nostart"].map { RearCamera.advice(for: "FAIL \($0)") }
         let other = RearCamera.advice(for: "FAIL no room: 3 kB free")
-        XCTAssertEqual(Set(causes + [other]).count, 5)
+        XCTAssertEqual(Set(causes + [other]).count, 7)
         XCTAssertEqual(RearCamera.advice(for: ""), other)
     }
 

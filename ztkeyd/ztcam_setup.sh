@@ -7,7 +7,10 @@
 #                               the rear camera for 8 s. If a step fails, everything is as it was.
 #   sh ztcam_setup.sh show      the 8 s again, of what is installed
 #   sh ztcam_setup.sh status    what is installed, and what it has done until now
-#   sh ztcam_setup.sh remove
+#   sh ztcam_setup.sh blind     adds the blind-spot warning (zt_blind, this dash's zt_blind.lic and md5.txt in
+#                               $SRC) to an installed camera: tries it, shows each of its tabs once and leaves it on
+#   sh ztcam_setup.sh noblind   takes only that away
+#   sh ztcam_setup.sh remove    everything
 #
 # install adds /usr/bin/zt_cam, /usr/lib/zt_dvr.so and /etc/init.d/S98ztcam, and puts
 # "LD_PRELOAD=/usr/lib/zt_dvr.so " in front of the one line of /etc/start_dvr.sh that starts DVR.
@@ -16,12 +19,16 @@
 # not touched. What is seen on the way is printed, for the report. The last line is always
 # "OK <command>" or "FAIL <reason>".
 BIN=/usr/bin/zt_cam
+BLIND=/usr/bin/zt_blind
+LICENCE=/etc/zt_blind.lic
+STOP=/tmp/zt_blind.stop   # S98ztcam: do not start it again
 INIT=/etc/init.d/S98ztcam
 LIB=/usr/lib/zt_dvr.so
 START=/etc/start_dvr.sh
 SRC=${ZT_SRC:-/tmp/ztcam}
 LOG=/tmp/zt_cam_show.log
 KEPT=/etc/zt_cam.log   # what went wrong with the display, also before the last start; written by zt_cam
+SEEN=/etc/zt_blind.log   # what zt_blind did, in numbers; and the part before it, .old
 DVR=/tmp/DVR_Server
 LINE='FRAMEBUFFER=/dev/fb0 DVR &'
 
@@ -32,6 +39,13 @@ stop_daemon() {   # asked to end, zt_cam closes the box first
     for _ in 1 2 3 4 5; do pidof zt_cam > /dev/null || return 0; sleep 1; done
     for p in $(pidof zt_cam); do kill -9 $p; done
 }
+stop_blind() {
+    : > $STOP
+    for p in $(pidof zt_blind); do kill $p; done
+    for _ in 1 2 3 4 5; do pidof zt_blind > /dev/null || return 0; sleep 1; done
+    for p in $(pidof zt_blind); do kill -9 $p; done
+}
+no_blind() { stop_blind; rm -f $BLIND $BLIND.new $LICENCE $LICENCE.new $SEEN $SEEN.old; }
 runs() { "$1" > /dev/null 2>&1; [ $? -eq 2 ]; }   # no command: says how to use it
 camera() { [ -S $DVR ] && pidof DVR > /dev/null || fail "nocamera"; }
 
@@ -83,12 +97,14 @@ system() {
     for p in zt_keyd rx368 worker368 DVR Launcher; do echo "$p $(pidof $p || echo no)"; done
 }
 files() {
-    for f in $BIN $LIB $INIT; do if [ -e $f ]; then echo "$(md5 $f) $f"; else echo "none $f"; fi; done
+    for f in $BIN $LIB $INIT $BLIND; do if [ -e $f ]; then echo "$(md5 $f) $f"; else echo "none $f"; fi; done
     if hooked; then echo "startscript yes"; else echo "startscript no"; fi
     if loaded; then echo "loaded yes"; else echo "loaded no"; fi
     echo "running $(pidof zt_cam || echo no)"
     [ ! -x $BIN ] || $BIN state 2>&1
     [ ! -s $KEPT ] || { echo "kept:"; tail -n 20 $KEPT; }
+    p=$(pidof zt_blind) && { kill -USR1 $p; sleep 1; }   # writes down what it still keeps
+    [ ! -x $BLIND ] || { echo "blind $(pidof zt_blind || echo no)"; $BLIND state 2>&1; cat $SEEN.old $SEEN 2> /dev/null | tail -n 400; }
 }
 layers() { cat /sys/class/disp/disp/attr/sys 2>&1; }
 program() {
@@ -126,6 +142,7 @@ show() {
 undo() {   # reason; "dvr" when it runs with the library by now
     kernel
     echo "== back"
+    no_blind
     stop_daemon
     unhook || echo "cannot change $START back"
     if [ "$2" = dvr ]; then
@@ -148,6 +165,7 @@ install)
     hookable
     pidof zt_keyd > /dev/null || fail "nokeyd"
     trap '' HUP   # to the end, also when the phone goes away: DVR is not left stopped
+    stop_blind   # started again by $INIT; one that does not fit the new library finds nothing to do
     stop_daemon
     cp $SRC/zt_cam $BIN.new && chmod 755 $BIN.new && runs $BIN.new && mv -f $BIN.new $BIN || undo "cannot install $BIN"
     cp $SRC/zt_dvr.so $LIB.new && chmod 755 $LIB.new && [ "$(md5 $LIB.new)" = "$(md5 $SRC/zt_dvr.so)" ] &&
@@ -172,6 +190,7 @@ show)
     camera
     loaded || fail "nohook"
     trap '' HUP   # zt_cam is started again, also when the phone goes away
+    stop_blind
     stop_daemon
     show; shown=$?
     $INIT start
@@ -187,7 +206,44 @@ status)
     echo "OK status"
     ;;
 
+blind)
+    for f in zt_blind zt_blind.lic md5.txt; do [ -s $SRC/$f ] || fail "$SRC/$f missing"; done
+    for f in zt_blind zt_blind.lic; do
+        [ "$(md5 $SRC/$f)" = "$(awk -v f=$f '$2 == f { print $1 }' $SRC/md5.txt)" ] || fail "$f damaged in transfer"
+    done
+    system
+    echo "== before"; files; df -k /usr | tail -n 1; layers
+    camera
+    loaded && [ -x $INIT ] || fail "nohook"
+    trap '' HUP
+    stop_blind
+    why=
+    cp $SRC/zt_blind $BLIND.new && chmod 755 $BLIND.new && runs $BLIND.new && mv -f $BLIND.new $BLIND &&
+        cp $SRC/zt_blind.lic $LICENCE.new && [ -s $LICENCE.new ] && mv -f $LICENCE.new $LICENCE || why=noroom
+    [ -n "$why" ] || { $BLIND test; case $? in 0) ;; 6) why=nolicence ;; *) why=nopicture ;; esac; }
+    [ -n "$why" ] || { $BLIND demo & sleep 1; echo "== during"; layers; wait $!; } || why=nodraw
+    stop_daemon
+    [ -z "$why" ] || no_blind
+    $INIT start
+    sleep 2
+    [ -n "$why" ] || pidof zt_blind > /dev/null || { why=ended; no_blind; }
+    sync
+    echo "== now"; files
+    kernel
+    rm -rf $SRC
+    [ -z "$why" ] || fail $why
+    echo "OK blind"
+    ;;
+
+noblind)
+    no_blind
+    sync
+    [ -e $BLIND ] && fail "could not remove everything"
+    echo "OK noblind"
+    ;;
+
 remove)
+    no_blind
     stop_daemon
     [ ! -x $BIN ] || $BIN close > /dev/null 2>&1
     unhook
@@ -199,7 +255,7 @@ remove)
     ;;
 
 *)
-    echo "usage: sh $0 install|show|status|remove"
+    echo "usage: sh $0 install|show|status|blind|noblind|remove"
     exit 2
     ;;
 esac

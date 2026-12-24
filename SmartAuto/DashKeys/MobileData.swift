@@ -24,9 +24,11 @@ enum MobileData {
     /// The bytes of the request; the server closes the connection after its answer.
     static func message(for request: URLRequest, body: Data) -> Data? {
         guard let url = request.url, let host = url.host,
-              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return nil }
-        var head = "\(request.httpMethod ?? "GET") \(path.isEmpty ? "/" : path) HTTP/1.1\r\nHost: \(host)\r\n"
+        let path = parts.percentEncodedPath
+        let query = parts.percentEncodedQuery.map { "?" + $0 } ?? ""
+        var head = "\(request.httpMethod ?? "GET") \(path.isEmpty ? "/" : path)\(query) HTTP/1.1\r\nHost: \(host)\r\n"
         for (name, value) in (request.allHTTPHeaderFields ?? [:]).sorted(by: { $0.key < $1.key }) {
             head += "\(name): \(value)\r\n"
         }
@@ -34,13 +36,39 @@ enum MobileData {
         return Data(head.utf8) + body
     }
 
-    /// The status and the body of a whole answer; nil if it is not one.
+    /// The status and the body of a whole answer; nil if it is not one, or ends too early.
     static func parse(_ answer: Data) -> (status: Int, body: Data)? {
         guard let end = answer.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         let head = String(decoding: answer[answer.startIndex ..< end.lowerBound], as: UTF8.self)
         let words = (head.components(separatedBy: "\r\n").first ?? "").split(separator: " ")
         guard words.count >= 2, words[0].hasPrefix("HTTP/1"), let status = Int(words[1]) else { return nil }
-        return (status, Data(answer[end.upperBound...]))
+        var body = Data(answer[end.upperBound...])
+        for line in head.components(separatedBy: "\r\n").dropFirst() {
+            let field = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            guard field.count == 2 else { continue }
+            if field[0] == "transfer-encoding", field[1] == "chunked" {
+                guard let whole = joined(body) else { return nil }
+                body = whole
+            } else if field[0] == "content-length", let length = Int(field[1]), body.count < length {
+                return nil
+            }
+        }
+        return (status, body)
+    }
+
+    /// The body that came in chunks; nil when the last one is missing.
+    private static func joined(_ chunks: Data) -> Data? {
+        var body = Data()
+        var at = chunks.startIndex
+        while let line = chunks.range(of: Data("\r\n".utf8), in: at ..< chunks.endIndex) {
+            let size = String(decoding: chunks[at ..< line.lowerBound], as: UTF8.self).prefix { $0 != ";" }
+            guard let count = Int(size.trimmingCharacters(in: .whitespaces), radix: 16), count >= 0 else { return nil }
+            if count == 0 { return body }
+            guard chunks.endIndex - line.upperBound >= count + 2 else { return nil }
+            body += chunks[line.upperBound ..< line.upperBound + count]
+            at = line.upperBound + count + 2
+        }
+        return nil
     }
 
     /// Everything here runs on `queue`.

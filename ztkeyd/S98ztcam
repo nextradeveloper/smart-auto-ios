@@ -2,16 +2,29 @@
 # Rear camera while a turn signal is on, for Smart Auto (zt_cam). Installed and
 # removed by ztcam_setup.sh (the Smart Auto app runs it). Returns at once, so it
 # never holds up the boot. zt_cam waits by itself for zt_keyd, which tells it
-# when a signal is on; see the top of zt_cam.c.
+# when a signal is on; see the top of zt_cam.c. If the rider also has the blind-spot
+# warning (zt_blind), that is started too, and again should it ever crash.
 BIN=/usr/bin/zt_cam
+BLIND=/usr/bin/zt_blind
+STOP=/tmp/zt_blind.stop
 
 case "$1" in
     start)
         [ -x $BIN ] || exit 0
         $BIN auto > /dev/null 2>&1 < /dev/null &
+        [ -x $BLIND ] || exit 0
+        rm -f $STOP
+        (
+            trap '' HUP
+            while [ -x $BLIND ] && [ ! -e $STOP ]; do
+                $BLIND auto && break
+                sleep 5
+            done
+        ) > /dev/null 2>&1 < /dev/null &
         ;;
     stop)
-        for p in $(pidof zt_cam); do kill $p; done
+        : > $STOP
+        for p in $(pidof zt_cam zt_blind); do kill $p; done
         ;;
 esac
 exit 0
