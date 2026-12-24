@@ -32,8 +32,10 @@ Done this round (not yet compiled — no local Swift toolchain, CI is the only c
   question, and what was not seen is taken off again. The rider can send `<model>-cam-<id>.zip` from
   every state. Three tries on a 368G: full screen in one theme with the sides swapped (2026-12-23),
   nothing (the Launcher keeps telling DVR to stop showing), and nothing again on 2026-12-24 with the
-  mirrored box in a layer of its own, without a report. The way through the app is new since;
-  **the box has not been seen on a bike yet.**
+  mirrored box in a layer of its own. The fourth, later that day, sent a report: DVR ended at the
+  first rear picture, because the bike's kernel (`buffer_prepare`) writes the camera's address over
+  the lower half of the one `VIDIOC_DQBUF` answers. The library now takes the address DVR gives with
+  `VIDIOC_QBUF`, and checks it first. **The box has not been seen on a bike yet.**
 - **Reports from beside the bike**: its Wi-Fi has no internet, so `DashReports` sends over mobile
   data there (`MobileData`), and what still waits goes out when the app is next opened.
 - The turn-signal-left-on chime was dropped at the owner's wish.
@@ -47,7 +49,9 @@ signals, TURN parsing and the rear camera's files and answers — these run in C
 Rear camera on turn signal (`tools/zt_cam` in the Zontes repo): `zt_dvr.c`, loaded into the dash's
 DVR, draws the rear picture in a layer of its own; `zt_cam.c` follows `TURN` and says until when.
 `test_zt_cam.py` builds both and passes in the VM with the bike's DVR: the box, faults of the
-display and memory, signals, try, install, remove, and the pictures against numpy and ffmpeg.
+display and memory, signals, try, install, remove, and the pictures against numpy and ffmpeg. The
+stand-in kernel spoils the picture's address as the bike's does; with it the old library ended DVR
+in the VM just as on the bike.
 See `docs/dash-button-compatibility.md`.
 
 ## Phase B — reaching more models
