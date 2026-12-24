@@ -3,6 +3,7 @@
  */
 #include "c703_rtsp.h"
 #include "c703_audio.h"
+#include "c703_trace.h"
 #include <plist/plist.h>
 #include <sodium.h>
 #include <stdio.h>
@@ -18,12 +19,16 @@ static bool ascii_equal(const char *a, const char *b, size_t n) {
     return true;
 }
 
-static bool decimal(const char *p, uint32_t max, uint32_t *result) {
+struct text { const char *p; size_t n; };
+
+static bool named(struct text t, const char *name) { return ascii_equal(t.p, name, t.n); }
+
+static bool decimal(struct text t, uint32_t max, uint32_t *result) {
     uint32_t value = 0;
-    if (!*p) return false;
-    for (; *p; ++p) {
-        if (*p < '0' || *p > '9') return false;
-        uint32_t digit = (uint32_t)(*p - '0');
+    if (!t.n) return false;
+    for (size_t i = 0; i < t.n; ++i) {
+        if (t.p[i] < '0' || t.p[i] > '9') return false;
+        uint32_t digit = (uint32_t)(t.p[i] - '0');
         if (digit > max || value > (max - digit) / 10u) return false;
         value = value * 10u + digit;
     }
@@ -31,73 +36,81 @@ static bool decimal(const char *p, uint32_t max, uint32_t *result) {
     return true;
 }
 
-static bool split_header(struct c703_rtsp_parser *s) {
-    char *data = (char *)s->header;
-    data[s->h_used - 2] = 0; /* last blank CRLF */
-    for (size_t i = 0; i < s->h_used - 2; ++i) {
-        unsigned char c = s->header[i];
-        if ((c < ' ' && c != '\r' && c != '\n' && c != '\t') || c >= 127) return false;
-        if (c == '\r' && s->header[i + 1] != '\n') return false;
-        if (c == '\n' && (!i || s->header[i - 1] != '\r')) return false;
-    }
-    char *line_end = strstr(data, "\r\n");
-    if (!line_end) return false;
-    *line_end = 0;
-    char *target = strchr(data, ' ');
-    if (!target) return false;
-    *target++ = 0;
-    char *protocol = strchr(target, ' ');
-    if (!protocol || protocol == target) return false;
-    *protocol++ = 0;
+static struct text cut_line(const char **at, const char *end) {
+    const char *start = *at, *stop = memchr(start, '\n', (size_t)(end - start));
+    *at = stop ? stop + 1 : end;
+    if (!stop) stop = end;
+    if (stop > start && stop[-1] == '\r') --stop;
+    return (struct text){start, (size_t)(stop - start)};
+}
+
+static struct text cut_word(struct text *line) {
+    const char *stop = memchr(line->p, ' ', line->n);
+    const struct text word = {line->p, stop ? (size_t)(stop - line->p) : line->n};
+    const size_t used = stop ? word.n + 1 : word.n;
+    line->p += used;
+    line->n -= used;
+    return word;
+}
+
+static bool is_protocol(struct text t) {
+    return t.n > 5 && (!memcmp(t.p, "RTSP/", 5) || !memcmp(t.p, "HTTP/", 5));
+}
+
+/* What keeps a header from being understood, or NULL. */
+static const char *split_header(struct c703_rtsp_parser *s) {
+    const char *at = (const char *)s->header, *const end = at + s->h_used - 4;  /* before the empty line */
     struct c703_rtsp_request req = {.body = s->body};
-    if (s->allow_response && (!strcmp(data, "RTSP/1.0") || !strcmp(data, "HTTP/1.1"))) {
-        req.response = true;
-        req.rtsp = data[0] == 'R';
+    struct text line = cut_line(&at, end), first = cut_word(&line);
+    if (s->allow_response && is_protocol(first)) {
         uint32_t status;
-        if (strlen(target) != 3 || !decimal(target, 599, &status) || status < 100) return false;
+        if (!decimal(cut_word(&line), 599, &status) || status < 100) return "status";
+        req.response = true;
+        req.rtsp = first.p[0] == 'R';
         req.status = status;
     } else {
-        size_t method_n = strlen(data), target_n = strlen(target);
-        if (!method_n || method_n >= sizeof(req.method) || target_n >= sizeof(req.target))
-            return false;
-        for (size_t i = 0; i < method_n; ++i)
-            if (data[i] < 'A' || data[i] > 'Z') { if (data[i] != '_') return false; }
-        if (strchr(target, '\t')) return false;
-        if (!strcmp(protocol, "RTSP/1.0")) req.rtsp = true;
-        else if (strcmp(protocol, "HTTP/1.1")) return false;
-        memcpy(req.method, data, method_n + 1);
-        memcpy(req.target, target, target_n + 1);
+        const struct text target = cut_word(&line);
+        if (!first.n || first.n >= sizeof(req.method)) return "method";
+        for (size_t i = 0; i < first.n; ++i)
+            if ((first.p[i] < 'A' || first.p[i] > 'Z') && first.p[i] != '_') return "method";
+        if (!target.n || target.n >= sizeof(req.target)) return "target";
+        for (size_t i = 0; i < target.n; ++i)
+            if ((unsigned char)target.p[i] < ' ') return "target";
+        if (!is_protocol(line)) return "protocol";
+        req.rtsp = line.p[0] == 'R';
+        memcpy(req.method, first.p, first.n);
+        memcpy(req.target, target.p, target.n);
     }
-    bool cseq = false, length = false;
-    for (char *line = line_end + 2; *line; line = line_end + 2) {
-        line_end = strstr(line, "\r\n");
-        if (!line_end) return false;
-        *line_end = 0;
-        char *colon = strchr(line, ':');
-        if (!colon || colon == line) return false;
-        for (char *p = line; p < colon; ++p)
-            if (!(('A' <= *p && *p <= 'Z') || ('a' <= *p && *p <= 'z') ||
-                  ('0' <= *p && *p <= '9') || *p == '-')) return false;
-        char *value = colon + 1, *end = line_end;
-        while (*value == ' ' || *value == '\t') ++value;
-        while (end > value && (end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
-        size_t name_n = (size_t)(colon - line);
-        if (ascii_equal(line, "transfer-encoding", name_n)) return false;
-        if (ascii_equal(line, "cseq", name_n)) {
-            if (cseq || !decimal(value, UINT32_MAX, &req.cseq)) return false;
-            cseq = true;
-        } else if (ascii_equal(line, "content-length", name_n)) {
-            uint32_t n = 0;
-            if (length || !decimal(value, C703_RTSP_BODY, &n) || n > s->capacity) return false;
-            req.length = n;
-            length = true;
+    bool sized = false;
+    uint32_t size = 0;
+    while (at < end) {
+        line = cut_line(&at, end);
+        const char *colon = memchr(line.p, ':', line.n);
+        if (!colon) continue;
+        const struct text name = {line.p, (size_t)(colon - line.p)};
+        struct text value = {colon + 1, line.n - name.n - 1};
+        while (value.n && (*value.p == ' ' || *value.p == '\t')) { ++value.p; --value.n; }
+        while (value.n && (value.p[value.n - 1] == ' ' || value.p[value.n - 1] == '\t')) --value.n;
+        uint32_t n = 0;
+        if (named(name, "transfer-encoding")) return "encoding";
+        if (named(name, "content-length")) {
+            if (!decimal(value, C703_RTSP_SKIP, &n) || (sized && n != size)) return "length";
+            size = n;
+            sized = true;
+        } else if (named(name, "cseq") && decimal(value, UINT32_MAX, &n)) {
+            req.cseq = n;
+            req.sequenced = true;
         }
     }
-    /* The iPhone's event-channel HID acknowledgements omit CSeq.
-     * Requests still need it so their replies can echo the sequence. */
-    if (req.rtsp && !req.response && !cseq) return false;
+    if (size > s->capacity) req.skipped = size;
+    else req.length = size;
     s->request = req;
-    return true;
+    return NULL;
+}
+
+bool c703_rtsp_path(const struct c703_rtsp_request *r, const char *path) {
+    const size_t used = strcspn(r->target, "?#"), n = strlen(path);
+    return used >= n && ascii_equal(r->target + used - n, path, n);
 }
 
 int c703_rtsp_init(struct c703_rtsp_parser *s, uint8_t *body, size_t cap) {
@@ -109,31 +122,35 @@ int c703_rtsp_init(struct c703_rtsp_parser *s, uint8_t *body, size_t cap) {
 int c703_rtsp_feed(struct c703_rtsp_parser *s, const uint8_t *p, size_t n,
                     c703_rtsp_request_fn handle, void *context) {
     if (!s || s->failed || !s->body || (!p && n) || !handle) return C703_AP_INVALID;
+    const char *why;
     while (n) {
         if (!s->ready) {
             s->header[s->h_used++] = *p++;
             --n;
             if (s->h_used >= 4 && !memcmp(s->header + s->h_used - 4, "\r\n\r\n", 4)) {
-                if (!split_header(s)) goto invalid;
+                if ((why = split_header(s))) goto invalid;
                 s->ready = true;
             } else {
+                why = "header size";
                 if (s->h_used == sizeof(s->header)) goto invalid;
                 continue;
             }
         }
-        size_t take = s->request.length - s->b_used;
+        const size_t size = s->request.length + s->request.skipped;     /* one of them is 0 */
+        size_t take = size - s->b_used;
         if (take > n) take = n;
-        if (take) memcpy(s->body + s->b_used, p, take);
+        if (take && !s->request.skipped) memcpy(s->body + s->b_used, p, take);
         p += take; n -= take; s->b_used += take;
-        if (s->b_used != s->request.length) continue;
+        if (s->b_used != size) continue;
         int rc = handle(context, &s->request);
-        sodium_memzero(s->body, s->b_used);
+        sodium_memzero(s->body, s->request.length);
         s->b_used = s->h_used = 0;
         s->ready = false;
         if (rc) { s->failed = true; return C703_AP_SINK; }
     }
     return 0;
 invalid:
+    trace("AIR request refused: %s", why);
     s->failed = true;
     return C703_AP_INVALID;
 }
@@ -165,8 +182,8 @@ static bool number(plist_t node, uint64_t *out) {
     return true;
 }
 
-static bool used_data_id(const struct c703_rtsp_session *s, uint64_t id) {
-    if ((s->screen && s->screen_id == id) || (s->tunnel && s->tunnel_seed == id)) return true;
+/* A sound stream must not begin again under the keys of an earlier one. */
+static bool used_audio_id(const struct c703_rtsp_session *s, uint64_t id) {
     for (size_t i = 0; i < s->audio_count; ++i)
         if (s->audio_ids[i] == id) return true;
     return false;
@@ -250,173 +267,186 @@ static bool bplist_header_ok(const uint8_t *p, size_t n) {
     return plist_node_ok(&b, root, 0);
 }
 
-static unsigned setup(struct c703_rtsp_session *s, const struct c703_rtsp_request *req,
-                      plist_t response) {
+static plist_t body_dict(const struct c703_rtsp_request *r) {
     plist_t root = NULL;
-    if (!bplist_header_ok(req->body, req->length) ||
-        plist_from_bin((const char *)req->body, (uint32_t)req->length, &root) ||
-        plist_get_node_type(root) != PLIST_DICT) {
-        plist_free(root);
-        return 400;
-    }
-    unsigned status = 400;
-    plist_t streams = plist_dict_get_item(root, "streams");
-    if (!streams) {
-        if (s->base) { status = 455; goto done; }
-        plist_t timing = plist_dict_get_item(root, "timingPort");
+    if (bplist_header_ok(r->body, r->length) && !plist_from_bin((const char *)r->body, (uint32_t)r->length, &root) &&
+        plist_get_node_type(root) == PLIST_DICT) return root;
+    plist_free(root);
+    return NULL;
+}
+
+/* The session itself: the ports for its clock, its events and its sign of life. Said again on the
+ * same connection it is an update of what was agreed: the same answer. */
+static unsigned setup_session(struct c703_rtsp_session *s, plist_t root, plist_t response) {
+    if (!s->base) {
         uint64_t timing_port = 0, flag = 0;
         uint8_t flag_bool = 0;
-        if (timing && (!number(timing, &timing_port) || timing_port > UINT16_MAX)) goto done;
+        if (!number(plist_dict_get_item(root, "timingPort"), &timing_port) || timing_port > UINT16_MAX) timing_port = 0;
         plist_t keep = plist_dict_get_item(root, "keepAliveLowPower");
         if (plist_get_node_type(keep) == PLIST_BOOLEAN) plist_get_bool_val(keep, &flag_bool);
-        else if (keep && (!number(keep, &flag) || flag > 1)) goto done;
+        else if (!number(keep, &flag)) flag = 0;
         const bool keepalive = flag_bool || flag;
         struct c703_rtsp_ports ports = {0};
         if (s->ops->open_base(s->context, (uint16_t)timing_port, keepalive, &ports) ||
             (timing_port && !ports.timing) || !ports.event || (keepalive && !ports.keepalive)) {
-            status = 503;
             c703_rtsp_close(s);
-            goto done;
+            return 503;
         }
+        s->ports = ports;
         s->base = true;
-        plist_dict_set_item(response, "timingPort", plist_new_uint(ports.timing));
-        plist_dict_set_item(response, "eventPort", plist_new_uint(ports.event));
-        if (keepalive) plist_dict_set_item(response, "keepAlivePort", plist_new_uint(ports.keepalive));
-        plist_dict_set_item(response, "enabledFeatures", plist_new_array());
-        status = 200;
-    } else {
-        if (!s->base) { status = 455; goto done; }
-        if (plist_get_node_type(streams) != PLIST_ARRAY || plist_array_get_size(streams) > 16u)
-            goto done;
-        bool screen = false, tunnel = false, tunnel_has_connection = false;
-        uint64_t stream_id = 0, tunnel_seed = 0, tunnel_connection = 0, audio_id = 0;
-        unsigned audio_rate = 0;
-        for (uint32_t i = 0; i < plist_array_get_size(streams); ++i) {
-            plist_t entry = plist_array_get_item(streams, i);
-            uint64_t type = 0;
-            if (plist_get_node_type(entry) != PLIST_DICT ||
-                !number(plist_dict_get_item(entry, "type"), &type)) goto done;
-            if (type == C703_RTSP_MAIN_SCREEN) {
-                if (screen || !number(plist_dict_get_item(entry, "streamConnectionID"), &stream_id))
-                    goto done;
-                screen = true;
-            } else if (type == C703_AUDIO_MAIN) {
-                const unsigned rate = audio_sample_rate(s, entry);
-                if (!rate) continue;
-                if (audio_rate || !number(plist_dict_get_item(entry, "streamConnectionID"), &audio_id))
-                    goto done;
-                audio_rate = rate;
-            } else if (type == C703_RTSP_DATA_STREAM && s->tunnel_enabled && s->ops->open_tunnel) {
-                uint64_t uuid_size = 0;
-                const char *uuid = plist_get_string_ptr(plist_dict_get_item(entry, "clientTypeUUID"),
-                                                        &uuid_size);
-                static const char iap_uuid[] = "e9459fd0-bcad-4c45-820f-1e72447ef2f2";
-                if (!uuid || uuid_size != sizeof(iap_uuid) - 1 || !ascii_equal(uuid, iap_uuid, (size_t)uuid_size))
-                    continue;
-                if (tunnel || !number(plist_dict_get_item(entry, "seed"), &tunnel_seed)) goto done;
-                plist_t connection = plist_dict_get_item(entry, "streamConnectionID");
-                if (connection && !number(connection, &tunnel_connection)) goto done;
-                tunnel_has_connection = connection != NULL;
-                tunnel = true;
-            }
-        }
-        if ((screen && s->screen) || (tunnel && s->tunnel) || (audio_rate && s->audio)) {
-            status = 455;
-            goto done;
-        }
-        /* All data streams use the same HKDF labels with different IDs and
-         * independent nonce state. Keep retired audio IDs for this session. */
-        if ((screen && used_data_id(s, stream_id)) || (tunnel && used_data_id(s, tunnel_seed)) ||
-            (audio_rate && used_data_id(s, audio_id)) ||
-            (screen && tunnel && stream_id == tunnel_seed) ||
-            (audio_rate && ((screen && audio_id == stream_id) || (tunnel && audio_id == tunnel_seed))))
-            goto done;
-        plist_t reply = plist_new_array();
-        plist_dict_set_item(response, "streams", reply);
-        if (screen) {
-            uint8_t key[C703_AP_KEY];
-            uint16_t port = 0;
-            int rc = c703_pv_screen_key(s->pair, stream_id, key);
-            if (!rc) rc = s->ops->open_screen(s->context, key, &port);
-            sodium_memzero(key, sizeof(key));
-            if (rc || !port) {
-                status = 503;
-                c703_rtsp_close(s);
-                goto done;
-            }
-            s->screen = true;
-            s->screen_id = stream_id;
-            plist_t accepted = plist_new_dict();
-            plist_dict_set_item(accepted, "type", plist_new_uint(C703_RTSP_MAIN_SCREEN));
-            plist_dict_set_item(accepted, "dataPort", plist_new_uint(port));
-            plist_array_append_item(reply, accepted);
-        }
-        if (tunnel) {
-            uint16_t port = 0;
-            if (s->ops->open_tunnel(s->context, &port) || !port) {
-                status = 503;
-                c703_rtsp_close(s);
-                goto done;
-            }
-            s->tunnel = true;
-            s->tunnel_seed = tunnel_seed;
-            plist_t accepted = plist_new_dict();
-            plist_dict_set_item(accepted, "type", plist_new_uint(C703_RTSP_DATA_STREAM));
-            plist_dict_set_item(accepted, "streamID", plist_new_uint(1));
-            plist_dict_set_item(accepted, "dataPort", plist_new_uint(port));
-            if (tunnel_has_connection)
-                plist_dict_set_item(accepted, "streamConnectionID", plist_new_uint(tunnel_connection));
-            plist_array_append_item(reply, accepted);
-        }
-        if (audio_rate && s->audio_count < sizeof(s->audio_ids) / sizeof(*s->audio_ids)) {
-            uint8_t key[C703_AP_KEY];
-            uint16_t data = 0, control = 0;
-            int rc = c703_pv_screen_key(s->pair, audio_id, key);
-            if (!rc) rc = s->audio_ops->open(s->audio_context, key, audio_rate, &data, &control);
-            sodium_memzero(key, sizeof(key));
-            if (!rc && data && control) {
-                s->audio = true;
-                s->audio_ids[s->audio_count++] = audio_id;
-                plist_t accepted = plist_new_dict();
-                plist_dict_set_item(accepted, "type", plist_new_uint(C703_AUDIO_MAIN));
-                plist_dict_set_item(accepted, "dataPort", plist_new_uint(data));
-                plist_dict_set_item(accepted, "controlPort", plist_new_uint(control));
-                plist_dict_set_item(accepted, "streamConnectionID", plist_new_uint(audio_id));
-                plist_array_append_item(reply, accepted);
-            } else if (!rc) {
-                s->audio_ops->close(s->audio_context);
-            }
-        }
-        status = 200;
     }
-done:
+    plist_dict_set_item(response, "timingPort", plist_new_uint(s->ports.timing));
+    plist_dict_set_item(response, "eventPort", plist_new_uint(s->ports.event));
+    if (s->ports.keepalive) plist_dict_set_item(response, "keepAlivePort", plist_new_uint(s->ports.keepalive));
+    /* Without "iAPChannel" an iPhone opens no iAP2 stream here, and iAP2 stays on Bluetooth. */
+    plist_t features = plist_new_array();
+    if (s->tunnel_enabled && s->ops->open_tunnel) plist_array_append_item(features, plist_new_string("iAPChannel"));
+    plist_array_append_item(features, plist_new_string("viewAreas"));
+    plist_dict_set_item(response, "enabledFeatures", features);
+    return 200;
+}
+
+static unsigned open_screen(struct c703_rtsp_session *s, uint64_t id, plist_t reply) {
+    uint8_t key[C703_AP_KEY];
+    uint16_t port = 0;
+    if (s->screen && s->ops->close_screen) s->ops->close_screen(s->context);
+    s->screen = false;
+    int rc = c703_pv_screen_key(s->pair, id, key);
+    if (!rc) rc = s->ops->open_screen(s->context, key, &port);
+    sodium_memzero(key, sizeof(key));
+    if (rc || !port) return 503;
+    s->screen = true;
+    ++s->screens;
+    plist_t accepted = plist_new_dict();
+    plist_dict_set_item(accepted, "type", plist_new_uint(C703_RTSP_MAIN_SCREEN));
+    plist_dict_set_item(accepted, "dataPort", plist_new_uint(port));
+    plist_array_append_item(reply, accepted);
+    return 200;
+}
+
+static unsigned open_tunnel(struct c703_rtsp_session *s, uint64_t seed, plist_t connection, plist_t reply) {
+    uint16_t port = 0;
+    if (s->ops->open_tunnel(s->context, &port) || !port) return 503;
+    s->tunnel = true;
+    s->tunnel_seed = seed;
+    ++s->tunnels;
+    plist_t accepted = plist_new_dict();
+    plist_dict_set_item(accepted, "type", plist_new_uint(C703_RTSP_DATA_STREAM));
+    plist_dict_set_item(accepted, "streamID", plist_new_uint(1));
+    plist_dict_set_item(accepted, "dataPort", plist_new_uint(port));
+    if (connection) plist_dict_set_item(accepted, "streamConnectionID", plist_copy(connection));
+    plist_array_append_item(reply, accepted);
+    return 200;
+}
+
+static void open_audio(struct c703_rtsp_session *s, uint64_t id, unsigned rate, plist_t reply) {
+    uint8_t key[C703_AP_KEY];
+    uint16_t data = 0, control = 0;
+    int rc = c703_pv_screen_key(s->pair, id, key);
+    if (!rc) rc = s->audio_ops->open(s->audio_context, key, rate, &data, &control);
+    sodium_memzero(key, sizeof(key));
+    if (!rc && data && control) {
+        s->audio = true;
+        s->audio_ids[s->audio_count++] = id;
+        plist_t accepted = plist_new_dict();
+        plist_dict_set_item(accepted, "type", plist_new_uint(C703_AUDIO_MAIN));
+        plist_dict_set_item(accepted, "dataPort", plist_new_uint(data));
+        plist_dict_set_item(accepted, "controlPort", plist_new_uint(control));
+        plist_dict_set_item(accepted, "streamConnectionID", plist_new_uint(id));
+        plist_array_append_item(reply, accepted);
+    } else if (!rc) {
+        s->audio_ops->close(s->audio_context);
+    }
+}
+
+/* The iAP2 stream, by its name; other data streams are not for this dash. */
+static bool is_iap2(plist_t entry) {
+    static const char iap_uuid[] = "e9459fd0-bcad-4c45-820f-1e72447ef2f2";
+    uint64_t size = 0;
+    const char *uuid = plist_get_string_ptr(plist_dict_get_item(entry, "clientTypeUUID"), &size);
+    return uuid && size == sizeof(iap_uuid) - 1 && ascii_equal(uuid, iap_uuid, (size_t)size);
+}
+
+/* What cannot be opened is left out of the answer; the phone goes on without it. */
+static unsigned setup_streams(struct c703_rtsp_session *s, plist_t streams, plist_t response) {
+    if (!s->base) return 455;
+    if (plist_get_node_type(streams) != PLIST_ARRAY) return 400;
+    plist_t reply = plist_new_array();
+    plist_dict_set_item(response, "streams", reply);
+    unsigned status = 200;
+    for (uint32_t i = 0; status == 200 && i < plist_array_get_size(streams); ++i) {
+        plist_t entry = plist_array_get_item(streams, i);
+        uint64_t type = 0, id = 0;
+        if (plist_get_node_type(entry) != PLIST_DICT || !number(plist_dict_get_item(entry, "type"), &type)) continue;
+        plist_t connection = plist_dict_get_item(entry, "streamConnectionID");
+        const bool has_id = number(connection, &id);
+        if (type == C703_RTSP_MAIN_SCREEN && has_id) {
+            status = open_screen(s, id, reply);
+        } else if (type == C703_RTSP_DATA_STREAM && s->tunnel_enabled && s->ops->open_tunnel && is_iap2(entry)) {
+            uint64_t seed;
+            if (number(plist_dict_get_item(entry, "seed"), &seed))
+                status = open_tunnel(s, seed, has_id ? connection : NULL, reply);
+        } else if (type == C703_AUDIO_MAIN && has_id) {
+            const unsigned rate = audio_sample_rate(s, entry);
+            if (rate && !s->audio && !used_audio_id(s, id) &&
+                s->audio_count < sizeof(s->audio_ids) / sizeof(*s->audio_ids)) open_audio(s, id, rate, reply);
+        }
+        trace("AIR stream %u of the phone, %u in the answer", (unsigned)type, plist_array_get_size(reply));
+    }
+    if (status == 503) c703_rtsp_close(s);
+    return status;
+}
+
+static unsigned setup(struct c703_rtsp_session *s, const struct c703_rtsp_request *req, plist_t response) {
+    plist_t root = body_dict(req);
+    if (!root) return 400;
+    plist_t streams = plist_dict_get_item(root, "streams");
+    const unsigned status = streams ? setup_streams(s, streams, response) : setup_session(s, root, response);
     plist_free(root);
     return status;
 }
 
-static bool auxiliary_teardown(const struct c703_rtsp_request *request, bool *main_audio) {
-    *main_audio = false;
-    if (!bplist_header_ok(request->body, request->length)) return false;
-    plist_t root = NULL;
-    if (plist_from_bin((const char *)request->body, (uint32_t)request->length, &root)) return false;
-    plist_t streams = plist_dict_get_item(root, "streams");
+/* The phone ends what it names. If it names no stream, the session. */
+static void teardown(struct c703_rtsp_session *s, const struct c703_rtsp_request *r) {
+    plist_t root = body_dict(r), streams = plist_dict_get_item(root, "streams");
     const uint32_t count = plist_get_node_type(streams) == PLIST_ARRAY ? plist_array_get_size(streams) : 0;
-    /* Alternate audio and type-130 streams other than iAP2 streamID 1
-     * can be removed without ending the primary projection session. */
-    bool auxiliary_only = count > 0;
+    unsigned known = 0;
     for (uint32_t i = 0; i < count; ++i) {
-        uint64_t type = 0;
+        uint64_t type = 0, id = 1;
         plist_t entry = plist_array_get_item(streams, i);
-        if (!number(plist_dict_get_item(entry, "type"), &type)) auxiliary_only = false;
+        if (plist_get_node_type(entry) != PLIST_DICT || !number(plist_dict_get_item(entry, "type"), &type)) continue;
+        ++known;
+        trace("AIR the phone ends stream %u", (unsigned)type);
+        if (type == C703_RTSP_MAIN_SCREEN && s->screen) {
+            if (s->ops->close_screen) s->ops->close_screen(s->context);
+            s->screen = false;
+        } else if (type == C703_AUDIO_MAIN) c703_rtsp_stop_audio(s);
         else if (type == C703_RTSP_DATA_STREAM) {
-            uint64_t id;
-            if (!number(plist_dict_get_item(entry, "streamID"), &id) || id == 1u)
-                auxiliary_only = false;
-        } else if (type != C703_AUDIO_MAIN && type != 101u) auxiliary_only = false;
-        if (type == C703_AUDIO_MAIN) *main_audio = true;
+            /* Only the first of them is iAP2. */
+            (void)number(plist_dict_get_item(entry, "streamID"), &id);
+            if (id == 1) s->tunnel = false;
+        }
     }
     plist_free(root);
-    return auxiliary_only;
+    if (known) return;
+    s->teardown = true;
+    c703_rtsp_close(s);
+}
+
+/* What the phone tells the car. Everything is taken note of; one thing matters here: iAP2 leaves
+ * Bluetooth. The names are for the log. */
+static void command(struct c703_rtsp_session *s, const struct c703_rtsp_request *r) {
+    static const char *const known[] = {"modesChanged", "disableBluetooth", "requestUI", "duckAudio", "unduckAudio",
+                                        "hidSetInputMode", "updateVehicleInformation", "iAPSendMessage", "flushAudio"};
+    plist_t root = body_dict(r);
+    uint64_t size = 0;
+    const char *type = plist_get_string_ptr(plist_dict_get_item(root, "type"), &size);
+    s->command = "another";
+    for (size_t i = 0; type && i < sizeof(known) / sizeof(*known); ++i)
+        if (size == strlen(known[i]) && !memcmp(type, known[i], (size_t)size)) s->command = known[i];
+    if (type && s->tunnel_enabled && (ascii_equal(type, "disablebluetooth", (size_t)size) ||
+                                      ascii_equal(type, "disable-bluetooth", (size_t)size))) s->handoff_requested = true;
+    plist_free(root);
 }
 
 int c703_rtsp_respond(struct c703_rtsp_session *s, const struct c703_rtsp_request *r,
@@ -424,54 +454,31 @@ int c703_rtsp_respond(struct c703_rtsp_session *s, const struct c703_rtsp_reques
     if (written) *written = 0;
     if (!s || s->closed || !c703_pv_control_ready(s->pair) || !r || !out || !written)
         return C703_AP_DENIED;
-    unsigned status = 404;
+    unsigned status = 200;
     char *body = NULL;
     uint32_t n = 0;
-    const char *path_suffix = strrchr(r->target, '/');
-    if (r->rtsp && !strcmp(r->method, "SETUP")) {
+    s->command = NULL;
+    if (!strcmp(r->method, "SETUP")) {
         plist_t response = plist_new_dict();
         status = setup(s, r, response);
         if (status == 200 && plist_to_bin(response, &body, &n)) status = 503;
         plist_free(response);
-    } else if (r->rtsp && !strcmp(r->method, "RECORD")) {
+    } else if (!strcmp(r->method, "RECORD")) {
         status = s->base ? 200u : 455u;
         if (status == 200) s->recording = true;
-    } else if (r->rtsp && !strcmp(r->method, "TEARDOWN")) {
-        bool main_audio;
-        if (auxiliary_teardown(r, &main_audio)) {
-            if (main_audio) c703_rtsp_stop_audio(s);
-        } else {
-            s->teardown = true;
-            c703_rtsp_close(s);
-        }
-        status = 200;
-    } else if (s->base && s->tunnel_enabled && !strcmp(r->method, "POST") &&
-               path_suffix && ascii_equal(path_suffix, "/command", strlen(path_suffix))) {
-        plist_t command = NULL;
-        status = 400;
-        if (bplist_header_ok(r->body, r->length) &&
-            !plist_from_bin((const char *)r->body, (uint32_t)r->length, &command) &&
-            plist_get_node_type(command) == PLIST_DICT) {
-            uint64_t type_size = 0;
-            const char *type = plist_get_string_ptr(plist_dict_get_item(command, "type"), &type_size);
-            if (type && type_size <= 17 &&
-                (ascii_equal(type, "disablebluetooth", (size_t)type_size) ||
-                 ascii_equal(type, "disable-bluetooth", (size_t)type_size)))
-                s->handoff_requested = true;
-            status = 200;
-        }
-        plist_free(command);
-    } else if (!strcmp(r->method, "OPTIONS") ||
-               (!strcmp(r->method, "POST") && !strcmp(r->target, "/feedback"))) {
-        status = 200;
+    } else if (!strcmp(r->method, "TEARDOWN")) {
+        teardown(s, r);
+    } else if (c703_rtsp_path(r, "/command")) {
+        command(s, r);
     }
+    s->status = status;
     bool success_plist = status == 200 && body;
     if (!success_plist) n = 0;
+    s->length = n;
     char sequence[32] = {0};
-    if (r->rtsp) (void)snprintf(sequence, sizeof(sequence), "CSeq: %u\r\n", r->cseq);
+    if (r->sequenced) (void)snprintf(sequence, sizeof(sequence), "CSeq: %u\r\n", r->cseq);
     const char *phrase = status == 200 ? "OK" : status == 400 ? "Bad Request" :
-                         status == 455 ? "Method Not Valid in This State" :
-                         status == 503 ? "Service Unavailable" : "Not Found";
+                         status == 455 ? "Method Not Valid in This State" : "Service Unavailable";
     int h = snprintf((char *)out, cap, "%s %u %s\r\n%s%sContent-Length: %u\r\n\r\n",
                      r->rtsp ? "RTSP/1.0" : "HTTP/1.1", status, phrase, sequence,
                      success_plist ? "Content-Type: application/x-apple-binary-plist\r\n" : "", n);

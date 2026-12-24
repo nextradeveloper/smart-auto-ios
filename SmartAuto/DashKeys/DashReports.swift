@@ -22,8 +22,8 @@ enum SupabaseProject {
 
 /// Dash reports in Supabase Storage (bucket dash-reports), each under its own name: one per
 /// dashboard-program build (`<model>-fw-<md5>`), so a firmware update is reported again, and the
-/// port checks of dashes that refuse the installer. A report that could not be sent (the phone
-/// had no internet on the bike's Wi-Fi) waits in Documents/DashReports/<name>.zip until it is.
+/// port checks of dashes that refuse the installer. A report that could not be sent waits in
+/// Documents/DashReports/<name>.zip and goes out when the app is next opened with internet.
 enum DashReports {
     enum Outcome: Equatable {
         case sent
@@ -38,15 +38,23 @@ enum DashReports {
 
     /// The names of the reports in already, without ".zip".
     static func collected() async throws -> Set<String> {
-        var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("{}".utf8)
-        request.timeoutInterval = 10
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
-              let names = try JSONSerialization.jsonObject(with: data) as? [String]
-        else { throw URLError(.badServerResponse) }
-        return Set(names)
+        var all = Set<String>()
+        // the server gives a thousand at a time
+        for page in 0 ..< 20 {
+            var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST",
+                                                  query: [URLQueryItem(name: "limit", value: "1000"),
+                                                          URLQueryItem(name: "offset", value: String(page * 1000))])
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data("{}".utf8)
+            request.timeoutInterval = 10
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
+                  let names = try JSONSerialization.jsonObject(with: data) as? [String]
+            else { throw URLError(.badServerResponse) }
+            all.formUnion(names)
+            if names.count < 1000 { break }
+        }
+        return all
     }
 
     /// What the bucket's policy takes (supabase/dash_reports.sql): ASCII letters and digits in
@@ -58,24 +66,50 @@ enum DashReports {
         }
     }
 
-    /// Sends Documents/DashReports/<name>.zip as <name>.zip.
+    /// Sends Documents/DashReports/<name>.zip as <name>.zip: over mobile data when the phone is on
+    /// the bike's Wi-Fi, which has no internet.
     static func upload(_ file: URL) async throws -> Outcome {
+        try await upload(file, overMobileData: !(await hasInternet()))
+    }
+
+    private static func upload(_ file: URL, overMobileData: Bool) async throws -> Outcome {
         let name = file.deletingPathExtension().lastPathComponent
         guard isValidName(name) else { throw SetupError(String(localized: "ชื่อไฟล์รายงานไม่ถูกต้อง")) }
         var request = SupabaseProject.request("storage/v1/object/dash-reports/\(name).zip", method: "POST")
         request.setValue("application/zip", forHTTPHeaderField: "Content-Type")
         request.setValue("false", forHTTPHeaderField: "x-upsert")
         request.timeoutInterval = 180
-        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        if (200 ... 299).contains(http.statusCode) { return .sent }
-        // Storage answers a taken name with "Duplicate" (409, sometimes inside a 400)
-        let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        let error = "\(body["error"] ?? "") \(body["statusCode"] ?? "") \(body["message"] ?? "")"
-        if http.statusCode == 409 || error.contains("Duplicate") || error.contains("409") || error.contains("already exists") {
-            return .alreadyHave
+        let status: Int
+        let answer: Data
+        if overMobileData {
+            (status, answer) = try await MobileData.send(request, body: try Data(contentsOf: file))
+        } else {
+            let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            status = http.statusCode
+            answer = data
         }
-        throw SetupError(String(localized: "ส่งข้อมูลไม่สำเร็จ (\(http.statusCode))"))
+        guard let result = outcome(status: status, answer: answer) else {
+            throw SetupError(String(localized: "ส่งข้อมูลไม่สำเร็จ (\(status))"))
+        }
+        return result
+    }
+
+    /// Nil when the report was refused. Storage answers a taken name with "Duplicate" (409,
+    /// sometimes inside a 400).
+    static func outcome(status: Int, answer: Data) -> Outcome? {
+        if (200 ... 299).contains(status) { return .sent }
+        let text = String(decoding: answer, as: UTF8.self)
+        let isTaken = status == 409 || text.contains("Duplicate") || text.contains("\"409\"") || text.contains("already exists")
+        return isTaken ? .alreadyHave : nil
+    }
+
+    /// Whether Supabase is reached the way the phone sends everything now.
+    private static func hasInternet() async -> Bool {
+        var request = SupabaseProject.request("storage/v1/status")
+        request.timeoutInterval = 5
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        return (try? await URLSession.shared.data(for: request)) != nil
     }
 
     /// Reports kept on the phone that have not gone out yet.
@@ -84,25 +118,39 @@ enum DashReports {
         return files.filter { $0.pathExtension == "zip" && isValidName($0.deletingPathExtension().lastPathComponent) }
     }
 
+    @MainActor private static var isSending = false
+
     /// Sends what waits; one Supabase has already is dropped too.
+    @MainActor
     @discardableResult
     static func sendPending() async -> Int {
+        let files = pending()
+        guard !files.isEmpty, !isSending else { return 0 }
+        isSending = true
+        defer { isSending = false }
+        let overMobileData = !(await hasInternet())
         var sent = 0
-        for file in pending() {
-            guard let outcome = try? await upload(file) else { continue }
-            try? FileManager.default.removeItem(at: file)
-            if outcome == .sent { sent += 1 }
+        for file in files {
+            do {
+                let outcome = try await upload(file, overMobileData: overMobileData)
+                try? FileManager.default.removeItem(at: file)
+                if outcome == .sent { sent += 1 }
+            } catch is SetupError {
+                continue   // this one was refused
+            } catch {
+                break   // no way out now: the next time
+            }
         }
         return sent
     }
 
-    /// Documents/DashReports/<name>.zip holding `files`, zipped by the system: a folder read
+    /// <name>.zip, in Documents/DashReports unless told otherwise, holding `files`, zipped by the system: a folder read
     /// "for uploading" comes back as a .zip.
-    static func pack(name: String, files: [String: Data]) throws -> URL {
+    static func pack(name: String, files: [String: Data], in destinationFolder: URL = DashReports.folder) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         for (file, data) in files {
             try data.write(to: folder.appendingPathComponent(file))
@@ -110,7 +158,7 @@ enum DashReports {
         var zipped: URL?
         var copyError: Error?
         var coordinationError: NSError?
-        let destination = self.folder.appendingPathComponent(name + ".zip")
+        let destination = destinationFolder.appendingPathComponent(name + ".zip")
         NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &coordinationError) { zip in
             do {
                 try? FileManager.default.removeItem(at: destination)

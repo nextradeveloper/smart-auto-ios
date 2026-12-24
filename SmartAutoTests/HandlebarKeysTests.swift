@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 import XCTest
 @testable import SmartAuto
@@ -39,47 +40,40 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertNil(DashKeyMessage(line: ""))
     }
 
-    func testDefaultButtonsInCarPlay() throws {
+    private func emptyDefaults() throws -> UserDefaults {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "HandlebarKeysTests.defaults"))
         defaults.removePersistentDomain(forName: "HandlebarKeysTests.defaults")
+        return defaults
+    }
+
+    func testDefaultButtonsInCarPlay() throws {
+        let defaults = try emptyDefaults()
         func action(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> HandlebarAction {
             HandlebarMapping.action(button, gesture, defaults: defaults)
         }
         XCTAssertEqual(action(.mod, .short), .next)
         XCTAssertEqual(action(.mod, .long), .previous)
-        XCTAssertEqual(action(.set, .short), .select)   // how a V1 picks
-        XCTAssertEqual(action(.set, .double), .back)
+        XCTAssertEqual(action(.mod, .double), .none)     // MOD answers at once
+        XCTAssertEqual(action(.set, .short), .select)
+        XCTAssertEqual(action(.set, .double), .back)     // a bike with no other button
+        XCTAssertEqual(action(.set, .long), .none)       // the dash's own menu
         XCTAssertEqual(action(.ok, .short), .select)
-        // SET held opens the dash's own menu and drops the CarPlay picture: off unless chosen
-        XCTAssertEqual(action(.set, .long), .none)
-        XCTAssertFalse(HandlebarMapping.usesDouble(.mod, defaults: defaults))   // MOD answers at once
-        XCTAssertTrue(HandlebarMapping.usesDouble(.set, defaults: defaults))
-
-        HandlebarMapping.set(.home, for: .mod, .long, defaults: defaults)
-        XCTAssertEqual(action(.mod, .long), .home)
-        HandlebarMapping.set(.previous, for: .mod, .long, defaults: defaults)   // the default again
-        XCTAssertNil(defaults.object(forKey: "handlebar.action.mod.long"))
-        XCTAssertEqual(HandlebarAction.previous.control, .knobPrevious)
-        XCTAssertNil(HandlebarAction.none.control)
-    }
-
-    /// The joystick works as on add-on CarPlay modules: OK held takes it, up and down step,
-    /// OK picks, left goes back. Other switches keep OK held for back.
-    func testJoystickDefaults() {
-        func action(_ button: HandlebarKey.Button, _ gesture: HandlebarGesture) -> HandlebarAction {
-            HandlebarMapping.defaultAction(button, gesture, joystick: true)
-        }
-        XCTAssertEqual(action(.ok, .long), .controlMode)
-        XCTAssertEqual(action(.ok, .short), .select)
+        XCTAssertEqual(action(.ok, .long), .back)
+        XCTAssertEqual(action(.back, .short), .back)
+        XCTAssertEqual(action(.back, .long), .home)
         XCTAssertEqual(action(.up, .short), .previous)
         XCTAssertEqual(action(.down, .long), .next)
         XCTAssertEqual(action(.left, .short), .back)
         XCTAssertEqual(action(.right, .short), .right)
-        XCTAssertEqual(action(.up, .double), .none)
-        XCTAssertEqual(HandlebarMapping.defaultAction(.ok, .long, joystick: false), .back)
-        XCTAssertNil(HandlebarAction.controlMode.control)
-        XCTAssertEqual(HandlebarAction.right.control, .nudgeRight)
-        XCTAssertEqual(HandlebarAction.up.control, .nudgeUp)
+
+        HandlebarMapping.set(.home, for: .mod, .long, defaults: defaults)
+        XCTAssertEqual(action(.mod, .long), .home)
+        XCTAssertTrue(HandlebarMapping.isChosen(.mod, .long, defaults: defaults))
+        HandlebarMapping.set(.previous, for: .mod, .long, defaults: defaults)   // the default again
+        XCTAssertNil(defaults.object(forKey: "handlebar.action.mod.long"))
+        // what an earlier version of the app knew and the dash does not
+        defaults.set("playPause", forKey: "handlebar.action.mod.short")
+        XCTAssertEqual(action(.mod, .short), .next)
     }
 
     /// The rider is asked for each way; a held push is one answer, a signal has one way.
@@ -106,53 +100,6 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(JoystickWays(text: "UP=1 DOWN=1 LEFT=9 OK=2 x").text, "UP=1")
     }
 
-    func testTaughtJoystickSignalsBecomePresses() {
-        let router = HandlebarRouter()
-        router.ways = { JoystickWays(text: "UP=2") }
-        router.actionFor = { HandlebarMapping.defaultAction($0, $1, joystick: true) }
-        var seen: [HandlebarAction] = []
-        router.onAction = { _, _, action in seen.append(action) }
-        router.receive(.joystick(2, .short))
-        router.receive(.joystick(3, .short))   // not taught
-        XCTAssertEqual(seen, [.previous])
-    }
-
-    func testJoystickReachesCarPlayOnlyOnceTaken() {
-        let router = HandlebarRouter()
-        router.usesControlMode = true
-        router.actionFor = { HandlebarMapping.defaultAction($0, $1, joystick: true) }
-        var actions: [HandlebarAction] = [], left: [HandlebarKey.Button] = [], modes: [Bool] = []
-        router.onAction = { _, _, action in actions.append(action) }
-        router.onLeftToDash = { button, _ in left.append(button) }
-        router.onControlMode = { modes.append($0) }
-        func press(_ button: HandlebarKey.Button, _ press: HandlebarKey.Press = .short) {
-            router.receive(.key(HandlebarKey(button: button, press: press)))
-        }
-
-        press(.down)                       // the dash's own until taken
-        XCTAssertEqual(left, [.down])
-        XCTAssertEqual(actions, [])
-        press(.ok, .long)
-        XCTAssertEqual(modes, [true])
-        press(.down); press(.ok); press(.left)
-        XCTAssertEqual(actions, [.next, .select, .back])
-        press(.ok, .long)                  // given back
-        XCTAssertEqual(modes, [true, false])
-        press(.up)
-        XCTAssertEqual(left, [.down, .up])
-        press(.ok, .long)
-        router.reset()                     // a new ride starts with the dash
-        XCTAssertFalse(router.controlling)
-
-        // other switches: no mode, every press goes to CarPlay
-        let plain = HandlebarRouter()
-        plain.actionFor = { _, _ in .next }
-        var count = 0
-        plain.onAction = { _, _, _ in count += 1 }
-        plain.receive(.key(HandlebarKey(button: .mod, press: .short)))
-        XCTAssertEqual(count, 1)
-    }
-
     func testJoystickCheckKeepsOnlyRealLevelChanges() {
         var levels: [String: Int] = [:]
         let keep = { (line: String) in HandlebarKeysSetup.keepsInput(line, levels: &levels) }
@@ -168,44 +115,7 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertTrue(keep("FIELD 23 00 00"))
     }
 
-    func testDoublePressIsToldFromTwoSingles() {
-        var reader = HandlebarGestureReader()
-        let set = HandlebarKey(button: .set, press: .short), mod = HandlebarKey(button: .mod, press: .short)
-        let usesDouble: (HandlebarKey.Button) -> Bool = { $0 == .set }
-        typealias G = HandlebarGestureReader.Gesture
-
-        // MOD has no double: at once
-        XCTAssertEqual(reader.press(mod, at: 0, usesDouble: usesDouble), [G(button: .mod, gesture: .short)])
-        // SET waits, then is a single press
-        XCTAssertEqual(reader.press(set, at: 1, usesDouble: usesDouble), [])
-        XCTAssertEqual(reader.flush(at: 1.2), [])
-        XCTAssertEqual(reader.flush(at: 1.4), [G(button: .set, gesture: .short)])
-        // two quick SETs: one double
-        XCTAssertEqual(reader.press(set, at: 2, usesDouble: usesDouble), [])
-        XCTAssertEqual(reader.press(set, at: 2.2, usesDouble: usesDouble), [G(button: .set, gesture: .double)])
-        XCTAssertNil(reader.deadline)
-        // SET then MOD: the SET is final at once, before the MOD
-        _ = reader.press(set, at: 3, usesDouble: usesDouble)
-        XCTAssertEqual(reader.press(mod, at: 3.1, usesDouble: usesDouble),
-                       [G(button: .set, gesture: .short), G(button: .mod, gesture: .short)])
-        // too slow for a double: two singles
-        _ = reader.press(set, at: 4, usesDouble: usesDouble)
-        XCTAssertEqual(reader.press(set, at: 4.5, usesDouble: usesDouble), [G(button: .set, gesture: .short)])
-        XCTAssertEqual(reader.flush(at: 5), [G(button: .set, gesture: .short)])
-    }
-
-    func testNothingReachesCarPlayOnTheDashSettingsScreen() {
-        var gate = HandlebarGate()
-        XCTAssertTrue(gate.allows(at: 0))        // zt_keyd 1 never says the page
-        gate.page(1, at: 1)                      // Sport
-        XCTAssertTrue(gate.allows(at: 1))
-        gate.page(14, at: 2)                     // settings, menu 1
-        XCTAssertFalse(gate.allows(at: 2.5))
-        gate.page(18, at: 3)
-        XCTAssertFalse(gate.allows(at: 3))
-        gate.page(4, at: 5)                      // back to the phone page
-        XCTAssertFalse(gate.allows(at: 5.3))     // the press that closed it
-        XCTAssertTrue(gate.allows(at: 6))
+    func testDashPage() {
         XCTAssertEqual(DashKeyMessage(line: "MODE 14"), .mode(14))
         XCTAssertNil(DashKeyMessage(line: "MODE x"))
     }
@@ -256,19 +166,19 @@ final class HandlebarKeysTests: XCTestCase {
         }
     }
 
-    /// Only a press the app cannot name shows its code; MOD, SET and OK never do.
+    /// Only a press the app cannot name shows its code; MOD, SET, OK and BACK never do.
     func testOnlyUnknownSwitchesShowTheirCode() {
-        for known: UInt8 in [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x05] {
+        for known: UInt8 in [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x05] {
             XCTAssertFalse(HandlebarKey.isUnknown(raw: known), String(format: "%02x", known))
         }
-        for unknown: UInt8 in [0x40, 0x80, 0x03, 0x0C, 0x30] {
+        for unknown: UInt8 in [0x03, 0x0C, 0x30, 0xC0] {
             XCTAssertTrue(HandlebarKey.isUnknown(raw: unknown), String(format: "%02x", unknown))
         }
     }
 
-    /// The V1 switch has no OK, so its rider is never shown one; the joystick has no MOD or SET.
+    /// The four-button switch of the 368G, or the joystick, which has no MOD or SET.
     func testButtonsFollowTheSwitch() {
-        XCTAssertEqual(DashModel.Pad.modSet.buttons, [.mod, .set])
+        XCTAssertEqual(DashModel.Pad.modSet.buttons, [.mod, .set, .ok, .back])
         XCTAssertEqual(DashModel.Pad.joystick.buttons, [.ok, .up, .down, .left, .right])
     }
 
@@ -305,45 +215,43 @@ final class HandlebarKeysTests: XCTestCase {
     /// The rear camera's files too, listed with the md5 its script checks.
     func testBundleCarriesTheRearCameraFiles() throws {
         let files = try RearCamera.files()
-        XCTAssertEqual(files.map(\.name), ["zt_cam", "S98ztcam", "ztcam_setup.sh", "md5.txt"])
-        XCTAssertEqual(files[0].data.prefix(4), Data([0x7F, 0x45, 0x4C, 0x46]))   // ELF
-        XCTAssertEqual(files[0].data[18], 0xB7)                                      // e_machine AArch64
-        for script in files[1 ... 2] {
+        XCTAssertEqual(files.map(\.name), ["zt_cam", "zt_dvr.so", "S98ztcam", "ztcam_setup.sh", "md5.txt"])
+        for program in files[0 ... 1] {
+            XCTAssertEqual(program.data.prefix(4), Data([0x7F, 0x45, 0x4C, 0x46]))   // ELF
+            XCTAssertEqual(program.data[18], 0xB7)                                      // e_machine AArch64
+        }
+        for script in files[2 ... 3] {
             XCTAssertTrue(script.data.starts(with: Data("#!/bin/sh\n".utf8)))
             XCTAssertFalse(script.data.contains(0x0D))
         }
-        XCTAssertEqual(String(decoding: files[3].data, as: UTF8.self),
-                       "\(ClusterShell.md5(files[0].data))  zt_cam\n\(ClusterShell.md5(files[1].data))  S98ztcam\n")
+        XCTAssertEqual(String(decoding: files[4].data, as: UTF8.self),
+                       files[0 ... 2].map { "\(ClusterShell.md5($0.data))  \($0.name)\n" }.joined())
     }
 
-    /// Only a picture that was seen, leaves the speed in sight and has its sides right may be installed.
-    func testRearCameraNeedsEveryAnswerGood() {
-        var good = RearCameraAnswers()
-        XCTAssertEqual(good.asking, .seen)
-        XCTAssertFalse(good.isGood)
-        good.answer(true)
-        XCTAssertEqual(good.asking, .speed)
-        good.answer(true)
-        XCTAssertEqual(good.asking, .sides)
-        XCTAssertFalse(good.isGood)
-        good.answer(true)
-        XCTAssertNil(good.asking)
-        XCTAssertTrue(good.isGood)
+    /// An installed camera is offered again when the app brings other files than it put on the dash.
+    func testRearCameraKnowsWhatItInstalled() {
+        let defaults = UserDefaults.standard
+        let kept = ["rearCameraInstalled", "rearCameraSums"].map { ($0, defaults.object(forKey: $0)) }
+        defer { for (key, value) in kept { defaults.set(value, forKey: key) } }
 
-        var unseen = RearCameraAnswers()
-        unseen.answer(false)
-        XCTAssertNil(unseen.asking)
-        XCTAssertFalse(unseen.isGood)
-        XCTAssertEqual(unseen.text, "seen no\nspeed -\nsides -\n")
+        RearCamera.note(installed: true)
+        XCTAssertTrue(RearCamera.isInstalled)
+        XCTAssertFalse(RearCamera.isOutdated)
+        // put there by a build that did not note its files
+        defaults.removeObject(forKey: "rearCameraSums")
+        XCTAssertTrue(RearCamera.isInstalled)
+        XCTAssertTrue(RearCamera.isOutdated)
+        RearCamera.note(installed: false)
+        XCTAssertFalse(RearCamera.isInstalled)
+        XCTAssertFalse(RearCamera.isOutdated)
+    }
 
-        // the picture covers the speed: still asks the sides, for the report
-        var covering = RearCameraAnswers()
-        covering.answer(true)
-        covering.answer(false)
-        XCTAssertEqual(covering.asking, .sides)
-        covering.answer(true)
-        XCTAssertFalse(covering.isGood)
-        XCTAssertEqual(covering.text, "seen yes\nspeed no\nsides yes\n")
+    /// The rider is told what they can do about it, in words of their own.
+    func testRearCameraAdvice() {
+        let causes = ["nocamera", "nopicture", "nodraw", "nostart"].map { RearCamera.advice(for: "FAIL \($0)") }
+        let other = RearCamera.advice(for: "FAIL no room: 3 kB free")
+        XCTAssertEqual(Set(causes + [other]).count, 5)
+        XCTAssertEqual(RearCamera.advice(for: ""), other)
     }
 
     /// Every model shows a picture of its own switch, in the app, with its buttons inside it.
@@ -395,52 +303,148 @@ final class HandlebarKeysTests: XCTestCase {
 
     // MARK: CarPlay on the dash
 
-    /// The sums in the app are those of the folder it downloads from, and md5.txt is for the dash.
-    func testDashCarPlayFilesMatchTheRepository() throws {
-        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("carplay368/payload").appendingPathComponent(DashCarPlay.source.lastPathComponent)
-        XCTAssertEqual(DashCarPlay.files.map(\.name).sorted(),
-                       try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted())
-        for file in DashCarPlay.files {
-            let data = try Data(contentsOf: folder.appendingPathComponent(file.name))
-            XCTAssertTrue(DashCarPlay.matches(data, file.sha256), file.name)
-            XCTAssertFalse(DashCarPlay.matches(data + Data([0]), file.sha256), file.name)
+    /// The app brings the build it names, and md5.txt has the sums of what the dash unpacks.
+    func testDashCarPlayFilesAreWhole() throws {
+        var sums = ""
+        for name in DashCarPlay.fileNames where name != "md5.txt" && name != "carplay368_setup.sh" {
+            let data = try DashCarPlay.file(name)
+            guard name.hasSuffix(".gz") else {
+                sums += "\(ClusterShell.md5(data))  \(name)\n"
+                continue
+            }
+            // gzip: a raw deflate stream between a head of 10 bytes and a tail of 8
+            let packed = Data(data.dropFirst(10).dropLast(8)) as NSData
+            let program = try packed.decompressed(using: .zlib) as Data
+            sums += "\(ClusterShell.md5(program))  \(name.dropLast(3))\n"
         }
+        XCTAssertEqual(String(decoding: try DashCarPlay.file("md5.txt"), as: UTF8.self), sums)
+        XCTAssertTrue(String(decoding: try DashCarPlay.file("carplay368_setup.sh"), as: UTF8.self).hasPrefix("#!/bin/sh\n"))
+        XCTAssertThrowsError(try DashCarPlay.file("missing"))
     }
 
-    func testDashCarPlayReadsTheSearch() {
-        let phones = DashCarPlay.phones(in: """
-        PHONE A4:55:66:77:88:01
-        PHONE A4:55:66:77:88:02 iPhone ของเอ
-        PHONE short name
-        OK scan
-        """)
-        XCTAssertEqual(phones.map(\.id), ["A4:55:66:77:88:02", "A4:55:66:77:88:01"])
-        XCTAssertEqual(phones.map(\.name), ["iPhone ของเอ", ""])
+    /// An update is offered when the app brings another build than it put on the dash.
+    func testDashCarPlayKnowsWhatItInstalled() {
+        let kept = DashCarPlay.installedBuild
+        defer { DashCarPlay.installedBuild = kept }
+        DashCarPlay.installedBuild = nil
+        XCTAssertFalse(DashCarPlay.isInstalled)
+        XCTAssertFalse(DashCarPlay.isOutdated)
+        DashCarPlay.installedBuild = DashCarPlay.build
+        XCTAssertTrue(DashCarPlay.isInstalled)
+        XCTAssertFalse(DashCarPlay.isOutdated)
+        DashCarPlay.installedBuild = "1"
+        XCTAssertTrue(DashCarPlay.isInstalled)
+        XCTAssertTrue(DashCarPlay.isOutdated)
+    }
+
+    /// The app's identity goes to the dash as the two files rx368 reads, and they belong together.
+    func testDashCarPlayBringsItsIdentity() throws {
+        let files = try DashCarPlay.identityFiles()
+        XCTAssertEqual(files.map(\.name), ["certificate.p7b", "key.pem"])
+        let pem = String(decoding: files[1].data, as: UTF8.self)
+        XCTAssertTrue(pem.hasPrefix("-----BEGIN PRIVATE KEY-----\n"))
+        let key = try P256.Signing.PrivateKey(pemRepresentation: pem)
+        XCTAssertNotNil(files[0].data.range(of: key.publicKey.x963Representation))
+    }
+
+    func testDashCarPlayReportHasNoAddresses() {
         XCTAssertEqual(DashCarPlay.withoutAddresses("BLUETOOTH ok address A4:55:66:77:88:02 maker 1"),
                        "BLUETOOTH ok address - maker 1")
     }
 
     func testDashCarPlayStage() {
-        func stage(_ name: String) -> DashCarPlay.Stage { .init(status: "{\"stage\":\"\(name)\",\"last\":null}") }
+        func stage(_ name: String) -> DashCarPlay.Stage {
+            .init(status: "phone known\n{\"stage\":\"\(name)\",\"last_wireless_result\":-17}")
+        }
         XCTAssertEqual(stage("WAIT_PAGE"), .openPage)
-        XCTAssertEqual(stage("CONNECTING"), .connecting)
+        XCTAssertEqual(stage("SEARCH"), .openSettings)
+        XCTAssertEqual(stage("BLUETOOTH"), .calling)
+        XCTAssertEqual(stage("CONFIRM"), .pair)
+        for name in ["IAP2_READY", "AUTHENTICATED", "WAIT_WIFI"] { XCTAssertEqual(stage(name), .allow) }
+        for name in ["CONTROL", "WIFI_IAP2"] { XCTAssertEqual(stage(name), .starting) }
         XCTAssertEqual(stage("PICTURE"), .showing)
-        XCTAssertEqual(stage("REFUSED"), .refused)
+        XCTAssertEqual(stage("PAIRING_REFUSED"), .problem("PAIRING_REFUSED"))
         XCTAssertEqual(stage("NO_KEY_READER"), .problem("NO_KEY_READER"))
+        XCTAssertEqual(stage("NO_PICTURE"), .problem("NO_PICTURE"))
         XCTAssertEqual(DashCarPlay.Stage(status: ""), .stopped)
         XCTAssertEqual(DashCarPlay.Stage(status: "running no\n{\"stage\":\"PICTURE\"}"), .stopped)
+
+        XCTAssertTrue(DashCarPlay.knowsPhone("phone known\n{\"stage\":\"BLUETOOTH\"}"))
+        XCTAssertFalse(DashCarPlay.knowsPhone("{\"stage\":\"SEARCH\"}"))
     }
 
-    func testDashCarPlaySettingsAndIdentity() throws {
+    /// The step the dash is at is the one that runs; all before it are ticked off.
+    func testDashCarPlaySteps() {
+        func way(_ stage: DashCarPlay.Stage, newPhone: Bool) -> String {
+            let marks: [HandlebarKeysSetup.StepState: String] = [.done: "+", .running: "?"]
+            return DashCarPlay.steps(at: stage, newPhone: newPhone).map { $0.id + (marks[$0.state] ?? "") }.joined(separator: " ")
+        }
+        XCTAssertEqual(way(.openPage, newPhone: true), "page? settings pair allow show")
+        XCTAssertEqual(way(.openSettings, newPhone: true), "page+ settings? pair allow show")
+        XCTAssertEqual(way(.pair, newPhone: true), "page+ settings+ pair? allow show")
+        XCTAssertEqual(way(.allow, newPhone: true), "page+ settings+ pair+ allow? show")
+        XCTAssertEqual(way(.starting, newPhone: true), "page+ settings+ pair+ allow+ show?")
+        XCTAssertEqual(way(.showing, newPhone: true), "page+ settings+ pair+ allow+ show+")
+        // an iPhone the dash knows is asked nothing, and called whatever page is open
+        XCTAssertEqual(way(.calling, newPhone: false), "call? show")
+        XCTAssertEqual(way(.allow, newPhone: false), "call? show")
+        XCTAssertEqual(way(.starting, newPhone: false), "call+ show?")
+        XCTAssertEqual(way(.showing, newPhone: false), "call+ show+")
+    }
+
+    /// The file rx368 checks before it shows anything (guide368.c): a line, then one picture a message.
+    func testDashCarPlayGuide() throws {
+        let place = DashCarPlayGuide.place
+        let packed = try DashCarPlayGuide.file()
+        XCTAssertEqual(Array(packed.prefix(3)), [0x1F, 0x8B, 8])
+        let inside = Data(packed.dropFirst(10).dropLast(8)) as NSData
+        let data = try inside.decompressed(using: .zlib) as Data
+        let line = Data("G368 \(place.x) \(place.y) \(place.width) \(place.height) 7\n".utf8)
+        XCTAssertEqual(data.prefix(line.count), line)
+        let size = place.width * place.height
+        XCTAssertEqual(data.count, line.count + 7 * size)
+        let pictures = (0 ..< 7).map { Data(data.dropFirst(line.count + $0 * size).prefix(size)) }
+        XCTAssertEqual(Set(pictures).count, 7)
+        for picture in pictures {
+            XCTAssertEqual(picture.first, 0)            // black around
+            XCTAssertEqual(picture.max(), 255)          // white letters
+            // the message is in the lower half, and nothing touches the edges
+            let rows = (0 ..< place.height).filter { row in picture.dropFirst(row * place.width).prefix(place.width).contains { $0 > 0 } }
+            XCTAssertGreaterThan(try XCTUnwrap(rows.first), 4)
+            XCTAssertLessThan(try XCTUnwrap(rows.last), place.height - 4)
+            XCTAssertGreaterThan(try XCTUnwrap(rows.last), place.height / 2)
+        }
+        // inside CarPlay's part of the screen
+        XCTAssertGreaterThanOrEqual(place.y, 66)
+        XCTAssertLessThanOrEqual(place.y + place.height, 66 + 524)
+        XCTAssertLessThanOrEqual(place.x + place.width, 1280)
+    }
+
+    func testDashCarPlayGzip() throws {
+        // the well-known check value of CRC-32
+        let packed = try DashCarPlayGuide.gzip(Data("123456789".utf8))
+        XCTAssertEqual(Array(packed.suffix(8)), [0x26, 0x39, 0xF4, 0xCB, 9, 0, 0, 0])
+    }
+
+    /// rx368's settings file: every button, the joystick by the signals the rider taught.
+    func testDashCarPlaySettings() throws {
+        let defaults = try emptyDefaults()
         var ways = JoystickWays()
         XCTAssertTrue(ways.learn(.up, signal: 3))
         XCTAssertTrue(ways.learn(.left, signal: 1))
-        XCTAssertEqual(String(decoding: DashCarPlay.settings(for: ways), as: UTF8.self),
-                       "# Smart Auto\nkey=J3 SHORT up\nkey=J1 SHORT left\n")
-        let files = try DashCarPlay.identityFiles(EmbeddedMFiIdentity.load())
-        XCTAssertEqual(files.map(\.name), ["certificate.p7b", "key.pem"])
-        XCTAssertEqual(files[0].data.first, 0x30, "DER")
-        XCTAssertTrue(String(decoding: files[1].data, as: UTF8.self).hasPrefix("-----BEGIN PRIVATE KEY-----\n"))
+        HandlebarMapping.set(.siri, for: .back, .long, defaults: defaults)
+        func settings() -> [String] {
+            String(decoding: DashCarPlay.settings(ways: ways, defaults: defaults), as: UTF8.self).components(separatedBy: "\n")
+        }
+        XCTAssertEqual(settings(), [
+            "# Smart Auto",
+            "key=MOD SHORT next", "key=MOD DOUBLE none", "key=MOD LONG previous",
+            "key=SET SHORT select", "key=SET LONG none",
+            "key=OK SHORT select", "key=OK DOUBLE none", "key=OK LONG back",
+            "key=BACK SHORT back", "key=BACK DOUBLE none", "key=BACK LONG siri",
+            "key=J3 SHORT previous", "key=J3 LONG previous", "key=J1 SHORT back", "key=J1 LONG back", "",
+        ])
+        HandlebarMapping.set(.home, for: .set, .double, defaults: defaults)     // the rider's own wish
+        XCTAssertTrue(settings().contains("key=SET DOUBLE home"))
     }
 }

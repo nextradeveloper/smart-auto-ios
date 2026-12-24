@@ -3,7 +3,7 @@ import CryptoKit
 import Security
 
 /// Persist passwords in Keychain when available; an entitlement fallback stays in process memory.
-enum WiFiCredentials {
+enum AirPlayWiFiCredentials {
     // Some sideloading signatures cannot access Keychain. Keep only the current process's
     // Wi-Fi password in memory in that case; never write a plaintext fallback to defaults.
     private static let temporaryLock = NSLock()

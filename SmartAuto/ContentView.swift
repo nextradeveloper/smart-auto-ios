@@ -34,9 +34,10 @@ struct ContentView: View {
 
 private struct MainShellView: View {
     @EnvironmentObject private var model: ZontesAppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selection = 0
     @StateObject private var bluetooth = VehicleBluetoothMonitor.shared
-    @StateObject private var carPlay = CarPlayDash()
+    @StateObject private var ride = RideSession()
     @StateObject private var parking = ParkingSpotTracker()
     @AppStorage("ridingWarningAccepted") private var ridingWarningAccepted = 0
     /// The bike the first-run set-up is open for.
@@ -59,23 +60,29 @@ private struct MainShellView: View {
                 // supported models and dash profiles, kept for the bike's Wi-Fi (no internet)
                 .task { await DashConfig.refresh() }
 
-            CarPlayTabView(carPlay: carPlay)
+            DashTabView()
                 .tabItem { TabIcon.dash; Text("จอรถ") }
                 .tag(1)
 
-            ServiceView(trips: carPlay.trips)
+            ServiceView(trips: ride.trips)
                 .tabItem { TabIcon.service; Text("ดูแลรถ") }
                 .tag(2)
 
-            AccountView(bluetooth: bluetooth, carPlay: carPlay, parking: parking)
+            AccountView(bluetooth: bluetooth, ride: ride, parking: parking)
                 .tabItem { TabIcon.account; Text("บัญชี") }
                 .tag(3)
         }
         .onChange(of: model.vehicle?.carCode ?? model.session?.carCode) { _ in
-            carPlay.stop()
+            ride.changeBike()
         }
-        .onAppear { PrivacyLock.shared.trips = carPlay.trips }
+        .onAppear { PrivacyLock.shared.trips = ride.trips }
+        // dash reports that waited for internet
+        .task { await DashReports.sendPending() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { Task { await DashReports.sendPending() } }
+        }
         .tint(AppTheme.accent)
+        .modifier(AnnouncementOverlay(isRiding: ride.isRiding))
         .fullScreenCover(isPresented: Binding(
             get: { ridingWarningAccepted < AppPolicy.ridingWarningVersion },
             set: { _ in }
@@ -1089,12 +1096,13 @@ struct AppSupportSection: View {
 private struct AccountView: View {
     @EnvironmentObject private var model: ZontesAppModel
     let bluetooth: VehicleBluetoothMonitor
-    let carPlay: CarPlayDash
+    let ride: RideSession
     let parking: ParkingSpotTracker
     @AppStorage(Analytics.enabledKey) private var analyticsEnabled = true
     @AppStorage(VehicleAlerts.leftUnlockedKey) private var leftUnlockedAlert = true
     @AppStorage(VehicleAlerts.lowBatteryKey) private var lowBatteryAlert = true
     @ObservedObject private var privacyLock = PrivacyLock.shared
+    @State private var showsDashFiles = false
 
     var body: some View {
         NavigationStack {
@@ -1107,16 +1115,21 @@ private struct AccountView: View {
                     AppPanel {
                         VStack(spacing: 0) {
                             NavigationLink {
-                                ConnectionDiagnosticsView(bluetooth: bluetooth, carPlay: carPlay)
+                                ConnectionDiagnosticsView(bluetooth: bluetooth)
                             } label: {
                                 AppLinkRow(title: String(localized: "ตรวจการเชื่อมต่อ"), symbol: "antenna.radiowaves.left.and.right")
                             }
                             Divider().padding(.leading, 40)
                             NavigationLink {
-                                DataManagementView(carPlay: carPlay, parking: parking)
+                                DataManagementView(ride: ride, parking: parking)
                             } label: {
                                 AppLinkRow(title: String(localized: "จัดการข้อมูล"), symbol: "externaldrive")
                             }
+                            Divider().padding(.leading, 40)
+                            Button { showsDashFiles = true } label: {
+                                AppLinkRow(title: String(localized: "ส่งไฟล์จอรถ"), symbol: "square.and.arrow.up")
+                            }
+                            .fullScreenCover(isPresented: $showsDashFiles) { DashFilesView() }
                             Divider().padding(.leading, 40)
                             NavigationLink {
                                 PrivacyLockSettingsView()

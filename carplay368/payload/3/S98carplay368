@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# CarPlay on the dash (rx368), installed and removed by carplay368_setup.sh. Returns at once,
+# so it never holds up the boot. rx368 waits by itself for zt_keyd, the hotspot and the
+# Connection page; until then it shows nothing and sends nothing.
+BIN=/usr/bin/rx368
+RUN=/tmp/carplay368-run
+
+case "$1" in
+    start)
+        [ -x $BIN ] || exit 0
+        pidof rx368 > /dev/null && exit 0
+        mkdir -p $RUN && chmod 700 $RUN
+        $BIN run > $RUN/log 2>&1 < /dev/null &
+        ;;
+    stop)
+        for p in $(pidof rx368); do kill $p; done
+        ;;
+esac
+exit 0

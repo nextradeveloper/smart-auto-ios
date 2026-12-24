@@ -5,8 +5,6 @@ struct HandlebarKeysView: View {
     @State private var installed = HandlebarKeys.isInstalled
     @State private var flow: HandlebarSetupEntry?
     @State private var confirmRemove = false
-    @State private var showsCamera = false
-    @State private var showsDashCarPlay = false
     @StateObject private var monitor = HandlebarKeysMonitor()
     @State private var mappingRevision = 0
 
@@ -48,10 +46,6 @@ struct HandlebarKeysView: View {
                     }
                 }
                 Section {
-                    Button("CarPlay บนจอรถ (BETA)") { showsDashCarPlay = true }
-                    Button("กล้องหลังตอนเปิดไฟเลี้ยว (BETA)") { showsCamera = true }
-                }
-                Section {
                     Button("ทดสอบปุ่ม") { flow = .test }
                     Button("ถอนการติดตั้งและคืนค่าเดิม", role: .destructive) { confirmRemove = true }
                 }
@@ -69,22 +63,22 @@ struct HandlebarKeysView: View {
         .onAppear { monitor.watch(installed) }
         .task {
             await DashConfig.refresh()
+            DashCarPlaySettings.shared.send()
             // a dash report collected without internet goes out now
-            if !DashReports.pending().isEmpty { await DashReports.sendPending() }
+            await DashReports.sendPending()
         }
         .onDisappear { monitor.watch(false) }
         .fullScreenCover(item: $flow, onDismiss: {
             installed = HandlebarKeys.isInstalled
             monitor.watch(installed)
+            DashCarPlaySettings.shared.send()   // the joystick may have been taught
         }) { entry in
             HandlebarSetupView(entry: entry)
         }
-        .fullScreenCover(isPresented: $showsCamera) { RearCameraView() }
-        .fullScreenCover(isPresented: $showsDashCarPlay) { DashCarPlayView() }
         .confirmationDialog("ถอนตัวส่งปุ่มออกจากจอ?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("ถอนและคืนค่าเดิม", role: .destructive) { flow = .remove }
         } message: {
-            Text("ต่อ Wi-Fi ของรถและเปิดกุญแจไว้ระหว่างถอน")
+            Text("เปิดกุญแจไว้ระหว่างถอน")
         }
     }
 }
@@ -113,7 +107,7 @@ private struct StatusLine: View {
         case .connected(.ready): return String(localized: "พร้อมใช้")
         case .connected(.unsupported): return String(localized: "ซอฟต์แวร์จอไม่รองรับ")
         case .connected: return String(localized: "รอหน้าปัดเปิด")
-        case .connecting, .offline: return String(localized: "ติดตั้งแล้ว · ต่อ Wi-Fi รถเพื่อใช้")
+        case .connecting, .offline: return String(localized: "ติดตั้งแล้ว")
         }
     }
 

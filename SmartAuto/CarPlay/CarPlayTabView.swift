@@ -5,12 +5,14 @@ import UniformTypeIdentifiers
 /// The dash tab: real CarPlay from this iPhone on the ZONTES dash (CarPlayDash).
 struct CarPlayTabView: View {
     @ObservedObject var carPlay: CarPlayDash
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
     @State private var showsWiFiScanner = false
+    @State private var showsDashCarPlay = false
     @State private var confirmsRejoin = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
     @AppStorage(CarPlayDash.rhdKey) private var rightHandDrive = false
@@ -34,13 +36,23 @@ struct CarPlayTabView: View {
                 .padding(.vertical, 12)
             }
             .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
-            .navigationTitle("จอรถ")
+            .navigationTitle("CarPlay")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("ปิด") {
+                        carPlay.stop()
+                        dismiss()
+                    }
+                }
+            }
             .fullScreenCover(isPresented: $showsCarPlay) {
                 CarPlayScreen(carPlay: carPlay)
             }
             .sheet(isPresented: $showsWiFiScanner) {
                 DashWiFiScannerView { code in carPlay.useScanned(code) }
             }
+            .fullScreenCover(isPresented: $showsDashCarPlay) { DashCarPlayView() }
             .onAppear { if carPlay.ssid.isEmpty { carPlay.detectWiFi() } }
             .onChange(of: carPlay.phase) { phase in
                 // The picture is there: show it full screen, where it can be touched.
@@ -80,6 +92,14 @@ struct CarPlayTabView: View {
                 .accessibilityElement(children: .combine)
             }
             carPlayActions
+            if carPlay.transportBlocked {
+                Button {
+                    showsDashCarPlay = true
+                } label: {
+                    Label("ใช้ CarPlay บนจอรถ", systemImage: "car.fill")
+                }
+                .buttonStyle(VehicleActionStyle())
+            }
             if let rejoin = carPlay.wifiRejoin {
                 Button("เชื่อมต่อ Wi-Fi รถใหม่") { confirmsRejoin = true }
                     .buttonStyle(.bordered)
@@ -370,6 +390,8 @@ struct CarPlayTabView: View {
         switch carPlay.phase {
         case .idle:
             if carPlay.isInitializingIdentity { return String(localized: "กำลังเตรียมการ…") }
+            // it does not start by itself then (CarPlayDash.attemptAutoStart)
+            if DashCarPlay.isInstalled { return String(localized: "อยู่บนจอรถแล้ว แค่เปิดหน้า Connection") }
             return carPlay.hasIdentity ? String(localized: "พร้อมเริ่ม") : String(localized: "ยังไม่พร้อมใช้งาน")
         case let .starting(text): return text
         case .running: return String(localized: "CarPlay ทำงานอยู่")

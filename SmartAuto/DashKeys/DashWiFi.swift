@@ -4,7 +4,7 @@ import NetworkExtension
 
 /// The dash's Wi-Fi (`ZT_…`), from its QR code or typed in once, and joined by the app so the rider
 /// never types the password in Settings. iOS keeps the network (joinOnce off) and rejoins it by itself
-/// whenever the dash is on; the password also stays in the Keychain for CarPlay's session request.
+/// whenever the dash is on; the password also stays in the Keychain.
 struct DashWiFiCode: Equatable {
     let ssid: String
     let password: String
@@ -156,7 +156,7 @@ enum DashWiFi {
             let current = await currentSSID()
             try Task.checkCancellation()
             let elapsed = began.duration(to: .now)
-            let address = ReceiverConfiguration.wifiIPv4Address()
+            let address = DashLocator.wifiIPv4()
             if let completed = request, completed.result != nil {
                 try completed.check(label: label)
                 request = nil
@@ -172,13 +172,13 @@ enum DashWiFi {
                 show(.connecting)
             case .waitingForAddress:
                 if stage == .connecting {
-                    EventLog.record("CARPLAY", "Wi-Fi join: on \(current ?? label) after \(elapsed); waiting for its address.")
+                    EventLog.record("DASH", "Wi-Fi join: on \(current ?? label) after \(elapsed); waiting for its address.")
                     show(.waitingForAddress)
                 }
             case .retry(let name):
-                EventLog.record("CARPLAY", "Wi-Fi join: requesting \(name) again after \(elapsed) without a usable address.")
+                EventLog.record("DASH", "Wi-Fi join: requesting \(name) again after \(elapsed) without a usable address.")
                 show(.retrying)
-                if !offeredRejoin, let ssid, (try? WiFiCredentials.password(for: ssid)) == password {
+                if !offeredRejoin, let ssid, WiFiCredentials.password(for: ssid) == password {
                     rejoin = Rejoin(ssid: ssid)
                 }
                 request = Request(ssid: name, password: password)
@@ -194,7 +194,7 @@ enum DashWiFi {
                     // replacement immediately, with no suspension point after removal.
                     rejoin = nil
                     offerRejoin(nil)
-                    EventLog.record("CARPLAY", "Wi-Fi join: rider requested a fresh configuration for \(confirmed.ssid).")
+                    EventLog.record("DASH", "Wi-Fi join: rider requested a fresh configuration for \(confirmed.ssid).")
                     NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: confirmed.ssid)
                     request = Request(ssid: confirmed.ssid, password: password)
                     began = .now
@@ -202,23 +202,22 @@ enum DashWiFi {
                     show(.retrying)
                 }
             case .ready(let name):
-                EventLog.record("CARPLAY", "Wi-Fi join: address from the dash after \(elapsed).")
+                EventLog.record("DASH", "Wi-Fi join: address from the dash after \(elapsed).")
                 return name
             case .timedOut:
-                let raw = ReceiverConfiguration.localIPv4Addresses(interface: "en0", includeLinkLocal: true).first
-                EventLog.record("CARPLAY", "Wi-Fi join: gave up after \(elapsed) (\(current ?? "no Wi-Fi"), address \(raw ?? "none")).")
+                EventLog.record("DASH", "Wi-Fi join: gave up after \(elapsed) (\(current ?? "no Wi-Fi")).")
                 if join.matchedSSID != nil {
                     throw ZontesError.message(String(localized: "จอรถยังไม่แจก IP ให้ iPhone ปิดกุญแจรถสักครู่แล้วเปิดใหม่"))
                 }
                 if let ssid {
                     // Clean up a newly entered wrong password, but absence alone isn't
                     // evidence against the credentials already saved for this bike.
-                    if request == nil, (try? WiFiCredentials.password(for: ssid)) != password {
+                    if request == nil, WiFiCredentials.password(for: ssid) != password {
                         NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
                     }
-                    throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ใน \"ตั้งค่า Wi-Fi เอง\""))
+                    throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่สำเร็จ ตรวจว่าเปิดรถและจออยู่ใกล้ ๆ แล้วลองใหม่ ถ้าเคยเปลี่ยนรหัส Wi-Fi จอรถ ให้ใส่รหัสใหม่ในหน้าจอรถ › Wi-Fi รถ"))
                 }
-                throw ZontesError.message(String(localized: "ไม่เจอ Wi-Fi ของรถที่ขึ้นต้นด้วย \(String(describing: ssidPrefix)) ถ้า Wi-Fi รถคันนี้ชื่ออื่น ให้ต่อ Wi-Fi ของรถใน ตั้งค่า > Wi-Fi ของ iPhone ครั้งเดียว (รหัส \(String(describing: defaultPassword))) แล้วกลับมากด \"เริ่ม CarPlay\" แอปจะจำไว้ใช้ครั้งต่อไป"))
+                throw ZontesError.message(String(localized: "ไม่เจอ Wi-Fi ของรถที่ขึ้นต้นด้วย \(String(describing: ssidPrefix)) ถ้า Wi-Fi รถคันนี้ชื่ออื่น ให้ต่อ Wi-Fi ของรถใน ตั้งค่า > Wi-Fi ของ iPhone ครั้งเดียว (รหัส \(String(describing: defaultPassword))) แล้วกลับมาที่แอป แอปจะจำไว้ใช้ครั้งต่อไป"))
             }
             try await Task.sleep(for: .milliseconds(150))
         }

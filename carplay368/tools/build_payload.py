@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Pack the built programs as the folder the app downloads, and give the app their SHA-256.
+"""Pack the built programs as the folder the app brings.
 
-  build_payload.py <folder with rx368, worker368, mdnsd368> <payload/N> [DashCarPlaySetup.swift]
+  build_payload.py <folder with rx368, worker368, mdnsd368> <payload/N>
 
-A published payload folder is never changed: apps already out check these sums. A new build gets
-the next number, and DashCarPlay.source in the app names it.
+A payload folder that is out is never changed: the app compares its number with the one it put on
+the dash. A new build gets the next number, in project.yml and in DashCarPlay.build.
 """
 import gzip, hashlib, os, sys
 
@@ -35,13 +35,4 @@ files['carplay368_setup.sh'] = text('carplay368_setup.sh')
 for name, data in files.items():
     with open(os.path.join(out, name), 'wb') as f:
         f.write(data)
-rows = ''.join('        ("%s", "%s"),\n' % (n, hashlib.sha256(d).hexdigest()) for n, d in files.items())
-print(rows, end='')
-if len(sys.argv) > 3:
-    with open(sys.argv[3], encoding='utf-8', newline='') as f:
-        s = f.read()
-    head, rest = s.split('// payload-begin', 1)
-    tail = rest.split('// payload-end', 1)[1]
-    nl = '\r\n' if '\r\n' in s else '\n'
-    with open(sys.argv[3], 'w', encoding='utf-8', newline='') as f:
-        f.write(head + '// payload-begin' + nl + rows.replace('\n', nl) + '        // payload-end' + tail)
+    print(name, len(data))

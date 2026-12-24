@@ -29,7 +29,7 @@ targets:
       - path: Shared
       # Vehicle actions for Siri, Shortcuts, widgets and Control Center (also in the widgets).
       - path: SmartAutoIntents
-      # Software H.264 for Smart Auto's own dash screen (minih264e, CC0); see SoftH264.h.
+      # Software H.264 for the in-app CarPlay fallback's own screen (minih264e, CC0); see SoftH264.h.
       - path: Vendor/minih264
         excludes:
           - module.modulemap
@@ -37,10 +37,16 @@ targets:
         compilerFlags:
           - -w
           - -O3
-      # Handlebar buttons for CarPlay: what the app installs on the dash, byte for byte
+      # Handlebar buttons: what the app installs on the dash, byte for byte
       # (built and tested in the Zontes project's emulator, tools/zt_keyd).
       - path: ztkeyd
         type: folder
+        buildPhase: resources
+      # CarPlay on the dash (carplay368/, AGPL-3.0): the build the app installs there, DashCarPlay.build.
+      - path: carplay368/payload/4
+        type: folder
+        buildPhase: resources
+      - path: carplay368/NOTICE.md
         buildPhase: resources
     info:
       path: SmartAuto/Info.plist
@@ -62,13 +68,13 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UIRequiresFullScreen: true
-        # Portrait; the full-screen CarPlay screen turns landscape (OrientationLock in SmartAutoApp.swift).
+        # Portrait; the dashcam player turns landscape (OrientationLock in SmartAutoApp.swift).
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: Smart Auto ต้องคุยกับจอรถผ่าน Wi-Fi ของรถเพื่อส่งภาพขึ้นจอ
-        # _airplay and _tds-carkit: the CarPlay receiver this iPhone's own CarPlay connects to.
+        # _airplay and _tds-carkit: the in-app CarPlay fallback the iPhone's own CarPlay connects to.
         NSBonjourServices:
           - _EasyConn._tcp
           - _airplay._tcp
@@ -76,14 +82,14 @@ targets:
         NSMicrophoneUsageDescription: Smart Auto ใช้ไมโครโฟนส่งเสียงพูดกับ Siri และการโทรผ่าน CarPlay
         NSFaceIDUsageDescription: Smart Auto ใช้ Face ID เปิดดูกล้องรถและทริปที่ล็อกไว้
         ITSAppUsesNonExemptEncryption: false
-        # CarPlay on the dash keeps running behind the lock screen on silent audio and location
-        # updates (audio also carries CarPlay's own sound). bluetooth-central reports the
-        # vehicle's Bluetooth dropping in the background, which is when the parked spot is saved.
+        # Trips are recorded behind the lock screen. bluetooth-central reports the vehicle's
+        # Bluetooth dropping in the background, which is when the parked spot is saved.
+        # audio keeps the in-app CarPlay fallback alive behind the lock screen (iOS ≤ 27.3).
         UIBackgroundModes:
+          - audio
           - location
           - bluetooth-central
-          - audio
-        NSLocationWhenInUseUsageDescription: Smart Auto ใช้ตำแหน่งเพื่อแสดงแผนที่และความเร็วบนจอรถ จำจุดจอดรถ และนำทางกลับไปหารถ รวมถึงทำงานต่อขณะล็อกโทรศัพท์
+        NSLocationWhenInUseUsageDescription: Smart Auto ใช้ตำแหน่งเพื่อบันทึกทริปขณะขี่ จำจุดจอดรถ และนำทางกลับไปหารถ รวมถึงขณะล็อกโทรศัพท์
         NSLocationAlwaysAndWhenInUseUsageDescription: Smart Auto ใช้ตำแหน่งเพื่อจำจุดจอดรถเมื่อคุณเดินออกห่างจากรถ แม้ไม่ได้เปิดแอป
         NSBluetoothAlwaysUsageDescription: Smart Auto ใช้ Bluetooth เพื่อสั่งงานรถ ZONTES และช่วยหารถเมื่ออยู่ใกล้
         NSCameraUsageDescription: Smart Auto ใช้กล้องสแกน QR Code ของรถเพื่อเชื่อมรถโดยไม่ต้องมีบัญชี
@@ -98,7 +104,7 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.nextradeveloper.smartauto
-        # Reads the dash Wi-Fi's name for CarPlay's Wi-Fi details.
+        # Tells the dash's Wi-Fi from any other.
         com.apple.developer.networking.wifi-info: true
         # Joins the dash Wi-Fi from its QR code or the saved password, once; iOS keeps it.
         com.apple.developer.networking.HotspotConfiguration: true
@@ -107,11 +113,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.nextradeveloper.smartauto
         TELEMETRYDECK_APP_ID: ""
         PRODUCT_NAME: SmartAuto
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Vendor/minih264
-        # CarWithin's C/Objective-C pieces: AES-CTR for MFiSAP, the CoreAccessories transport.
+        # CarWithin's C/Objective-C pieces, used only by the in-app CarPlay fallback.
         SWIFT_OBJC_BRIDGING_HEADER: SmartAuto/SmartAuto-Bridging-Header.h
         CLANG_ENABLE_OBJC_ARC: YES
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         OTHER_LDFLAGS:
           - $(inherited)
           - -lresolv

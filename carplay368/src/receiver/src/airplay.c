@@ -11,14 +11,17 @@ enum { ID = 1, PK = 3, SEALED = 5, STATE = 6, SIG = 10, TAG = 16 };
 enum { PV_NEW, PV_CHALLENGE, PV_VERIFIED, PV_CONTROL, PV_CLOSED };
 struct field { const uint8_t *p; unsigned size; };
 
-/* This protocol subset never needs TLV8 continuation. Reject repeats or
- * unexpected fields rather than silently authenticating a different message. */
+/* This protocol subset never needs TLV8 continuation. A repeated field is
+ * refused rather than authenticating a different message; one that is not
+ * known is passed over, since a later iOS may say more. */
 static int parse(const uint8_t *p, size_t size, struct field fields[11], unsigned allowed) {
     if (!p || size > C703_AP_PV_MAX) return C703_AP_INVALID;
     while (size) {
-        if (size < 2 || p[0] > 10 || !(allowed & (1u << p[0])) ||
-            p[1] > size - 2 || fields[p[0]].p) return C703_AP_INVALID;
-        fields[p[0]] = (struct field){p + 2, p[1]};
+        if (size < 2 || p[1] > size - 2) return C703_AP_INVALID;
+        if (p[0] <= 10 && (allowed & (1u << p[0]))) {
+            if (fields[p[0]].p) return C703_AP_INVALID;
+            fields[p[0]] = (struct field){p + 2, p[1]};
+        }
         size_t step = (size_t)p[1] + 2;
         p += step;
         size -= step;
@@ -105,10 +108,9 @@ int c703_pv_m3(struct c703_pv *p, const uint8_t *in, size_t n, c703_pv_lookup lo
     if (written) *written = 0;
     if (!p || p->state != PV_CHALLENGE || !lookup || !out || !written) return pv_fail(p);
     struct field f[11] = {0};
-    uint8_t plain[68 + C703_AP_ID_MAX];
+    uint8_t plain[256];                     /* a field is not longer */
     if (parse(in, n, f, (1u << STATE) | (1u << SEALED)) || f[STATE].size != 1 ||
-        f[STATE].p[0] != 3 || f[SEALED].size <= TAG ||
-        f[SEALED].size > sizeof(plain) + TAG) return pv_fail(p);
+        f[STATE].p[0] != 3 || f[SEALED].size <= TAG) return pv_fail(p);
     if (cap < 3) return C703_AP_NO_SPACE;
     unsigned long long plain_n = 0;
     if (crypto_aead_chacha20poly1305_ietf_decrypt(plain, &plain_n, NULL, f[SEALED].p,

@@ -1,164 +1,179 @@
 import Foundation
 
-/// The rear camera on the dash while a turn signal is on, through zt_cam: a small program this app
-/// installs next to zt_keyd (bundled in ztkeyd/, built and tested in the Zontes project's
-/// tools/zt_cam). It follows zt_keyd's TURN lines and asks the dash's own camera program to show
-/// or hide the picture; the recordings are not touched.
+/// The rear camera on the dash while a turn signal is on (bundled in ztkeyd/, built and tested in
+/// the Zontes project's tools/zt_cam). zt_dvr.so, loaded into the dash's own camera program, draws
+/// the rear picture as a mirrored box in the middle of the screen, over any theme, while zt_cam
+/// says so; zt_cam follows zt_keyd's TURN lines. The recordings are not touched.
 enum RearCamera {
     private static let installedKey = "rearCameraInstalled"
+    private static let sumsKey = "rearCameraSums"
 
-    static var isInstalled: Bool {
-        get { UserDefaults.standard.bool(forKey: installedKey) }
-        set { UserDefaults.standard.set(newValue, forKey: installedKey) }
+    static var isInstalled: Bool { UserDefaults.standard.bool(forKey: installedKey) }
+
+    /// Whether the dash has other files than this app brings.
+    static var isOutdated: Bool { isInstalled && UserDefaults.standard.string(forKey: sumsKey) != sums }
+
+    /// Notes that this app's files are on the dash, or that none are.
+    static func note(installed: Bool) {
+        UserDefaults.standard.set(installed, forKey: installedKey)
+        UserDefaults.standard.set(installed ? sums : nil, forKey: sumsKey)
     }
+
+    /// The md5.txt of this app's files.
+    private static let sums: String? = {
+        guard let list = try? files().last?.data else { return nil }
+        return String(decoding: list, as: UTF8.self)
+    }()
 
     static let directory = "/tmp/ztcam"
     static let script = "/tmp/ztcam/ztcam_setup.sh"
-    /// The first zt_keyd that reports the turn signals.
-    static let requiredKeyd = 8
 
     /// The files sent to the dash, in order.
     static func files(from bundle: Bundle = .main) throws -> [(name: String, data: Data)] {
         let binary = try HandlebarKeysPayload.file("zt_cam", in: bundle)
+        let library = try HandlebarKeysPayload.file("zt_dvr.so", in: bundle)
         let initScript = try HandlebarKeysPayload.file("S98ztcam", in: bundle)
-        let sums = "\(ClusterShell.md5(binary))  zt_cam\n\(ClusterShell.md5(initScript))  S98ztcam\n"
-        return [("zt_cam", binary), ("S98ztcam", initScript),
+        let sums = "\(ClusterShell.md5(binary))  zt_cam\n\(ClusterShell.md5(library))  zt_dvr.so\n"
+            + "\(ClusterShell.md5(initScript))  S98ztcam\n"
+        return [("zt_cam", binary), ("zt_dvr.so", library), ("S98ztcam", initScript),
                 ("ztcam_setup.sh", try HandlebarKeysPayload.file("ztcam_setup.sh", in: bundle)),
                 ("md5.txt", Data(sums.utf8))]
     }
-}
 
-/// What the rider saw during the try. Only a picture that is there, leaves the speed in sight and
-/// reads like a mirror (left of the bike on the left) may be installed.
-struct RearCameraAnswers: Equatable {
-    enum Question: String, CaseIterable { case seen, speed, sides }
-
-    private(set) var given: [Question: Bool] = [:]
-
-    var asking: Question? {
-        if given[.seen] == false { return nil }   // nothing more to say of it
-        return Question.allCases.first { given[$0] == nil }
-    }
-
-    var isGood: Bool { Question.allCases.allSatisfy { given[$0] == true } }
-
-    mutating func answer(_ good: Bool) {
-        if let asking { given[asking] = good }
-    }
-
-    /// For the report: `seen yes`, `speed no`, `sides -`.
-    var text: String {
-        Question.allCases.map { question in
-            "\(question.rawValue) \(given[question].map { $0 ? "yes" : "no" } ?? "-")\n"
-        }.joined()
+    /// What the rider is told for the script's last line, when it is not OK.
+    static func advice(for verdict: String) -> String {
+        switch verdict {
+        case "FAIL nocamera": String(localized: "ไม่พบกล้องบนจอนี้")
+        case "FAIL nopicture": String(localized: "กล้องหลังไม่ส่งภาพ")
+        case "FAIL nodraw": String(localized: "จอนี้ยังแสดงภาพไม่ได้")
+        case "FAIL nostart": String(localized: "ปิดแล้วเปิดกุญแจ 1 ครั้ง ให้กล้องของรถเริ่มใหม่")
+        default: String(localized: "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม")
+        }
     }
 }
 
-/// Drives ztcam_setup.sh on the dash: `try` shows the camera for 8 s from memory and installs
-/// nothing; `install` comes only after the rider's answers and their explicit go-ahead.
+/// Drives ztcam_setup.sh on the dash. One press installs the camera and shows it for 8 s, then one
+/// question: a picture the rider did not see is taken off again. The script itself puts the dash
+/// back as it was when a step fails. Whatever goes wrong, the team can be told.
 @MainActor
 final class RearCameraSetup: ObservableObject {
     enum Phase: Hashable {
         case intro
-        case trying
-        case asking(RearCameraAnswers.Question)
-        case usable        // the answers are good; waiting for "install"
-        case notYet        // nothing installed: offer to send the check
-        case noCamera
-        case needsUpdate   // zt_keyd on the dash is too old to report the turn signals
-        case installing
+        case installing    // its last step shows the picture
+        case asking        // did the rider see it?
         case installed
+        case showing       // the picture again
         case removing
         case removed
         case failed(String)
     }
 
-    @Published private(set) var phase: Phase = .intro
+    @Published private(set) var phase: Phase = RearCamera.isInstalled && !RearCamera.isOutdated ? .installed : .intro
     @Published private(set) var steps: [HandlebarKeysSetup.Step] = []
     @Published private(set) var progress: Double = 0
     @Published private(set) var report: HandlebarKeysSetup.PortCheck = .idle
+    /// The turn signal as the dash reports it now, while the page of an installed camera is open.
+    @Published private(set) var turn: TurnSignal?
 
-    private var answers = RearCameraAnswers()
-    /// What the script said of the try, for the report.
-    private var tryOutput = ""
+    /// What the script said last, and what happened on this page, for the report.
+    private var output = ""
+    private var history: [String] = []
+    private let opened = Date()
     private var packed: URL?
     private var retry: (() -> Void)?
-    private var keys: DashKeyClient?
-    private var keydVersion: Int?
-    private var keydStatus: DashKeyStatus?
+    private var signals: DashKeyClient?
 
     nonisolated init() {}
 
-    var isWorking: Bool { [.trying, .installing, .removing].contains(phase) }
+    var isWorking: Bool { [.installing, .showing, .removing].contains(phase) }
 
     var activeStep: String? {
         (steps.first { $0.state == .running } ?? steps.last { $0.state == .done })?.id
     }
 
+    func open() {
+        if phase == .installed { listen() }
+    }
+
     func close() {
-        keys?.stop()
-        keys = nil
+        signals?.stop()
+        signals = nil
     }
 
     func tryAgain() { retry?() }
 
-    func startOver() { phase = .intro }
+    // MARK: Install, show, remove
 
-    // MARK: Try
-
-    func tryPicture() {
-        begin(.trying, retry: { [weak self] in self?.tryPicture() }, last: Self.step("show", String(localized: "แสดงภาพ 8 วินาที")))
-        answers = RearCameraAnswers()
-        tryOutput = ""
-        report = .idle
-        packed = nil
+    func install() {
+        begin(.installing, retry: { [weak self] in self?.install() }, steps: [
+            Self.step("upload", String(localized: "ส่งไฟล์ไปที่จอ")),
+            Self.step("show", String(localized: "แสดงภาพ 8 วินาที")),
+        ])
         Task {
             do {
-                guard let out = try await runScript("try", step: "show") else { return }
-                tryOutput = out
-                switch HandlebarKeysSetup.verdict(out) {
-                case "OK try":
-                    ask()
-                case "FAIL nocamera":
-                    phase = .noCamera
-                case "FAIL noanswer":
-                    phase = .notYet
-                default:
-                    throw Self.failure(out, String(localized: "แสดงภาพไม่สำเร็จ ลองอีกครั้ง"))
+                let files = try RearCamera.files()
+                let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
+                defer { shell.close() }
+                progress = 0.1
+                if try await !HandlebarKeysSetup.offMain({ try HandlebarKeysSetup.hasKeys(with: shell) }) {
+                    steps.insert(Self.step("keys", String(localized: "อัปเดตตัวส่งบนจอ")), at: 1)
+                    try await perform("keys") {
+                        try HandlebarKeysSetup.bringKeys(with: shell) { fraction in
+                            Task { @MainActor [weak self] in self?.progress = 0.1 + 0.25 * fraction }
+                        }
+                    }
                 }
+                progress = 0.4
+                try await upload(files, with: shell)
+                progress = 0.7
+                try await runScript("install", with: shell)
+                RearCamera.note(installed: true)
+                arrive(.asking)
             } catch {
                 fail(error)
             }
         }
     }
 
-    func answer(_ good: Bool) {
-        answers.answer(good)
-        ask()
-    }
-
-    private func ask() {
-        if let question = answers.asking {
-            phase = .asking(question)
-        } else {
-            phase = answers.isGood ? .usable : .notYet
+    /// The picture again, of what is installed.
+    func show() {
+        begin(.showing, retry: { [weak self] in self?.show() }, steps: [
+            Self.step("show", String(localized: "แสดงภาพ 8 วินาที")),
+        ])
+        Task {
+            do {
+                let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
+                defer { shell.close() }
+                progress = 0.5
+                try await offMain { try Self.sendScript(with: shell) }
+                try await runScript("show", with: shell)
+                arrive(.asking)
+            } catch {
+                fail(error)
+            }
         }
     }
 
-    // MARK: Install and remove
+    func answer(seen: Bool) {
+        note("seen \(seen ? "yes" : "no")")
+        if seen { arrive(.installed) } else { takeOff() }
+    }
 
-    func install() {
-        guard answers.isGood else { return }
-        begin(.installing, retry: { [weak self] in self?.install() }, last: Self.step("install", String(localized: "ติดตั้งและเปิดใช้งาน")))
+    /// The dash says the picture was there, and the rider saw none: the camera goes, after what the
+    /// dash says of it is kept for the report.
+    private func takeOff() {
+        begin(.removing, retry: { [weak self] in self?.takeOff() }, steps: [
+            Self.step("remove", String(localized: "ถอนกล้องหลัง")),
+        ])
         Task {
             do {
-                guard let out = try await runScript("install", step: "install") else { return }
-                // the script leaves nothing installed when it fails
-                guard HandlebarKeysSetup.verdict(out) == "OK install" else {
-                    throw Self.failure(out, String(localized: "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม"))
-                }
-                RearCamera.isInstalled = true
-                await finish(.installed)
+                let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
+                defer { shell.close() }
+                progress = 0.4
+                if let now = try? await offMain({ try Self.run("status", with: shell) }) { output += "\n" + now }
+                try await perform("remove") { try Self.remove(with: shell) }
+                retry = { [weak self] in self?.install() }
+                fail(SetupError(String(localized: "ภาพไม่ขึ้น ถอนออกให้แล้ว")))
             } catch {
                 fail(error)
             }
@@ -166,10 +181,9 @@ final class RearCameraSetup: ObservableObject {
     }
 
     func remove() {
-        phase = .removing
-        retry = { [weak self] in self?.remove() }
-        progress = 0
-        steps = [Self.step("connect", String(localized: "เชื่อมต่อจอ")), Self.step("remove", String(localized: "ถอนกล้องหลัง"))]
+        begin(.removing, retry: { [weak self] in self?.remove() }, steps: [
+            Self.step("remove", String(localized: "ถอนกล้องหลัง")),
+        ])
         Task {
             do {
                 let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
@@ -185,59 +199,148 @@ final class RearCameraSetup: ObservableObject {
 
     /// Takes zt_cam off the dash, whether it is there or not.
     nonisolated static func remove(with shell: ClusterShell) throws {
-        let script = try HandlebarKeysPayload.file("ztcam_setup.sh")
-        _ = try shell.sh("mkdir -p \(RearCamera.directory)")
-        try shell.put(script, to: RearCamera.script)
-        let out = try shell.run("sh \(RearCamera.script) remove; rm -rf \(RearCamera.directory)", timeout: 60).output
-        guard HandlebarKeysSetup.verdict(out) == "OK remove" else {
-            throw failure(out, String(localized: "ถอนไม่สำเร็จ ลองอีกครั้ง"))
+        let verdict = HandlebarKeysSetup.verdict(try run("remove", with: shell))
+        guard verdict == "OK remove" else {
+            EventLog.record("DASH", "Rear camera: \(verdict)")
+            throw SetupError(String(localized: "ถอนไม่สำเร็จ ลองอีกครั้ง"))
         }
-        RearCamera.isInstalled = false
+        RearCamera.note(installed: false)
+    }
+
+    /// `install` and `show` end with the picture. When it did not come, this says why.
+    private func runScript(_ command: String, with shell: ClusterShell) async throws {
+        mark("show", .running)
+        do {
+            output = try await offMain {
+                try shell.run("sh \(RearCamera.script) \(command); rm -rf \(RearCamera.directory)", timeout: 120).output
+            }
+            let verdict = HandlebarKeysSetup.verdict(output)
+            guard verdict != "OK \(command)" else { return mark("show", .done) }
+            EventLog.record("DASH", "Rear camera: \(verdict)")
+            guard command == "show", verdict == "FAIL nohook" else { throw SetupError(RearCamera.advice(for: verdict)) }
+            throw gone()
+        } catch {
+            mark("show", .failed)
+            throw error
+        }
+    }
+
+    /// New dash software, or another tool, has taken the camera off.
+    private func gone() -> SetupError {
+        RearCamera.note(installed: false)
+        retry = { [weak self] in self?.install() }
+        return SetupError(String(localized: "จอไม่มีกล้องหลังแล้ว ติดตั้งใหม่ได้"))
+    }
+
+    /// Runs a command of the script that needs no other file.
+    private nonisolated static func run(_ command: String, with shell: ClusterShell) throws -> String {
+        try sendScript(with: shell)
+        return try shell.run("sh \(RearCamera.script) \(command); rm -rf \(RearCamera.directory)", timeout: 60).output
+    }
+
+    private nonisolated static func sendScript(with shell: ClusterShell) throws {
+        _ = try shell.sh("rm -rf \(RearCamera.directory) && mkdir -p \(RearCamera.directory)")
+        try shell.put(try HandlebarKeysPayload.file("ztcam_setup.sh"), to: RearCamera.script)
+    }
+
+    private func upload(_ files: [(name: String, data: Data)], with shell: ClusterShell) async throws {
+        try await perform("upload") {
+            _ = try shell.sh("rm -rf \(RearCamera.directory) && mkdir -p \(RearCamera.directory)")
+            let total = Double(files.reduce(0) { $0 + $1.data.count })
+            var sent = 0.0
+            for (name, data) in files {
+                let before = sent
+                try shell.put(data, to: "\(RearCamera.directory)/\(name)") { fraction in
+                    let done = 0.4 + 0.3 * (before + fraction * Double(data.count)) / total
+                    Task { @MainActor [weak self] in self?.progress = done }
+                }
+                sent += Double(data.count)
+            }
+        }
+    }
+
+    // MARK: The turn signal
+
+    /// Shows the rider that the dash hears their turn signal.
+    private func listen() {
+        guard signals == nil else { return }
+        let client = DashKeyClient()
+        client.onLink = { [weak self] link in
+            if case .connected = link { return }
+            self?.turn = nil
+        }
+        client.onMessage = { [weak self] message in
+            if case let .turn(turn) = message { self?.turn = turn }
+        }
+        client.start()
+        signals = client
     }
 
     // MARK: Report
 
-    /// The try, the answers and the dash's camera program, sent to the team as
-    /// `<model>-cam-<id>.zip` (or kept until the phone has internet).
+    /// What the dash says of the camera, to the team as `<model>-cam-<id>.zip` (or kept until the
+    /// phone has internet).
     func sendReport() {
         guard report == .idle || report == .kept else { return }
         report = .working
-        let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        let model = DashModel.saved
-        let text = "model \(model?.id ?? "?")\napp \(app)\nztkeyd \(keydVersion ?? 0)\n\(answers.text)\n\(tryOutput)\n"
-        Task {
-            if packed == nil {
-                var files = ["camera.txt": Data(text.utf8)]
-                if let program = try? await HandlebarKeysSetup.offMain({ try Self.cameraProgram() }) {
-                    files["DVR"] = program
-                }
-                let name = "\(model?.reportKey ?? "unknown")-cam-\(DashReports.uniquePart())"
-                packed = try? DashReports.pack(name: name, files: files)
+        Task { await send() }
+    }
+
+    /// Leaves `report` as `.sent`, `.kept`, or `.idle` when there is no file to send.
+    private func send() async {
+        if packed == nil {
+            // one that did not work has said why, unless the connection ended first
+            if phase == .installed || output.isEmpty { await askDash() }
+            let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+            let model = DashModel.saved
+            let text = "model \(model?.id ?? "?")\napp \(app)\n\(history.joined(separator: "\n"))\n\n\(output)\n"
+            var files = ["camera.txt": Data(text.utf8)]
+            if output.contains(Self.programPath), !output.contains(Self.knownProgram),
+               let program = try? await offMain({ try Self.cameraProgram() }) {
+                files["DVR"] = program
             }
-            guard let file = packed else {
-                report = .idle
-                return
-            }
-            if (try? await DashReports.upload(file)) != nil {
-                try? FileManager.default.removeItem(at: file)
-                packed = nil
-                report = .sent
-            } else {
-                report = .kept
-            }
+            let name = "\(model?.reportKey ?? "unknown")-cam-\(DashReports.uniquePart())"
+            packed = try? DashReports.pack(name: name, files: files)
+        }
+        guard let file = packed else {
+            report = .idle
+            return
+        }
+        if (try? await DashReports.upload(file)) != nil {
+            try? FileManager.default.removeItem(at: file)
+            packed = nil
+            report = .sent
+        } else {
+            report = .kept
         }
     }
 
-    /// /usr/bin/DVR (under 1 MB on the 368G): how it draws the picture is what the team needs.
+    private func askDash() async {
+        do {
+            output = try await offMain {
+                let shell = try HandlebarKeysSetup.connectToDash()
+                defer { shell.close() }
+                return try Self.run("status", with: shell)
+            }
+            if phase == .installed, output.contains("none /usr/bin/zt_cam") { fail(gone()) }
+        } catch {
+            note("status: \(error.localizedDescription)")
+        }
+    }
+
+    private nonisolated static let programPath = "/usr/bin/DVR"
+    /// The md5 of the camera program the team has (368G).
+    private static let knownProgram = "ce9d32abc441480fca08dd97ac63b703"
+
+    /// Another DVR (under 1 MB on the 368G): the team tests the box with it.
     private nonisolated static func cameraProgram() throws -> Data {
         let shell = try HandlebarKeysSetup.connectToDash()
         defer { shell.close() }
-        let path = "/usr/bin/DVR"
-        let count = try shell.sh("wc -c < \(path)").trimmingCharacters(in: .whitespacesAndNewlines)
+        let count = try shell.sh("wc -c < \(programPath)").trimmingCharacters(in: .whitespacesAndNewlines)
         guard let size = Int(count), size > 0, size < 8 << 20 else { throw URLError(.cannotOpenFile) }
         var data = Data()
         while data.count < size {
-            let part = try shell.read(path, block: data.count / 65536, count: 8)
+            let part = try shell.read(programPath, block: data.count / 65536, count: 8)
             guard !part.isEmpty else { throw URLError(.cannotOpenFile) }
             data.append(part)
         }
@@ -250,80 +353,28 @@ final class RearCameraSetup: ObservableObject {
         HandlebarKeysSetup.Step(id: id, title: title)
     }
 
-    private func begin(_ phase: Phase, retry: @escaping () -> Void, last: HandlebarKeysSetup.Step) {
+    /// Every job starts by connecting.
+    private func begin(_ phase: Phase, retry: @escaping () -> Void, steps: [HandlebarKeysSetup.Step]) {
+        close()
         self.phase = phase
         self.retry = retry
+        self.steps = [Self.step("connect", String(localized: "เชื่อมต่อจอ"))] + steps
         progress = 0
-        steps = [Self.step("connect", String(localized: "เชื่อมต่อจอ")),
-                 Self.step("upload", String(localized: "ส่งไฟล์ไปที่จอ")), last]
+        if phase == .installing || phase == .showing { output = "" }
+        report = .idle
+        packed = nil
+        note("\(phase)")
     }
 
-    /// Connects, checks zt_keyd reports the turn signals, sends the files and runs one command of
-    /// the script. Nil when zt_keyd must be updated first (the phase says so).
-    private func runScript(_ command: String, step: String) async throws -> String? {
-        let files = try RearCamera.files()
-        let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
-        defer { shell.close() }
-        mark("connect", .running)
-        do {
-            guard try await dashReportsTurns() else {
-                phase = .needsUpdate
-                return nil
-            }
-        } catch {
-            mark("connect", .failed)
-            throw error
-        }
-        mark("connect", .done)
-        progress = 0.2
-        try await perform("upload") {
-            _ = try shell.sh("rm -rf \(RearCamera.directory) && mkdir -p \(RearCamera.directory)")
-            let total = Double(files.reduce(0) { $0 + $1.data.count })
-            var sent = 0.0
-            for (name, data) in files {
-                let before = sent
-                try shell.put(data, to: "\(RearCamera.directory)/\(name)") { fraction in
-                    let done = 0.2 + 0.5 * (before + fraction * Double(data.count)) / total
-                    Task { @MainActor [weak self] in self?.progress = done }
-                }
-                sent += Double(data.count)
-            }
-        }
-        progress = 0.7
-        return try await perform(step) {
-            try shell.run("sh \(RearCamera.script) \(command); rm -rf \(RearCamera.directory)", timeout: 60).output
-        }
-    }
-
-    /// Whether zt_keyd on the dash is reading and new enough to report the turn signals.
-    private func dashReportsTurns() async throws -> Bool {
-        keydVersion = nil
-        keydStatus = nil
-        let client = DashKeyClient()
-        client.onMessage = { [weak self] message in
-            switch message {
-            case let .hello(version): self?.keydVersion = version
-            case let .status(status): self?.keydStatus = status
-            default: break
-            }
-        }
-        client.start()
-        keys = client
-        defer { close() }
-        let deadline = Date().addingTimeInterval(15)
-        while Date() < deadline {
-            if let version = keydVersion, version < RearCamera.requiredKeyd { return false }
-            if keydStatus == .ready { return true }
-            if keydStatus == .unsupported { throw SetupError(String(localized: "จอรุ่นนี้อ่านปุ่มไม่ได้")) }
-            try await Task.sleep(nanoseconds: 250_000_000)
-        }
-        throw SetupError(String(localized: "ติดตั้งแล้วแต่ยังไม่ได้สัญญาณปุ่มจากจอ"))
+    private func offMain<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await HandlebarKeysSetup.offMain(body)
     }
 
     private func perform<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
         mark(id, .running)
         do {
-            let value = try await HandlebarKeysSetup.offMain(body)
+            if id == "connect" { try await DashNetwork.shared.reach() }   // joins the bike's Wi-Fi if need be
+            let value = try await offMain(body)
             mark(id, .done)
             return value
         } catch {
@@ -337,19 +388,24 @@ final class RearCameraSetup: ObservableObject {
         steps[index].state = state
     }
 
+    private func arrive(_ phase: Phase) {
+        progress = 1
+        self.phase = phase
+        if phase == .installed { listen() }
+    }
+
     private func finish(_ phase: Phase) async {
         progress = 1
         try? await Task.sleep(nanoseconds: 500_000_000)   // let the ring finish
-        self.phase = phase
+        arrive(phase)
     }
 
     private func fail(_ error: Error) {
+        note("failed: \(error.localizedDescription)")
         phase = .failed(error.localizedDescription)
     }
 
-    /// What the rider is told when the script fails; its own reason goes to the log for the team.
-    private nonisolated static func failure(_ output: String, _ message: String) -> SetupError {
-        EventLog.record("DASH", "Rear camera: \(HandlebarKeysSetup.verdict(output))")
-        return SetupError(message)
+    private func note(_ line: String) {
+        history.append("\(Int(Date().timeIntervalSince(opened))) s \(line)")
     }
 }

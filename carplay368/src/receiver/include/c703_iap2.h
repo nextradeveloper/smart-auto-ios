@@ -165,6 +165,10 @@ int c703_bootstrap_init(c703_bootstrap *boot, const c703_accessory *accessory,
 int c703_bootstrap_handle(c703_bootstrap *boot, uint16_t id, const uint8_t *body,
                           size_t size, uint64_t now_ms, uint8_t *out,
                           size_t capacity, size_t *written);
+/* 0x4301 once more, while no control connection came after the first: the phone may have asked its
+ * owner first, or been busy, and does not come back to an old one. */
+int c703_bootstrap_start_again(c703_bootstrap *boot, uint64_t now_ms, uint8_t *out,
+                               size_t capacity, size_t *written);
 void c703_bootstrap_close(c703_bootstrap *boot);
 
 #ifdef __cplusplus

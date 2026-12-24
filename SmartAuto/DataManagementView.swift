@@ -81,7 +81,7 @@ private enum DataRemoval: String, Identifiable {
 }
 
 struct DataManagementView: View {
-    @ObservedObject var carPlay: CarPlayDash
+    @ObservedObject var ride: RideSession
     @ObservedObject var parking: ParkingSpotTracker
     @ObservedObject private var trips: TripRecorder
     @ObservedObject private var fuel = FuelLog.shared
@@ -92,13 +92,13 @@ struct DataManagementView: View {
     @State private var exportDocument: HistoryDocument?
     @State private var showsExporter = false
 
-    init(carPlay: CarPlayDash, parking: ParkingSpotTracker) {
-        self.carPlay = carPlay
+    init(ride: RideSession, parking: ParkingSpotTracker) {
+        self.ride = ride
         self.parking = parking
-        trips = carPlay.trips
+        trips = ride.trips
     }
 
-    private var historyInUse: Bool { carPlay.isRunning || trips.current != nil }
+    private var historyInUse: Bool { ride.isRiding && RideSettings.recordTrips || trips.current != nil }
 
     var body: some View {
         List {
@@ -135,7 +135,7 @@ struct DataManagementView: View {
                 removalButton(.fuel)
                 removalButton(.log)
             } header: { Text("ประวัติในเครื่อง") } footer: {
-                Text("ข้อมูลส่วนนี้ใช้ร่วมกันในแอปและอาจมาจากหลายบัญชี ลบทริปได้เมื่อปิดจอรถและหยุดบันทึกแล้ว")
+                Text("ข้อมูลส่วนนี้ใช้ร่วมกันในแอปและอาจมาจากหลายบัญชี ลบทริปได้เมื่อไม่ได้บันทึกอยู่")
             }
 
             Section {
@@ -203,7 +203,7 @@ struct DataManagementView: View {
         guard !isWorking else { return }
         // Recheck at confirmation: auto-connect may have started since the dialog opened.
         if (removal == .trips || removal == .history) && historyInUse {
-            error = String(localized: "ปิดจอรถและหยุดบันทึกทริปก่อนลบประวัติ")
+            error = String(localized: "กำลังบันทึกทริปอยู่ ลบได้หลังออกจาก Wi-Fi รถ 3 นาที")
             return
         }
         isWorking = true

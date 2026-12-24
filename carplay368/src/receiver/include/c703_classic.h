@@ -23,6 +23,8 @@ typedef struct {
     const c703_bootstrap *config;
     c703_link_write_fn write;
     void *context;
+    uint64_t again;             /* when to ask for a refused channel once more, 0: none was refused */
+    unsigned refused;
     uint16_t transaction;
 } c703_classic;
 

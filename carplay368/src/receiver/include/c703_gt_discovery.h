@@ -5,11 +5,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { C703_GT_PHONE_MAX = 16 };
+enum { C703_GT_PHONE_MAX = 16, C703_GT_DBM_UNKNOWN = -128 };
 
 struct c703_gt_phone {
     uint8_t address[6];
-    char name[249];
+    int8_t dbm;                 /* how strongly it was heard at best */
 };
 
 struct c703_gt_discovery {
@@ -19,8 +19,8 @@ struct c703_gt_discovery {
 };
 
 /* The caller owns the exclusive, configured nonblocking H4 UART. Addresses
- * are in display order. Names can be empty. Discovery never pairs a device.
- * A caught signal that interrupts the wait cancels the outstanding request. */
-int c703_gt_discover(int configured_exclusive_uart_fd, struct c703_gt_discovery *out);
+ * are in display order. Discovery never pairs a device. A readable stop_fd, or
+ * a caught signal that interrupts the wait, cancels the outstanding request. */
+int c703_gt_discover(int configured_exclusive_uart_fd, int stop_fd, struct c703_gt_discovery *out);
 
 #endif

@@ -42,6 +42,9 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let appearanceKey = "carplay.appearance"
 
     @Published private(set) var phase: Phase = .idle
+    /// iOS refused the private CarPlay transport (Apple restricted it in iOS 27.4). The in-app
+    /// receiver cannot run then; CarPlay on the dash (DashCarPlay) does not need it.
+    @Published private(set) var transportBlocked = false
     @Published private(set) var dashState: BroadcastState = .idle
     @Published private(set) var dashMessage = ""
     @Published private(set) var hasIdentity = false
@@ -110,10 +113,12 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// The rider pressed Stop: a Wi-Fi change alone does not start CarPlay again until they press
     /// Start or the app next comes to the front (which auto-starts, as before).
     private var riderStopped = false
+    private static weak var current: CarPlayDash?
 
     init(identityProvider: MFiIdentityProvider = RemoteMFiIdentityProvider()) {
         self.identityProvider = identityProvider
         super.init()
+        Self.current = self
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = kCLDistanceFilterNone
@@ -237,7 +242,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// The password kept for `ssid`, else the dash's factory one (the same on every bike).
     private static func savedPassword(for ssid: String) -> String {
-        guard !ssid.isEmpty, let saved = try? WiFiCredentials.password(for: ssid), !saved.isEmpty else {
+        guard !ssid.isEmpty, let saved = try? AirPlayWiFiCredentials.password(for: ssid), !saved.isEmpty else {
             return DashWiFi.defaultPassword
         }
         return saved
@@ -295,7 +300,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         ssid = code.ssid
         password = code.password
         UserDefaults.standard.set(code.ssid, forKey: Self.ssidKey)
-        if !code.password.isEmpty { try? WiFiCredentials.save(code.password, for: code.ssid) }
+        if !code.password.isEmpty { try? AirPlayWiFiCredentials.save(code.password, for: code.ssid) }
         EventLog.record("CARPLAY", "Dash Wi-Fi \(code.ssid) read from QR code (password \(code.password.isEmpty ? "empty" : "\(code.password.utf8.count) chars")).")
         connectWiFi()
     }
@@ -342,7 +347,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
                 self.ssid = joined
                 self.password = secret
                 UserDefaults.standard.set(joined, forKey: Self.ssidKey)
-                try? WiFiCredentials.save(secret, for: joined)
+                try? AirPlayWiFiCredentials.save(secret, for: joined)
                 self.wifiMessage = String(localized: "ต่อ \(String(describing: joined)) แล้ว ครั้งต่อไป iPhone จะต่อเองเมื่อเปิดรถ iOS จะบอกว่า Wi-Fi นี้ไม่มีอินเทอร์เน็ต ซึ่งเป็นปกติ เพลงและแผนที่ยังใช้เน็ตมือถือได้")
                 EventLog.record("CARPLAY", "Joined dash Wi-Fi \(joined); iOS keeps it for next time.")
                 Analytics.signal("carplay.wifiJoined")
@@ -364,6 +369,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// Automatically starts the CarPlay receiver once MFi identity and vehicle Wi-Fi are both ready.
     func attemptAutoStart() {
         guard !isRunning, !isJoiningWiFi, !riderStopped, startCheck == nil, identity != nil else { return }
+        // CarPlay is on the dash itself: started here, it would take the iPhone from it
+        guard !DashCarPlay.isInstalled else { return }
         let trimmedSSID = ssid.trimmingCharacters(in: .whitespaces)
         guard !trimmedSSID.isEmpty else {
             EventLog.record("CARPLAY", "MFi identity ready; waiting for vehicle Wi-Fi before auto-starting receiver.")
@@ -393,6 +400,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// automatic one waits.
     func start(automatic: Bool = false) {
         guard !isRunning, !isJoiningWiFi else { return }
+        transportBlocked = false
         if !automatic {
             riderStopped = false
             startCheck?.cancel()
@@ -485,7 +493,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
             return
         }
         defaults.set(config.ssid, forKey: Self.ssidKey)
-        if !config.password.isEmpty { try? WiFiCredentials.save(config.password, for: config.ssid) }
+        if !config.password.isEmpty { try? AirPlayWiFiCredentials.save(config.password, for: config.ssid) }
 
         let passthrough = defaults.bool(forKey: Self.passthroughKey)
         EventLog.record("CARPLAY", "Starting: \(config.width)x\(config.height) @ \(config.maxFPS), \(passthrough ? "passthrough" : "re-encoded") to the dash, profile \(profile.id), Wi-Fi \(DashLocator.wifiAddressDescription()), password \(config.password.isEmpty ? "empty" : "\(config.password.utf8.count) chars"), secured \(wifiIsSecure.map(String.init) ?? "unknown"), on Wi-Fi \(currentSSID ?? "unknown") (dash \(config.ssid)), \(Self.deviceDescription).")
@@ -500,7 +508,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         keepAlive.start()
         startLocation()
         trips.begin()
-        UIApplication.shared.isIdleTimerDisabled = true
+        ScreenAwake.hold("carplay")
         startReceiver(config, identity: identity)
         applyAppearance(systemDark: UITraitCollection.current.userInterfaceStyle == .dark)
         statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -540,6 +548,15 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         receiver.setNightMode(night)
     }
 
+    /// An iPhone shows CarPlay in one place only: this one ends for CarPlay on the dash itself
+    /// (DashCarPlay). True when there was something to end.
+    static func makeWay() -> Bool {
+        guard let current, current.isRunning || current.isJoiningWiFi || current.startCheck != nil else { return false }
+        EventLog.record("CARPLAY", "Making way for CarPlay on the dash itself.")
+        current.stop()
+        return true
+    }
+
     func stop() {
         guard isRunning || isJoiningWiFi || startCheck != nil else { return }
         riderStopped = true
@@ -560,10 +577,26 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         phase = .idle
     }
 
+    /// iOS blocked or removed the private transport the in-app receiver needs, rather than just
+    /// failing to connect: Apple did this in iOS 27.4. CarPlay on the dash works regardless.
+    private static func isTransportBlocked(_ text: String) -> Bool {
+        text.contains("CoreAccessories refused") || text.contains("private transport")
+            || text.contains("ACCTransportClient is unavailable")
+            || text.contains("transport methods are unavailable")
+    }
+
     private func fail(_ text: String) {
         guard isRunning, !isJoiningWiFi else { return }
         EventLog.record("CARPLAY", "Failed: \(text)")
         tearDown()
+        if Self.isTransportBlocked(text) {
+            // Apple shut the private CoreAccessories transport in iOS 27.4, so the in-app receiver
+            // cannot run. CarPlay on the dash (DashCarPlay) talks to the iPhone as a normal MFi
+            // accessory and does not need it.
+            transportBlocked = true
+            phase = .failed(String(localized: "iOS \(UIDevice.current.systemVersion) ปิดการรับ CarPlay แบบนี้ในแอป ให้ใช้ \"CarPlay บนจอรถ\" ที่รันบนจอโดยตรงแทน"))
+            return
+        }
         if text.hasPrefix(SameDeviceProbe.unavailableMessage) {
             // iOS itself said no: CarPlay is switched off on this iPhone (Screen Time), not a Wi-Fi problem.
             phase = .failed(String(localized: "iPhone เครื่องนี้ปิด CarPlay ไว้: เปิดที่ ตั้งค่า › เวลาหน้าจอ › การจำกัดเนื้อหาและความเป็นส่วนตัว › แอปและคุณสมบัติที่อนุญาต › CarPlay แล้วลองใหม่"))
@@ -598,7 +631,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         locationManager.allowsBackgroundLocationUpdates = false
         trips.end()
         surface.reset()
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.hold("carplay", false)
         dashState = .idle
         dashMessage = ""
         framesSent = 0
@@ -672,7 +705,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         let router = handlebarRouter
         router.onAction = { [weak self] button, gesture, action in
             guard let self else { return }
-            guard let control = action.control else {
+            guard let control = action.carPlayControl else {
                 EventLog.record("DASH", "Handlebar \(button.rawValue) \(gesture.rawValue): not used in CarPlay.")
                 return
             }
@@ -681,14 +714,6 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
         router.onIgnored = { key, reason in
             EventLog.record("DASH", "Handlebar \(key.button.rawValue) \(key.press.rawValue) ignored: \(reason).")
-        }
-        // joystick bikes: the joystick stays the dash's until the rider takes it (OK held)
-        router.usesControlMode = HandlebarMapping.joystick
-        router.onControlMode = { on in
-            EventLog.record("DASH", "Joystick \(on ? "works CarPlay" : "back to the dash").")
-        }
-        router.onLeftToDash = { button, gesture in
-            EventLog.record("DASH", "Handlebar \(button.rawValue) \(gesture.rawValue): left to the dash (CarPlay control off).")
         }
         let client = DashKeyClient()
         let feed = BikeDataFeed()   // the odometer and tyres come along on the same connection

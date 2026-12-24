@@ -7,9 +7,11 @@ import Network
 enum DashPorts {
     /// Telnet and its usual stand-ins, ssh, adb, web and RTSP servers, the factory Wi-Fi OTA
     /// receiver (8081, which unpacks and runs an update as root even where telnet is closed), the
-    /// EasyConn port and zt_keyd.
-    static let candidates: [UInt16] = [21, 22, 23, 80, 443, 554, 2323, 4444, 5555, 7790,
-                                       8000, 8080, 8081, 8082, 8888, 10930]
+    /// dash's own HTTP server (7686: the official app's control and DVR endpoint on 192.168.3.1,
+    /// open on the 368G whenever telnet is), the EasyConn port and zt_keyd. 7686 answering where
+    /// telnet is refused says the dash is reachable on a model we cannot install on yet.
+    static let candidates: [UInt16] = [21, 22, 23, 80, 443, 554, 2323, 4444, 5555, 7686, 7790,
+                                       8000, 8080, 8081, 8082, 8089, 8888, 10930]
 
     enum Answer: String {
         case open, refused, silent

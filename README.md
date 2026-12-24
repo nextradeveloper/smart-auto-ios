@@ -1,34 +1,27 @@
 # Smart Auto for iPhone
 
-แสดง CarPlay จริงของ iPhone ขึ้นจอ Zontes 368G ผ่านโปรโตคอล EasyConn โดยใช้ iPhone เครื่องเดียว
-ด้วยวิธีของ [CarWithin](https://github.com/xmz28/CarWithin)
+แอป iPhone สำหรับรถ ZONTES: ควบคุมรถผ่านบลูทูธ บันทึกทริป ดูแลรถ และ CarPlay บนจอรถโดยตรง
 
-Shows this iPhone's own CarPlay on a Zontes 368G motorcycle dash over EasyConn, the way
-CarWithin does it.
+An iPhone app for ZONTES motorcycles: controls the bike over Bluetooth, records trips, keeps the
+service book, and puts CarPlay on the bike's own dash.
 
-## How it works
+## CarPlay on the dash
 
-```
-SameDeviceProbe ── private CoreAccessories transport: a virtual CarPlay accessory (iAP2, MFi auth)
-        │ the iPhone's CarPlay connects back over the dash's Wi-Fi
-        ▼
-NativeReceiver ── RTSP, pairing, MFiSAP, screen stream: CarPlay's H.264 at 1280x528
-        │                                   └─► phone view (H264Surface) for touch
-        ▼
-CarPlayTranscoder (Baseline 20 fps, default) or passthrough
-        ▼
-DashSession ── wake probe :10930 → EC init → Go hudlib (dash connects back on 10920-10922)
-        ▼
-Zontes 368G dash
-```
+The app installs a program on the dash once ([carplay368/](carplay368/README.md), AGPL-3.0, a port of
+[evoking6/zontes-carplay](https://github.com/evoking6/zontes-carplay)). From then on the iPhone
+connects to the dash by itself when the key is on, wirelessly and without this app, and the
+handlebar buttons control it.
 
-- Needs an MFi accessory identity (`certificate.p7b`, `leaf.cer`, `private.x963`), imported in
-  the app; none is in this repository, and without one CarPlay does not start.
-- Uses private iOS interfaces: sideload only (CI uploads `SmartAuto-unsigned-ipa`), not App Store.
-- `SmartAuto/CarPlay/` — ported from CarWithin commit b01f34f (AGPL-3.0-only, with GPL-3.0-or-later
-  parts from PlayPort/DiPlay/xcertplay, BigInt MIT); see `SmartAuto/CarPlay/Licenses/`.
+- Runs on the 368G; other models with the same dash platform are being checked. Dashes that let
+  nothing in (150X, 350E, 368E ETC) are not supported yet, and the app says so.
+- Until 2026-12-24 the app itself received CarPlay and sent it to the dash, the way
+  [CarWithin](https://github.com/xmz28/CarWithin) does. iOS 27.4 closed the private interface that
+  needs, so it was taken out.
 
-- `SmartAuto/` — the app: start button (system broadcast picker), dash test, settings, log.
+## Parts
+
+- `SmartAuto/` — the app. `DashKeys/` is everything that talks to the dash's own programs.
+- `carplay368/` — CarPlay on the dash; `ztkeyd/` — the button reader and the rear camera box.
 - `SmartAutoBroadcast/` — the broadcast extension. iOS keeps it running whichever app is in
   front, so the dash link lives here. Memory limit is about 50 MB.
 - `Shared/` — settings/status/log through the app group, dash identity profiles, dash locator.
@@ -51,8 +44,8 @@ There is no Mac in the loop: `.github/workflows/ios.yml` builds on a GitHub macO
 
 ## Using it
 
-1. Smart Auto › จอรถ: tap **เริ่ม CarPlay**. The app joins the bike's Wi-Fi (any `ZT_…`
-   network, with the dash's factory password `12345678`) and iOS keeps it, so later rides start
-   by themselves. A changed dash password goes under "ตั้งค่า Wi-Fi เอง" (typed or from a QR code).
-2. CarPlay opens full screen on the phone and appears on the dash.
-3. If the dash stays black with "ส่งภาพ CarPlay ตรง" on, turn it off (re-encoded is the default).
+1. Turn the key on. Smart Auto › จอรถ joins the bike's Wi-Fi (any `ZT_…` network, with the dash's
+   factory password `12345678`), and iOS keeps it. A changed password goes under "ตั้งค่า Wi-Fi รถ"
+   (typed or from the QR code on the dash).
+2. จอรถ › CarPlay บนจอรถ › **ติดตั้ง**, and pair the iPhone once when it asks.
+3. After that, turn the key on and open the dash's Connection page.

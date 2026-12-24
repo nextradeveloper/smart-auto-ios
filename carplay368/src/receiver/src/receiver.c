@@ -151,8 +151,7 @@ int c703_receiver_try_accept(struct c703_receiver *r, const c703_radio *radio) {
             return C703_AP_SINK;
         }
         r->cfg.peer = peer.sin_addr;
-        c703_receiver_close(r);
-        return fd;
+        return fd;              /* the listener stays: a phone may open another before it settles on one */
     }
     return C703_RECEIVER_AGAIN;
 }

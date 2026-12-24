@@ -2,6 +2,7 @@
  * Wire format adapted from DiPlay ScreenStream.kt and MediaCodecSupport.kt.
  */
 #include "c703_screen.h"
+#include "c703_trace.h"
 #include <sodium.h>
 #include <string.h>
 
@@ -43,51 +44,51 @@ static bool copy_sets(const uint8_t *src, size_t size, size_t *pos, unsigned cou
     return true;
 }
 
+/* A picture, or its settings, that make no sense. The stream itself is in order. */
+static int pass_over(c703_screen *s, const char *what) {
+    if (!s->lost) trace("AIR screen: %s of %zu bytes passed over", what, s->body_size);
+    s->lost = true;
+    s->configured = false;
+    return 0;
+}
+
+/* The avcC record, bare or in its box, which may stand in a longer description. */
 static int config(c703_screen *s) {
-    uint8_t annex[8192];
+    uint8_t annex[C703_SCREEN_SETTINGS];
     const uint8_t *data = s->body;
     size_t size = s->body_size;
-    if (size >= 8 && !memcmp(data + 4, "avcC", 4)) {
-        if (be(data, 4) != size) return C703_SCREEN_INVALID;
-        size -= 8;
-        data += 8;
-    }
-    if (size < 7 || data[0] != 1 || (data[4] & 0xfcu) != 0xfcu ||
-        (data[5] & 0xe0u) != 0xe0u) return C703_SCREEN_INVALID;
+    if (!size) return 0;
+    for (size_t i = 4; i + 4 <= size; ++i)
+        if (!memcmp(data + i, "avcC", 4)) { data += i + 4; size -= i + 4; break; }
+    if (size < 7 || data[0] != 1) return pass_over(s, "settings");
     unsigned length_size = (data[4] & 3u) + 1;
     unsigned sps = data[5] & 31u;
     size_t pos = 6, used = 0;
     if (length_size == 3 || !sps ||
         !copy_sets(data, size, &pos, sps, 7, annex, sizeof(annex), &used) ||
-        pos == size) return C703_SCREEN_INVALID;
+        pos == size) return pass_over(s, "settings");
     unsigned pps = data[pos++];
-    if (!pps || !copy_sets(data, size, &pos, pps, 8, annex, sizeof(annex), &used))
-        return C703_SCREEN_INVALID;
-    if (pos < size) {
-        switch (data[1]) {
-            case 100: case 110: case 122: case 144:
-                break;
-            default:
-                return C703_SCREEN_INVALID;
-        }
-        if (size - pos < 4) return C703_SCREEN_INVALID;
+    if (!pps || !copy_sets(data, size, &pos, pps, 8, annex, sizeof(annex), &used)) return pass_over(s, "settings");
+    const bool high = data[1] == 100 || data[1] == 110 || data[1] == 122 || data[1] == 144;
+    if (high && size - pos >= 4) {          /* chroma format, bit depths, SPS extensions; then whatever else */
         unsigned ext = data[pos + 3];
+        const size_t without = used;
         pos += 4;
-        if (!copy_sets(data, size, &pos, ext, 13, annex, sizeof(annex), &used) ||
-            pos != size) return C703_SCREEN_INVALID;
+        if (!copy_sets(data, size, &pos, ext, 13, annex, sizeof(annex), &used)) used = without;
     }
+    if (length_size == s->length_size && used == s->settings_size && !memcmp(annex, s->settings, used)) return 0;
     s->length_size = length_size;
-    s->await_idr = true;
-    return s->output(s->context, C703_SCREEN_CONFIG, false, 0, annex, used)
-               ? C703_SCREEN_SINK : 0;
+    memcpy(s->settings, annex, used);
+    s->settings_size = used;
+    s->configured = false;
+    return 0;
 }
 
 /* 4-byte lengths become start codes in place. 1- or 2-byte lengths use the
  * same buffer: stage the original at the end of the expanded region, then
  * compact forward. Validate the whole access unit before touching it. */
 static int frame(c703_screen *s) {
-    if (!s->length_size || s->body_size <= C703_SCREEN_TAG || s->counter == UINT64_MAX)
-        return C703_SCREEN_INVALID;
+    if (s->body_size < C703_SCREEN_TAG) return 0;   /* nothing sealed in it, so it has no number */
     uint8_t nonce[12] = {0};
     for (unsigned i = 0; i < 8; ++i)
         nonce[i + 4] = (uint8_t)(s->counter >> (8u * i));
@@ -97,22 +98,30 @@ static int frame(c703_screen *s) {
         plain_size != s->body_size - C703_SCREEN_TAG) return C703_SCREEN_AUTH;
     ++s->counter;
     const size_t size = (size_t)plain_size;
+    if (!size) return 0;
+    if (!s->length_size) return pass_over(s, "a picture without settings");
     const unsigned ls = s->length_size;
     size_t pos = 0, expanded = size;
     bool idr = false;
     while (pos < size) {
-        if (size - pos < ls) return C703_SCREEN_INVALID;
+        if (size - pos < ls) return pass_over(s, "a picture");
         size_t n = be(s->body + pos, ls);
         pos += ls;
         if (!n || n > size - pos || (s->body[pos] & 0x80u) ||
             !(s->body[pos] & 31u) || s->capacity - expanded < 4u - ls)
-            return C703_SCREEN_INVALID;
+            return pass_over(s, "a picture");
         idr |= valid_nal(s->body[pos], 5);
         expanded += 4u - ls;
         pos += n;
     }
-    if (s->await_idr && !idr) return 0;
-    s->await_idr = false;
+    if (!s->configured) {
+        if (!idr) {
+            s->lost = true;
+            return 0;
+        }
+        if (s->output(s->context, C703_SCREEN_CONFIG, false, 0, s->settings, s->settings_size)) return C703_SCREEN_SINK;
+        s->configured = true;
+    }
     uint8_t *src = s->body + (expanded - size);
     if (src != s->body) memmove(src, s->body, size);
     size_t dst = 0;
@@ -134,7 +143,7 @@ int c703_screen_init(c703_screen *s, const uint8_t key[C703_SCREEN_KEY], uint8_t
         capacity > C703_SCREEN_MAX_BODY || sodium_init() < 0)
         return C703_SCREEN_INVALID;
     *s = (c703_screen){.body = storage, .capacity = capacity, .output = output,
-                       .context = context, .live = true, .await_idr = true};
+                       .context = context, .live = true};
     memcpy(s->key, key, sizeof(s->key));
     return 0;
 }
@@ -154,6 +163,7 @@ int c703_screen_end(c703_screen *s) {
 
 int c703_screen_feed(c703_screen *s, const uint8_t *p, size_t n) {
     if (!s || !s->live || (!p && n)) return C703_SCREEN_INVALID;
+    s->total += n;
     while (n) {
         if (s->header_used < C703_SCREEN_HEADER) {
             size_t take = C703_SCREEN_HEADER - s->header_used;
@@ -164,7 +174,8 @@ int c703_screen_feed(c703_screen *s, const uint8_t *p, size_t n) {
             p += take;
             if (s->header_used != C703_SCREEN_HEADER) continue;
             s->body_size = le32(s->header);
-            if (s->body_size > s->capacity || (s->header[4] == 1 && s->body_size > 8192)) {
+            if (s->body_size > s->capacity) {
+                trace("AIR screen: %zu bytes of kind %u", s->body_size, s->header[4]);
                 c703_screen_close(s);
                 return C703_SCREEN_INVALID;
             }

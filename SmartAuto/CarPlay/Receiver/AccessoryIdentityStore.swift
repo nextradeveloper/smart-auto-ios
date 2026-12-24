@@ -28,11 +28,12 @@ enum AccessoryIdentityStore {
         return try AccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKey: key)
     }
 
-    /// Loads the public MFi certificates (`certificate.p7b` and `leaf.cer`) bundled in the app.
+    /// The public MFi certificates: the files in the app (`certificate.p7b` and `leaf.cer`) when a
+    /// build carries them, else the ones compiled in.
     static func loadBundledCertificates() throws -> (chain: Data, leaf: Data) {
         guard let chainURL = Bundle.main.url(forResource: "certificate", withExtension: "p7b"),
               let leafURL = Bundle.main.url(forResource: "leaf", withExtension: "cer") else {
-            throw StoreError.bundledCertificatesMissing
+            return try ReceiverMFiIdentity.certificates()
         }
         let chain = try readBounded(chainURL)
         let leaf = try readBounded(leafURL)
@@ -61,7 +62,7 @@ enum AccessoryIdentityStore {
 
         // 2. Try embedded identity (compiled into the app).
         do {
-            let embedded = try EmbeddedMFiIdentity.load()
+            let embedded = try ReceiverMFiIdentity.load()
             log("Loaded embedded MFi identity; persisting to Keychain.")
             try persistIdentity(
                 chain: embedded.certificateChain,
@@ -280,7 +281,7 @@ enum AccessoryIdentityStore {
         guard status == errSecSuccess else { throw StoreError.keychain(status) }
     }
 
-    private enum StoreError: LocalizedError {
+    enum StoreError: LocalizedError {
         case documentsUnavailable
         case bundledCertificatesMissing
         case identityMissing

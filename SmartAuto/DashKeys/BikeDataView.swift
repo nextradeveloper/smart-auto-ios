@@ -131,7 +131,7 @@ struct BikeDataView: View {
     }
 }
 
-/// Listens to the dash while the page is open, unless CarPlay already does.
+/// Listens to the dash while the page is open.
 @MainActor
 final class BikeDataLive: ObservableObject {
     @Published private(set) var needsUpdate = false

@@ -148,7 +148,6 @@ final class ConnectionDiagnostics: ObservableObject {
 
 struct ConnectionDiagnosticsView: View {
     @ObservedObject var bluetooth: VehicleBluetoothMonitor
-    @ObservedObject var carPlay: CarPlayDash
     @StateObject private var checks = ConnectionDiagnostics()
     @Environment(\.scenePhase) private var scenePhase
     @State private var locationStatus = CLLocationManager().authorizationStatus
@@ -164,23 +163,11 @@ struct ConnectionDiagnosticsView: View {
                     .disabled(bluetooth.status.isPositive || bluetooth.commandInProgress != nil)
                 diagnosticRow("Wi-Fi", detail: checks.wifiAddress.map { String(localized: "มีการเชื่อมต่อ Wi-Fi · \(String(describing: $0))") } ?? String(localized: "ยังไม่มี IP บน Wi-Fi"),
                               symbol: "wifi", color: checks.wifiAddress == nil ? .orange : .secondary)
-                if carPlay.isRunning {
-                    diagnosticRow(String(localized: "จอรถ"), detail: carPlay.dashMessage.isEmpty ? carPlay.dashState.title : carPlay.dashMessage,
-                                  symbol: carPlay.dashState == .streaming ? "checkmark.circle.fill" : "exclamationmark.circle",
-                                  color: carPlay.dashState == .streaming ? .green : .orange)
-                    if carPlay.dashState != .streaming {
-                        Button("หยุด CarPlay แล้วทดสอบใหม่") {
-                            carPlay.stop()
-                            checks.testDash()
-                        }
-                    }
+                checkRow(String(localized: "จอรถ"), check: checks.dash)
+                if checks.dash == .running {
+                    Button("ยกเลิกการทดสอบ") { checks.cancelDashCheck() }
                 } else {
-                    checkRow(String(localized: "จอรถ"), check: checks.dash)
-                    if checks.dash == .running {
-                        Button("ยกเลิกการทดสอบ") { checks.cancelDashCheck() }
-                    } else {
-                        Button("ทดสอบหาจอรถ") { checks.testDash() }
-                    }
+                    Button("ทดสอบหาจอรถ") { checks.testDash() }
                 }
             } header: { Text("รถ") } footer: {
                 Text(checks.dash == .running ? String(localized: "กำลังรอจอตอบรับ อาจใช้เวลาประมาณ 1 นาที ยกเลิกได้จากปุ่มด้านบน") : String(localized: "เลือก Wi-Fi ของรถในตั้งค่า iOS แล้วทดสอบหาจอ การทดสอบอาจปลุกจอรถ"))
@@ -209,9 +196,6 @@ struct ConnectionDiagnosticsView: View {
         .onDisappear { checks.stop() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { checks.refreshWiFi(); refreshPermissions() }
-        }
-        .onChange(of: carPlay.isRunning) { running in
-            if running { checks.cancelDashCheck() }
         }
     }
 

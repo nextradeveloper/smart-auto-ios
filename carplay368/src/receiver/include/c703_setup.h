@@ -3,7 +3,7 @@
 #define C703_SETUP_H
 #include "c703_airplay.h"
 
-enum { C703_SETUP_MAX = 512 };
+enum { C703_SETUP_MAX = 512, C703_SETUP_REQUEST_MAX = 4096 };  /* our answers; the phone's requests */
 struct c703_setup;
 
 /* Only create an enrollment during user-approved pairing, for the same
@@ -17,8 +17,8 @@ int c703_setup_step(struct c703_setup *, const uint8_t *, size_t,
                      const uint8_t signing_key[C703_AP_SIGN_SECRET],
                      uint8_t *reply, size_t capacity, size_t *written);
 
-/* Call only after complete M6 is successfully sent. The trusted store must
- * reject overwriting a different key; no network/file writes in this module.
+/* Call after the step that answered M5, before the answer is sent: a phone
+ * that has it takes the two for paired. No network/file writes in this module.
  * The callback is borrowed and the enrollment is consumed once. */
 typedef bool (*c703_setup_commit_fn)(void *, const uint8_t *, size_t, const uint8_t[32]);
 int c703_setup_commit(struct c703_setup *, c703_setup_commit_fn, void *);

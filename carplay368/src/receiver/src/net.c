@@ -133,9 +133,18 @@ fail:
     return -1;
 }
 
+static void close_screen(void *context) {
+    struct c703_net_media *m = context;
+    close_fd(&m->screen_listener);
+    close_fd(&m->screen_peer);
+    c703_screen_close(&m->screen);
+    m->started = false;
+}
+
 static int open_screen(void *context, const uint8_t key[32], uint16_t *port) {
     struct c703_net_media *m = context;
-    if (!m || !m->initialized || m->timing < 0 || m->started) return -1;
+    if (!m || !m->initialized || m->timing < 0) return -1;
+    close_screen(m);
     m->screen_listener = endpoint(m, SOCK_STREAM, port);
     if (m->screen_listener < 0 ||
         c703_screen_init(&m->screen, key, m->scratch, m->capacity, m->output, m->context)) {
@@ -152,7 +161,8 @@ static void close_media(void *context) {
 
 static int open_tunnel(void *context, uint16_t *port) {
     struct c703_net_media *m = context;
-    if (!m || !m->initialized || m->timing < 0 || m->tunnel_listener >= 0) return -1;
+    if (!m || !m->initialized || m->timing < 0) return -1;
+    close_fd(&m->tunnel_listener);
     m->tunnel_listener = endpoint(m, SOCK_STREAM, port);
     return m->tunnel_listener < 0 ? -1 : 0;
 }
@@ -160,7 +170,7 @@ static int open_tunnel(void *context, uint16_t *port) {
 const struct c703_rtsp_media_ops *c703_net_media_ops(void) {
     static const struct c703_rtsp_media_ops ops = {
         .open_base = open_base, .open_screen = open_screen, .close = close_media,
-        .open_tunnel = open_tunnel
+        .open_tunnel = open_tunnel, .close_screen = close_screen
     };
     return &ops;
 }
@@ -169,6 +179,10 @@ int c703_net_accept_event(const struct c703_net_media *m) {
     /* -2 indicates no eligible connection currently queued. */
     if (!m || !m->initialized || m->events < 0) return -1;
     return accept_peer(m->events, m->peer);
+}
+
+int c703_net_accept_control(const struct c703_net_media *m, int listener) {
+    return m && m->initialized && listener >= 0 ? accept_peer(listener, m->peer) : -1;
 }
 
 int c703_net_accept_tunnel(struct c703_net_media *m) {
@@ -202,9 +216,9 @@ int c703_net_screen_step(struct c703_net_media *m) {
         goto fail;
     }
     int rc = c703_screen_feed(&m->screen, buffer, (size_t)n);
-    if (rc) c703_net_media_close(m);
+    if (rc) close_screen(m);
     return rc;
 fail:
-    c703_net_media_close(m);
+    close_screen(m);
     return C703_SCREEN_INVALID;
 }

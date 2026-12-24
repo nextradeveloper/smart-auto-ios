@@ -1,0 +1,20 @@
+CarPlay now runs on the dash itself (BETA)
+
+New
+- 368G: install CarPlay on the dash once in Dash → Install. After that it connects by itself when you switch the bike on, without the app. The handlebar buttons control it, and it works on iOS 27.4
+- Rear camera on the dash while signalling: Dash → Rear camera with turn signal
+- Dash it can't be installed on yet: Dash → Open CarPlay from iPhone (iOS 27.3 and earlier only)
+- News when the app opens
+
+Confirmed on a real bike for the 368G only. 368G ETC (2026), 368E ETC, 368K and 368D are still on trial. Park before you try it.
+
+Ride another model? Please send us your dash files
+We need the files from a real dash to make your model work like the 368G.
+1. Account → Send dash files, then choose your model
+2. Park, switch the bike on, join its Wi-Fi and tap Start reading
+3. Back on your home Wi-Fi, tap Send
+It only reads and changes nothing on the dash. Wi-Fi passwords, videos and personal data are not read. If the dash refuses, the app sends a port check instead, which helps too.
+
+Joystick models (368G ETC 2026 / 368E ETC / 703F): also open Dash → Handlebar buttons → Set up. If it installs, push the joystick each way on the test screen, then tap Send check to team.
+
+350D / 350E / 150X: these dashes are still closed, so the app sends a port check instead. It now checks more ports, so please send it again even if you did before.

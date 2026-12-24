@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #define _GNU_SOURCE
 #include "c703_ap_peer.h"
+#include "c703_trace.h"
 #include <arpa/inet.h>
 #include <string.h>
 
@@ -123,15 +124,7 @@ static bool poll_station(int fd, const uint8_t station[6]) {
     return c703_ap_sta_authorized(reply, station);
 }
 
-bool c703_ap_peer_matches(void *context, struct in_addr candidate) {
-    const c703_ap_peer *p = context;
-    if (!p || !p->interface_name || !*p->interface_name) return false;
-    FILE *arp = fopen("/proc/net/arp", "re");
-    if (!arp) return false;
-    uint8_t station[6];
-    bool resolved = c703_ap_arp_station(arp, p->interface_name, candidate, station);
-    fclose(arp);
-    if (!resolved) return false;
+static bool hostapd_knows(const c703_ap_peer *p, const uint8_t station[6]) {
     struct sockaddr_un server = {.sun_family = AF_UNIX}, local = {.sun_family = AF_UNIX};
     if (!trusted_control(p, &server)) return false;
     int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
@@ -144,6 +137,22 @@ bool c703_ap_peer_matches(void *context, struct in_addr candidate) {
               poll_station(fd, station);
     close(fd);
     return ok;
+}
+
+bool c703_ap_peer_matches(void *context, struct in_addr candidate) {
+    const c703_ap_peer *p = context;
+    if (!p || !p->interface_name || !*p->interface_name) return false;
+    FILE *arp = fopen("/proc/net/arp", "re");
+    if (!arp) return false;
+    uint8_t station[6];
+    bool resolved = c703_ap_arp_station(arp, p->interface_name, candidate, station);
+    fclose(arp);
+    /* The listener is bound to the hotspot's interface: whoever is here knows its password, and
+     * has yet to prove its pairing. What hostapd says is for the log only. Its answer can be late,
+     * and a phone that was turned away does not come again. */
+    trace("VISITOR %u, on the hotspot %u, known to hostapd %u", (unsigned)(ntohl(candidate.s_addr) & 255u),
+          resolved, resolved && hostapd_knows(p, station));
+    return resolved;
 }
 #else
 bool c703_ap_peer_matches(void *context, struct in_addr candidate) {

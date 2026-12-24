@@ -9,13 +9,13 @@ enum HandlebarKeys {
     static let port: UInt16 = 7790
     private static let installedKey = "handlebarKeysInstalled"
 
-    /// Set by the installer; CarPlay listens for the buttons only then.
+    /// Set by the installer; the app listens for the buttons only then.
     static var isInstalled: Bool {
         get { UserDefaults.standard.bool(forKey: installedKey) }
         set { UserDefaults.standard.set(newValue, forKey: installedKey) }
     }
 
-    /// The dash, found the way the CarPlay screen finds it.
+    /// The dash: the `.1` of its own Wi-Fi.
     static var dashHost: String {
         let override = SharedStore.dashAddressOverride
         if !override.isEmpty { return override }
@@ -24,19 +24,19 @@ enum HandlebarKeys {
 }
 
 struct HandlebarKey: Equatable {
-    /// MOD and SET (V1 switch), OK and the four ways of the ETC dash's joystick.
+    /// MOD and SET (all a V1 switch has), OK, BACK, and the four ways of the ETC dash's joystick.
     enum Button: String, CaseIterable {
-        case mod = "MOD", set = "SET", ok = "OK"
+        case mod = "MOD", set = "SET", ok = "OK", back = "BACK"
         case up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT"
 
-        /// The three switches zt_keyd 1–6 knew; shown when the rider's model is not known.
-        static let classic: [Button] = [.mod, .set, .ok]
+        /// The buttons of a bike without the joystick, and of one whose model is not known.
+        static let classic: [Button] = [.mod, .set, .ok, .back]
 
-        var isDirection: Bool { ![.mod, .set, .ok].contains(self) }
+        var isDirection: Bool { !Self.classic.contains(self) }
 
         var title: String {
             switch self {
-            case .mod, .set, .ok: rawValue
+            case .mod, .set, .ok, .back: rawValue
             case .up: String(localized: "โยกขึ้น")
             case .down: String(localized: "โยกลง")
             case .left: String(localized: "โยกซ้าย")
@@ -49,11 +49,10 @@ struct HandlebarKey: Equatable {
     let button: Button
     let press: Press
 
-    /// zt_keyd names bits 0-5 of the buttons byte (MOD, SET, OK; 1 short, 2 long each). Any other
-    /// bit, or both bits of a pair, is a switch this app does not know yet.
+    /// zt_keyd names the pairs of the buttons byte (MOD, SET, OK, BACK; 1 short, 2 long each). Both
+    /// bits of a pair is a switch this app does not know yet.
     static func isUnknown(raw: UInt8) -> Bool {
-        if (raw & 0xC0) != 0 { return true }
-        return [0, 2, 4].contains { shift in ((raw >> shift) & 0x03) == 0x03 }
+        [0, 2, 4, 6].contains { shift in ((raw >> shift) & 0x03) == 0x03 }
     }
 }
 
@@ -172,7 +171,7 @@ struct DashKeyUpdateCheck {
     }
 }
 
-/// Stays connected to zt_keyd while CarPlay or the button test needs it, reconnecting by itself.
+/// Stays connected to zt_keyd while a ride or a page needs it, reconnecting by itself.
 /// Callbacks come on the main queue.
 final class DashKeyClient {
     enum Link: Equatable {
@@ -183,10 +182,11 @@ final class DashKeyClient {
 
     /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
     /// settings screen offers the update.
-    static let currentVersion = 8
+    static let currentVersion = 9
 
     /// The oldest zt_keyd worth asking the rider to replace. Versions 7 and 8 add
-    /// only the joystick, so only joystick bikes are asked to update for them.
+    /// only the joystick, so only joystick bikes are asked to update for them. The rear camera
+    /// and CarPlay on the dash bring the newest by themselves (HandlebarKeysSetup.bringKeys).
     static var requiredVersion: Int { DashModel.saved?.pad == .joystick ? 8 : 6 }
 
     /// Asks zt_keyd 7 to report the dash's values as they change, on this and every later

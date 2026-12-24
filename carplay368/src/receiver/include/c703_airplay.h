@@ -8,7 +8,7 @@
 
 enum {
     C703_AP_KEY = 32, C703_AP_SIGN_SECRET = 64, C703_AP_ID_MAX = 64,
-    C703_AP_PV_MAX = 224, C703_AP_CONTROL_MAX = 16384, C703_AP_CONTROL_OVERHEAD = 18,
+    C703_AP_PV_MAX = 1024, C703_AP_CONTROL_MAX = 16384, C703_AP_CONTROL_OVERHEAD = 18,
     C703_AP_INVALID = -1, C703_AP_DENIED = -2, C703_AP_NO_SPACE = -3, C703_AP_SINK = -4
 };
 
@@ -36,8 +36,7 @@ int c703_pv_m1(struct c703_pv *pv, const uint8_t *request, size_t length,
 int c703_pv_m3(struct c703_pv *pv, const uint8_t *request, size_t length,
                 c703_pv_lookup lookup, void *context,
                 uint8_t *reply, size_t capacity, size_t *written);
-/* The caller must accept a streamConnectionID only once for each verified
- * connection; a restarted screen stream must not reuse the key and counter. */
+/* The number the phone chose for the stream makes the key. */
 int c703_pv_screen_key(const struct c703_pv *pv, uint64_t stream_connection_id,
                        uint8_t output[C703_AP_KEY]);
 void c703_pv_close(struct c703_pv *pv);

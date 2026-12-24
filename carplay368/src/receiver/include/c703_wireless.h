@@ -26,8 +26,10 @@ typedef struct {
     const char *dns_sd_library;
     const struct c703_discovery_client *dns_sd_client;
     uint16_t tcp_port;
-    uint32_t setup_ms;
-    /* Delivered on the session owner thread. confirmation returns 0 while
+    uint32_t setup_ms;          /* at most 180000 */
+    /* Delivered on the session owner thread. WAIT_WIFI comes with 0, and again
+     * with 1, 2, ... each time the phone is asked once more to start CarPlay.
+     * confirmation returns 0 while
      * waiting for the user, a positive value to accept, and a negative value
      * to decline. It must return promptly and never auto-accept a number. */
     void (*status)(void *, c703_wireless_state, uint32_t number);

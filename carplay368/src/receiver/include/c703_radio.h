@@ -37,6 +37,9 @@ uint64_t c703_radio_deadline(const c703_radio *);
 /* True after endpoint reply was accepted by the transport and acknowledged
  * at link level. It says nothing about IP connection or rendered video. */
 bool c703_radio_handoff(const c703_radio *);
+/* Ask the phone once more to start CarPlay, only when c703_radio_handoff says true. The request
+ * goes out with the next tick of the transport. */
+int c703_radio_start_again(c703_radio *, uint64_t now_ms);
 /* Caller must also discard its own transport queue and close the connection. */
 void c703_radio_close(c703_radio *);
 
