@@ -11,6 +11,7 @@ struct CarPlayTabView: View {
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
     @State private var showsWiFiScanner = false
+    @State private var showsDashCarPlay = false
     @State private var confirmsRejoin = false
     @AppStorage(CarPlayDash.passthroughKey) private var passthrough = false
     @AppStorage(CarPlayDash.rhdKey) private var rightHandDrive = false
@@ -41,6 +42,7 @@ struct CarPlayTabView: View {
             .sheet(isPresented: $showsWiFiScanner) {
                 DashWiFiScannerView { code in carPlay.useScanned(code) }
             }
+            .fullScreenCover(isPresented: $showsDashCarPlay) { DashCarPlayView() }
             .onAppear { if carPlay.ssid.isEmpty { carPlay.detectWiFi() } }
             .onChange(of: carPlay.phase) { phase in
                 // The picture is there: show it full screen, where it can be touched.
@@ -80,6 +82,14 @@ struct CarPlayTabView: View {
                 .accessibilityElement(children: .combine)
             }
             carPlayActions
+            if carPlay.transportBlocked {
+                Button {
+                    showsDashCarPlay = true
+                } label: {
+                    Label("ใช้ CarPlay บนจอรถ", systemImage: "car.fill")
+                }
+                .buttonStyle(VehicleActionStyle())
+            }
             if let rejoin = carPlay.wifiRejoin {
                 Button("เชื่อมต่อ Wi-Fi รถใหม่") { confirmsRejoin = true }
                     .buttonStyle(.bordered)

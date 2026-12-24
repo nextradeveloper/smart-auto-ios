@@ -42,6 +42,9 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     static let appearanceKey = "carplay.appearance"
 
     @Published private(set) var phase: Phase = .idle
+    /// iOS refused the private CarPlay transport (Apple restricted it in iOS 27.4). The in-app
+    /// receiver cannot run then; CarPlay on the dash (DashCarPlay) does not need it.
+    @Published private(set) var transportBlocked = false
     @Published private(set) var dashState: BroadcastState = .idle
     @Published private(set) var dashMessage = ""
     @Published private(set) var hasIdentity = false
@@ -397,6 +400,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// automatic one waits.
     func start(automatic: Bool = false) {
         guard !isRunning, !isJoiningWiFi else { return }
+        transportBlocked = false
         if !automatic {
             riderStopped = false
             startCheck?.cancel()
@@ -573,10 +577,26 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         phase = .idle
     }
 
+    /// iOS blocked or removed the private transport the in-app receiver needs, rather than just
+    /// failing to connect: Apple did this in iOS 27.4. CarPlay on the dash works regardless.
+    private static func isTransportBlocked(_ text: String) -> Bool {
+        text.contains("CoreAccessories refused") || text.contains("private transport")
+            || text.contains("ACCTransportClient is unavailable")
+            || text.contains("transport methods are unavailable")
+    }
+
     private func fail(_ text: String) {
         guard isRunning, !isJoiningWiFi else { return }
         EventLog.record("CARPLAY", "Failed: \(text)")
         tearDown()
+        if Self.isTransportBlocked(text) {
+            // Apple shut the private CoreAccessories transport in iOS 27.4, so the in-app receiver
+            // cannot run. CarPlay on the dash (DashCarPlay) talks to the iPhone as a normal MFi
+            // accessory and does not need it.
+            transportBlocked = true
+            phase = .failed(String(localized: "iOS \(UIDevice.current.systemVersion) ปิดการรับ CarPlay แบบนี้ในแอป ให้ใช้ \"CarPlay บนจอรถ\" ที่รันบนจอโดยตรงแทน"))
+            return
+        }
         if text.hasPrefix(SameDeviceProbe.unavailableMessage) {
             // iOS itself said no: CarPlay is switched off on this iPhone (Screen Time), not a Wi-Fi problem.
             phase = .failed(String(localized: "iPhone เครื่องนี้ปิด CarPlay ไว้: เปิดที่ ตั้งค่า › เวลาหน้าจอ › การจำกัดเนื้อหาและความเป็นส่วนตัว › แอปและคุณสมบัติที่อนุญาต › CarPlay แล้วลองใหม่"))

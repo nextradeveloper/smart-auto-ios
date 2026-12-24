@@ -28112,6 +28112,62 @@
           }
         }
       }
+    },
+    "iOS %@ ปิดการรับ CarPlay แบบนี้ในแอป ให้ใช้ \"CarPlay บนจอรถ\" ที่รันบนจอโดยตรงแทน": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS %@ blocks this in-app CarPlay. Use \"CarPlay on the dash\", which runs on the dash itself, instead."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS %@ ປິດ CarPlay ແບບນີ້ໃນແອັບ ໃຫ້ໃຊ້ \"CarPlay ເທິງຈໍລົດ\" ທີ່ແລ່ນເທິງຈໍໂດຍກົງແທນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS %@ menyekat CarPlay dalam apl ini. Gunakan \"CarPlay pada papan pemuka\" yang berjalan terus pada papan pemuka."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS %@ 已封锁应用内的这种 CarPlay，请改用直接在车机上运行的“车机 CarPlay”。"
+          }
+        }
+      }
+    },
+    "ใช้ CarPlay บนจอรถ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use CarPlay on the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໃຊ້ CarPlay ເທິງຈໍລົດ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guna CarPlay pada papan pemuka"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用车机 CarPlay"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

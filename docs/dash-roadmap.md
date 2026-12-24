@@ -121,6 +121,10 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
 4. **Phase C**, build 3, needs a try on a real 368G.
 5. Signing key `~/.smartauto/ztprof_ed25519.key` is local-only; the user uploads the
    signed `zt_keyd.prof` to Supabase `dash-config`.
+6. **In-app CarPlay (the "จอรถ" tab) is dead on iOS 27.4**: Apple shut the private
+   CoreAccessories transport it uses (reported on a rider's iPhone 2026-12-24, confirmed upstream in
+   CarWithin issue #369). No code restores it. The tab now says so and sends the rider to CarPlay on
+   the dash (Phase C), which does not use that transport. On-dash CarPlay is the way forward on 27.4+.
 
 ## Unreleased changelog
 
@@ -128,4 +132,6 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
 - App: guided joystick-direction setup; rear camera while signalling, installed and shown in one step;
   CarPlay on the 368G's own screen (build 3), with what to do next on the dash itself; reports over
   mobile data beside the bike; dash port scan now probes the factory OTA port (8081/8082).
+- App: the in-app CarPlay tab now explains the iOS 27.4 private-transport block and offers CarPlay on
+  the dash in its place.
 - Docs: this roadmap; compatibility doc updated for zt_keyd 9 and the camera.
