@@ -54,7 +54,15 @@ insert into public.announcements (id, title, title_en, body, body_en, image) val
   ('2026-12-dash-carplay',
    'CarPlay บนจอรถมาแล้ว',
    'CarPlay on your dash',
-   'ZONTES 368G ใช้ CarPlay และกล้องมองหลังบนจอรถได้แล้ว เริ่มได้ที่แท็บจอรถ',
-   'CarPlay and the rear camera now run on the ZONTES 368G dash. Start in the Dash tab.',
+   '• ZONTES 368G: CarPlay รันบนจอรถ ไม่ต้องเปิดแอป
+• กล้องหลังขึ้นจอตอนเปิดไฟเลี้ยว
+• จอที่ยังติดตั้งไม่ได้: CarPlay ผ่านมือถือ (iOS 27.3 ลงไป)
+
+ขี่รุ่นอื่นอยู่ใช่ไหม ช่วยส่งไฟล์จอรถให้เราที่ บัญชี › ส่งไฟล์จอรถ เพื่อทำให้รุ่นของคุณใช้ได้',
+   '• ZONTES 368G: CarPlay runs on the dash, no app needed
+• Rear camera on the dash while signalling
+• Dash not supported yet: CarPlay from iPhone (iOS 27.3 and earlier)
+
+Ride another model? Send us your dash files in Account › Send dash files, so we can support it.',
    'update-1.jpg')
 on conflict (id) do nothing;

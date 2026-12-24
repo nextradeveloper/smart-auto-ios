@@ -29233,90 +29233,6 @@
         }
       }
     },
-    "CarPlay บนจอมือถือ (สำรอง)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CarPlay on iPhone (fallback)"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CarPlay ເທິງຈໍມືຖື (ສຳຮອງ)"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CarPlay pada iPhone (sandaran)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "iPhone 上的 CarPlay（备用）"
-          }
-        }
-      }
-    },
-    "สำหรับรถที่จอยังไม่รองรับ แสดง CarPlay บนมือถือแทน": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "For bikes whose dash is not supported yet"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ສຳລັບລົດທີ່ຈໍຍັງບໍ່ຮອງຮັບ ສະແດງ CarPlay ເທິງມືຖືແທນ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Untuk motosikal yang skrinnya belum disokong"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "适用于仪表尚不支持的车型"
-          }
-        }
-      }
-    },
-    "เปิด CarPlay บนมือถือ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open CarPlay on iPhone"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ເປີດ CarPlay ເທິງມືຖື"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Buka CarPlay pada iPhone"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 iPhone 上打开 CarPlay"
-          }
-        }
-      }
-    },
     "เล่นหรือพักเพลง": {
       "localizations": {
         "en": {
@@ -29649,6 +29565,90 @@
           "stringUnit": {
             "state": "translated",
             "value": "控制 CarPlay"
+          }
+        }
+      }
+    },
+    "CarPlay ผ่านมือถือ (สำรอง)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay from iPhone (fallback)"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay ຜ່ານມືຖື (ສຳຮອງ)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay melalui iPhone (sandaran)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 iPhone 使用 CarPlay（备用）"
+          }
+        }
+      }
+    },
+    "สำหรับจอที่ยังติดตั้งไม่ได้ มือถือส่งภาพขึ้นจอให้แทน": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For a dash it can't be installed on yet: the iPhone sends the picture"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສຳລັບຈໍທີ່ຍັງຕິດຕັ້ງບໍ່ໄດ້ ມືຖືສົ່ງພາບຂຶ້ນຈໍໃຫ້ແທນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk skrin yang belum boleh dipasang: iPhone menghantar gambarnya"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "适用于暂时无法安装的仪表：由 iPhone 传送画面"
+          }
+        }
+      }
+    },
+    "เปิด CarPlay ผ่านมือถือ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open CarPlay from iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດ CarPlay ຜ່ານມືຖື"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka CarPlay melalui iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过 iPhone 打开 CarPlay"
           }
         }
       }

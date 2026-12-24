@@ -91,15 +91,15 @@ struct DashTabView: View {
                 HStack(spacing: 12) {
                     AppRowIcon(symbol: "iphone.gen3")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("CarPlay บนจอมือถือ (สำรอง)").font(.body.weight(.medium))
-                        Text("สำหรับรถที่จอยังไม่รองรับ แสดง CarPlay บนมือถือแทน")
+                        Text("CarPlay ผ่านมือถือ (สำรอง)").font(.body.weight(.medium))
+                        Text("สำหรับจอที่ยังติดตั้งไม่ได้ มือถือส่งภาพขึ้นจอให้แทน")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }
-                Button("เปิด CarPlay บนมือถือ") { showsFallback = true }
+                Button("เปิด CarPlay ผ่านมือถือ") { showsFallback = true }
                     .buttonStyle(VehicleActionStyle(secondary: true))
             }
         }
