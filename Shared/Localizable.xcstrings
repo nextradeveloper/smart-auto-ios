@@ -24473,34 +24473,6 @@
         }
       }
     },
-    "กล้องหลังตอนเปิดไฟเลี้ยว (BETA)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rear camera with turn signal (BETA)"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ກ້ອງຫຼັງຕອນເປີດໄຟລ້ຽວ (BETA)"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kamera belakang semasa lampu isyarat (BETA)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "转向灯后置摄像头 (BETA)"
-          }
-        }
-      }
-    },
     "ดูที่จอรถ": {
       "localizations": {
         "en": {
@@ -26125,34 +26097,6 @@
         }
       }
     },
-    "ติดตั้งแล้วภาพจะขึ้นให้ดู 8 วินาที": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The picture shows for 8 seconds once installed"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ຕິດຕັ້ງແລ້ວພາບຈະຂຶ້ນໃຫ້ເບິ່ງ 8 ວິນາທີ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Selepas dipasang, gambar dipaparkan selama 8 saat"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装后画面会显示 8 秒"
-          }
-        }
-      }
-    },
     "กล้องหลังไม่ส่งภาพ": {
       "localizations": {
         "en": {
@@ -26317,34 +26261,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "仪表已收到右转向灯"
-          }
-        }
-      }
-    },
-    "ไฟฉุกเฉินไม่เปิดภาพ": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hazard lights don't show the picture"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ໄຟສຸກເສີນບໍ່ເປີດພາບ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lampu kecemasan tidak memaparkan gambar"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "危险警告灯不会显示画面"
           }
         }
       }
@@ -29649,6 +29565,90 @@
           "stringUnit": {
             "state": "translated",
             "value": "通过 iPhone 打开 CarPlay"
+          }
+        }
+      }
+    },
+    "กล้องหลังบนจอ (BETA)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rear camera on the dash (BETA)"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ກ້ອງຫຼັງເທິງຈໍ (BETA)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera belakang pada skrin (BETA)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表显示后置摄像头 (BETA)"
+          }
+        }
+      }
+    },
+    "ภาพขึ้นตอนเปิดไฟเลี้ยวหรือไฟฉุกเฉิน ติดตั้งแล้วจะขึ้นให้ดู 8 วินาที": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows with a turn signal or the hazard lights. You'll see it for 8 seconds after installing"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ພາບຂຶ້ນຕອນເປີດໄຟລ້ຽວ ຫຼືໄຟສຸກເສີນ ຕິດຕັ້ງແລ້ວຈະຂຶ້ນໃຫ້ເບິ່ງ 8 ວິນາທີ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muncul semasa lampu isyarat atau lampu kecemasan. Dipaparkan 8 saat selepas pemasangan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打转向灯或危险警告灯时显示。安装后会先显示 8 秒"
+          }
+        }
+      }
+    },
+    "จอได้รับไฟฉุกเฉิน": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dash sees the hazard lights"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈໍໄດ້ຮັບໄຟສຸກເສີນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skrin menerima lampu kecemasan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表已收到危险警告灯"
           }
         }
       }
