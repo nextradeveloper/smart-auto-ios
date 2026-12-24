@@ -102,7 +102,7 @@ struct RearCameraView: View {
 
     private var title: String {
         switch model.phase {
-        case .intro: String(localized: "กล้องหลังตอนเปิดไฟเลี้ยว (BETA)")
+        case .intro: String(localized: "กล้องหลังบนจอ (BETA)")
         case .installing: isShowing ? String(localized: "ดูที่จอรถ") : String(localized: "กำลังติดตั้ง")
         case .showing: String(localized: "ดูที่จอรถ")
         case .asking: String(localized: "เห็นภาพกล้องหลังไหม")
@@ -115,7 +115,7 @@ struct RearCameraView: View {
 
     private var message: String {
         switch model.phase {
-        case .intro: String(localized: "ติดตั้งแล้วภาพจะขึ้นให้ดู 8 วินาที")
+        case .intro: String(localized: "ภาพขึ้นตอนเปิดไฟเลี้ยวหรือไฟฉุกเฉิน ติดตั้งแล้วจะขึ้นให้ดู 8 วินาที")
         case .installing, .showing:
             isShowing ? String(localized: "รอสักครู่ ภาพจะขึ้นกลางจอ") : String(localized: "เปิดกุญแจค้างไว้")
         case .asking: String(localized: "ไม่แน่ใจ กดดูอีกครั้ง")
@@ -130,7 +130,7 @@ struct RearCameraView: View {
         switch model.turn {
         case .left: String(localized: "จอได้รับไฟเลี้ยวซ้าย")
         case .right: String(localized: "จอได้รับไฟเลี้ยวขวา")
-        case .both: String(localized: "ไฟฉุกเฉินไม่เปิดภาพ")
+        case .both: String(localized: "จอได้รับไฟฉุกเฉิน")
         case .off, nil: String(localized: "ลองเปิดไฟเลี้ยวก่อนออกรถ")
         }
     }

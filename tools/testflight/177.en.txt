@@ -2,7 +2,7 @@ CarPlay now runs on the dash itself (BETA)
 
 New
 - 368G: install CarPlay on the dash once in Dash → Install. After that it connects by itself when you switch the bike on, without the app. The handlebar buttons control it, and it works on iOS 27.4
-- Rear camera on the dash while signalling: Dash → Rear camera with turn signal
+- Rear camera on the dash while signalling, with an amber edge on that side, and larger with the hazard lights: Dash → Rear camera on the dash (already installed? tap Update)
 - Dash it can't be installed on yet: Dash → Open CarPlay from iPhone (iOS 27.3 and earlier only)
 - News when the app opens
 

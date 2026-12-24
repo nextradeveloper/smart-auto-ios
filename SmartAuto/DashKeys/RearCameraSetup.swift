@@ -1,6 +1,6 @@
 import Foundation
 
-/// The rear camera on the dash while a turn signal is on (bundled in ztkeyd/, built and tested in
+/// The rear camera on the dash while a turn signal or the hazard lights are on (bundled in ztkeyd/, built and tested in
 /// the Zontes project's tools/zt_cam). zt_dvr.so, loaded into the dash's own camera program, draws
 /// the rear picture as a mirrored box in the middle of the screen, over any theme, while zt_cam
 /// says so; zt_cam follows zt_keyd's TURN lines. The recordings are not touched.

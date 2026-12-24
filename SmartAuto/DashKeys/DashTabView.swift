@@ -160,7 +160,7 @@ struct DashTabView: View {
                 }
                 Divider().padding(.leading, 40)
                 Button { showsCamera = true } label: {
-                    AppLinkRow(title: String(localized: "กล้องหลังตอนเปิดไฟเลี้ยว (BETA)"), symbol: "video.fill")
+                    AppLinkRow(title: String(localized: "กล้องหลังบนจอ (BETA)"), symbol: "video.fill")
                 }
                 Divider().padding(.leading, 40)
                 NavigationLink { BikeDataView() } label: {
