@@ -37,7 +37,8 @@ void c703_net_media_close(struct c703_net_media *);
 /* Call only with the media listener or peer fd readable (including HUP).
  * Returns 0 for progress/no pending data, negative on closed/error. A
  * mismatched peer is discarded without touching the authenticated stream.
- * Caller should stop rendering immediately on a terminal return. */
+ * Caller should stop rendering immediately on a terminal return, which ends
+ * this stream only; the phone may set up another. */
 int c703_net_screen_step(struct c703_net_media *);
 /* Non-consuming TCP probe, used only for a pending overload recovery.
  * True means neither a partial screen packet nor socket bytes remain;
@@ -48,6 +49,8 @@ bool c703_net_screen_drained(const struct c703_net_media *);
  * Caller owns returned event fd and must run the encrypted event protocol;
  * caller owns timing/keepalive protocol but must not close those borrowed fds. */
 int c703_net_accept_event(const struct c703_net_media *);
+/* Another control connection of the same phone; below 0: none. */
+int c703_net_accept_control(const struct c703_net_media *, int listener);
 int c703_net_accept_tunnel(struct c703_net_media *);
 
 #endif

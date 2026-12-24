@@ -6,13 +6,13 @@
  * (what was changed in them: ../../NOTICE.md). What is different on the 368G:
  *   - the Launcher is not restarted, replaced or loaded into. The picture is a
  *     layer of its own over the dashboard (worker368), only on the Connection page;
+ *   - a phone that was here before is called as soon as the dash is on, whatever page is open;
  *   - page and keys come from zt_keyd, which only reads;
  *   - nobody chooses the phone: with none paired, the dash looks for one whose
  *     Bluetooth settings are open, and its owner agrees to pair on the phone;
  *   - the page itself says what to do next, in the words the app brought.
  *
- * On a 368G (2026-12-24) the test picture was right and an iPhone accepted the
- * identity. It has not shown an iPhone's own picture there yet.
+ * On a 368G (2026-12-24) an iPhone showed its own picture with build 3.
  *
  *   rx368 probe           what this dash has; changes nothing
  *   rx368 demo [seconds]  a moving test picture on the screen, no phone needed
@@ -68,6 +68,7 @@
 
 #define UART "/dev/ttyS1"
 #define DATA_DIR "/data/carplay368"
+#define BUTTONS_FILE DATA_DIR "/buttons"    /* this bike has more than MOD and SET */
 #define PHONE_FILE DATA_DIR "/phone"        /* the paired one: "<dash address> <phone address>" */
 #define PAIR_DIR DATA_DIR "/pair"
 #define GUIDE_FILE DATA_DIR "/guide"        /* the words for the page, made by the app */
@@ -92,17 +93,23 @@ struct identity {
 enum {
     REFUSALS = 3,               /* then the page has to be opened again */
     SETUP_MS = 180000,          /* the phone may be asking its owner about CarPlay, and join the hotspot first */
+    BLANKS = 3,                 /* sessions in a row without a picture: only a restart of the phone helps */
+    BLANK_WAIT_MS = 30000,
 };
 
 struct session {
     struct settings *settings;
     struct c703_gt_status *status;
+    struct c703_cedar *cedar;
+    bool picture;               /* there is one to show; with link_mutex */
+    unsigned blanks;            /* sessions in a row without one */
     int screen_link;            /* to worker368, -1 when there is none */
     pthread_mutex_t link_mutex;
     int stop_fd;                /* readable: the picture process and the connection are to end */
     atomic_bool screen_lost;    /* worker368 is gone, though nobody asked it to end */
     bool decoded, forgotten;    /* forgotten: the phone no longer has the pairing */
     bool known;                 /* the phone was paired before */
+    bool allowed;               /* and has shown CarPlay: its owner is not asked again */
     const char *said;           /* the stage the app was told last */
     int guide_link;             /* to the process that shows the words on the page */
     enum guide_message guide;   /* those for the stage; with link_mutex */
@@ -201,12 +208,13 @@ static void guide(struct session *s, enum guide_message message) {
 static enum guide_message guide_for(const struct session *s, const char *stage) {
     static const struct { const char *stage; enum guide_message message; } table[] = {
         {"SEARCH", GUIDE_SETTINGS}, {"BLUETOOTH", GUIDE_CALLING}, {"CONFIRM", GUIDE_PAIR}, {"IAP2_READY", GUIDE_ALLOW},
-        {"AUTHENTICATED", GUIDE_ALLOW}, {"WAIT_WIFI", GUIDE_ALLOW}, {"CONTROL", GUIDE_NONE}, {"WIFI_IAP2", GUIDE_NONE},
+        {"AUTHENTICATED", GUIDE_ALLOW}, {"WAIT_WIFI", GUIDE_ALLOW}, {"CONTROL", GUIDE_OPENING}, {"WIFI_IAP2", GUIDE_OPENING},
+        {"NO_PICTURE", GUIDE_RESTART},
         {"WAIT_PAGE", GUIDE_NONE}, {"NO_KEY_READER", GUIDE_NONE}, {"HOTSPOT_OFF", GUIDE_NONE},
     };
     for (size_t i = 0; i < sizeof(table) / sizeof(*table); ++i)
-        if (!strcmp(table[i].stage, stage))     /* a phone that was here before does not ask again */
-            return table[i].message == GUIDE_ALLOW && s->known ? GUIDE_CALLING : table[i].message;
+        if (!strcmp(table[i].stage, stage))
+            return table[i].message == GUIDE_ALLOW && s->allowed ? GUIDE_CALLING : table[i].message;
     return GUIDE_APP;
 }
 
@@ -406,8 +414,8 @@ void c703_frame_bridge_hide(struct c703_frame_bridge *b) { (void)b; }
 
 /* False: worker368 is gone. */
 static bool screen_show(struct session *s, bool visible) {
-    const char order = visible ? LINK_SHOW : LINK_HIDE;
     pthread_mutex_lock(&s->link_mutex);
+    const char order = visible && s->picture ? LINK_SHOW : LINK_HIDE;
     const bool there = s->screen_link < 0 || send(s->screen_link, &order, 1, MSG_NOSIGNAL | MSG_DONTWAIT) == 1 ||
                        errno == EAGAIN || errno == EINTR;
     pthread_mutex_unlock(&s->link_mutex);
@@ -427,11 +435,31 @@ static void page_changed(void *context, bool visible) {
     if (!visible) layer_gone();     /* the speed must not stay covered */
 }
 
+static void picture_is(struct session *s, bool there) {
+    pthread_mutex_lock(&s->link_mutex);
+    s->picture = there;
+    pthread_mutex_unlock(&s->link_mutex);
+}
+
+/* The first that is not black: it takes the place of the words. */
 static void first_picture(void *context, int width, int height) {
     struct session *s = context;
     if (!s->decoded) note("PICTURE %d %d", width, height);
     s->decoded = true;
-    if (s->status) (void)c703_gt_status_stage(s->status, "PICTURE");
+    s->blanks = 0;
+    if (!s->status) return;     /* the demo */
+    (void)c703_gt_status_stage(s->status, "PICTURE");
+    guide(s, GUIDE_NONE);
+    picture_is(s, true);
+    (void)screen_show(s, atomic_load(&s->settings->dash.visible));
+}
+
+/* The phone sends no more pictures: the words come back. */
+static void screen_ended(void *context) {
+    struct session *s = context;
+    picture_is(s, false);
+    c703_cedar_forget(s->cedar);
+    guide(s, GUIDE_OPENING);
 }
 
 static struct c703_cedar *screen_open(struct session *s) {
@@ -451,6 +479,7 @@ static struct c703_cedar *screen_open(struct session *s) {
     s->screen_link = link[0];
     pthread_mutex_unlock(&s->link_mutex);
     atomic_store(&s->screen_lost, false);
+    s->cedar = cedar;
     return cedar;
 }
 
@@ -458,6 +487,7 @@ static void screen_close(struct session *s, struct c703_cedar *cedar) {
     pthread_mutex_lock(&s->link_mutex);
     if (s->screen_link >= 0) close(s->screen_link);
     s->screen_link = -1;
+    s->picture = false;
     const bool words = s->guide != GUIDE_NONE;
     pthread_mutex_unlock(&s->link_mutex);
     c703_cedar_free(cedar);
@@ -603,7 +633,8 @@ static int cmd_probe(struct settings *s) {
 
 static int cmd_demo(struct settings *s, int seconds) {
     if (seconds < 1 || seconds > 60) seconds = 8;
-    struct session session = {.settings = s, .screen_link = -1, .link_mutex = PTHREAD_MUTEX_INITIALIZER, .stop_fd = stop_pipe[0]};
+    struct session session = {.settings = s, .picture = true, .screen_link = -1, .link_mutex = PTHREAD_MUTEX_INITIALIZER,
+                              .stop_fd = stop_pipe[0]};
     struct c703_cedar *cedar = screen_open(&session);
     if (!cedar) {
         screen_error();
@@ -639,7 +670,7 @@ static void on_status(void *context, c703_wireless_state state, uint32_t number)
         unsigned joined, reached;
         hotspot_devices(&joined, &reached);
         note("ASKED again %u, on the hotspot %u, spoken to %u", (unsigned)number, joined, reached);
-        guide(s, GUIDE_ALLOW);          /* its owner may have a question to answer after all */
+        guide(s, s->allowed ? GUIDE_CALLING : GUIDE_ALLOW);
         return;
     }
     /* A new phone is still being looked for until it asks its owner about the number, and then it
@@ -657,6 +688,8 @@ static void on_session_end(void *context, enum c703_session_stop_reason reason, 
     struct session *s = context;
     note("SESSION %s %d", c703_session_stop_name(reason), result);
     (void)c703_gt_status_session(s->status, c703_session_stop_name(reason), result);
+    if (reason == C703_SESSION_STOP_NO_PICTURE) ++s->blanks;
+    screen_ended(s);
 }
 
 static pid_t mdnsd_pid;
@@ -769,7 +802,9 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     if (error) return error;
     if (!mdnsd_ready(set->mdnsd)) return "BONJOUR";
     s->known = pairing_known(&p, &id->signer.identity);
+    s->allowed = s->known && p.pair.record.airplay_size;
     if (!s->known) {
+        if (!atomic_load(&set->dash.visible)) return "WAIT_PAGE";       /* a new one only while its owner looks on */
         if ((error = phone_find(s, &p))) return error;
         if (!pairing_open(&p, &id->signer.identity)) return "PAIR_FILE";
     }
@@ -817,7 +852,8 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
             .pair_context = &p, .setup_pin = "3939", .info_plist = plist, .info_plist_size = plist_size,
             .screen_buffer = screen, .screen_capacity = C703_SCREEN_MAX_BODY,
             .on_screen = c703_cedar_input, .screen_context = cedar,
-            .take_keyframe_request = c703_cedar_keyframe_requested, .screen_caught_up = c703_cedar_caught_up,
+            .take_keyframe_request = c703_cedar_keyframe_requested, .screen_seen = c703_cedar_seen,
+            .screen_ended = screen_ended,
             .hid = &keys, .handshake_ms = 30000, .idle_ms = 10000, .mfi = &id->signer.identity,
             .on_stop = on_session_end, .stop_context = s,
         };
@@ -868,7 +904,7 @@ static bool rest(const struct dash *dash, int opened, int ms) {
 static int next_wait_ms(const struct session *s, int before, time_t trying) {
     if (s->decoded || s->forgotten) return 1000;
     if (s->refusals) return 5000;
-    const int most = trying < 180 ? 4000 : 16000;
+    const int most = trying < 180 ? 4000 : atomic_load(&s->settings->dash.visible) ? 16000 : 60000;
     return before * 2 < 1000 ? 1000 : before * 2 < most ? before * 2 : most;
 }
 
@@ -889,14 +925,14 @@ static int cmd_run(struct settings *s, int guide_link) {
         puts("FAIL start");
         return 1;
     }
-    /* Looks for the phone only while the rider has the Connection page open;
-     * once connected it stays so on the other pages, hidden. */
+    /* A new phone is looked for only while the rider has the Connection page open. One that was here
+     * before is called from the start. Once connected it stays so on the other pages, hidden. */
     const char *no = NULL;      /* what was refused since the page was opened */
-    int opened = -1, wait = 0;
-    time_t since = 0;
+    int opened = 0, wait = 0;
+    time_t since = uptime();
     while (!rest(dash, opened, wait)) {
         const char *missing = !atomic_load(&dash->connected) ? "NO_KEY_READER" :
-                              !atomic_load(&dash->visible) ? "WAIT_PAGE" : NULL;
+                              !atomic_load(&dash->visible) && access(PHONE_FILE, F_OK) ? "WAIT_PAGE" : NULL;
         const int entered = atomic_load(&dash->entered);
         if (!missing && opened != entered) {
             opened = entered;
@@ -918,7 +954,7 @@ static int cmd_run(struct settings *s, int guide_link) {
         const time_t trying = uptime() - since;
         if (missing) {
             say(&session, missing);
-            wait = strcmp(missing, "SEARCH") ? 3000 : trying < 180 ? 1000 : 16000;
+            wait = !strcmp(missing, "WAIT_PAGE") ? 1000 : strcmp(missing, "SEARCH") ? 3000 : trying < 180 ? 1000 : 16000;
             continue;
         }
         session.said = NULL;
@@ -928,6 +964,11 @@ static int cmd_run(struct settings *s, int guide_link) {
             continue;
         }
         if (session.decoded) since = uptime();
+        if (session.blanks >= BLANKS) {
+            say(&session, "NO_PICTURE");
+            wait = BLANK_WAIT_MS;
+            continue;
+        }
         no = refused(&session, result);
         wait = next_wait_ms(&session, wait, trying);
     }
@@ -996,6 +1037,8 @@ int main(int argc, char **argv) {
     static struct settings s = {.area = {0, 66, 1280, 524}, .worker = "/usr/bin/worker368", .mdnsd = "/usr/bin/mdnsd368"};
     const char *file = NULL;
     dash_defaults(&s.dash);
+    s.dash.others_file = BUTTONS_FILE;
+    s.dash.others = !access(BUTTONS_FILE, F_OK);
     int option;
     while ((option = getopt(argc, argv, "c:w:m:")) != -1) {
         if (option == 'c') file = optarg;

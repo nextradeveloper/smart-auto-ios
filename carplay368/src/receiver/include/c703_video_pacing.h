@@ -4,60 +4,35 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Compare elapsed sender/local time, never their unrelated clock epochs.
- * Publish valid decoded pictures below the recovery limit. A chain more
- * than 250 ms behind is discarded until transport drains the received
- * backlog, requests a new IDR, and supplies that reference picture. */
-enum c703_video_action { C703_VIDEO_DRAW, C703_VIDEO_DECODE_ONLY, C703_VIDEO_DROP, C703_VIDEO_RESTART };
+/* How late a picture is: the time since the phone made it, less the least such
+ * time of the last seconds, since the two clocks have nothing to do with each
+ * other. When the pictures come faster than they can be shown, a late one is
+ * only decoded, and some are shown all the same. None is ever thrown away:
+ * the next ones are made from it. */
+enum { C703_VIDEO_LATE_MS = 100, C703_VIDEO_SHOW_MS = 66, C703_VIDEO_WINDOW_MS = 5000 };
 struct c703_video_pacing {
-    int64_t offset, last_offset;
-    uint64_t last_sender, lag, max_lag, baseline_rebases;
-    bool clock, await_idr, request, drained;
+    int64_t least[2];                       /* of this window and the one before */
+    uint64_t window_ms, shown_ms, lag, max_lag;
+    bool clock;
 };
 
-/* Called only after the video socket and parser have no queued bytes and
- * the authenticated key-frame command was sent. A new timing baseline
- * cannot be selected by an old IDR still queued in the receiver. */
-static inline void c703_video_drained(struct c703_video_pacing *p) {
-    if (!p->await_idr) return;
-    if (p->clock) {
-        if (p->offset != p->last_offset) ++p->baseline_rebases;
-        p->offset = p->last_offset;
-    }
+static inline bool c703_video_late(struct c703_video_pacing *p, uint64_t sender_ns, uint64_t now_ms) {
     p->lag = 0;
-    p->request = false;
-    p->drained = true;
-}
-static inline enum c703_video_action c703_video_pace(struct c703_video_pacing *p,
-    bool idr, uint64_t sender_ns, uint64_t now_ms) {
-    uint64_t lag = 0;
     if (sender_ns) {
-        int64_t offset = (int64_t)now_ms - (int64_t)(sender_ns / 1000000u);
-        if (!p->clock || sender_ns < p->last_sender || offset < p->offset) p->offset = offset;
-        p->clock = true;
-        p->last_sender = sender_ns;
-        p->last_offset = offset;
-        lag = (uint64_t)(offset - p->offset);
-        if (lag > p->max_lag) p->max_lag = lag;
+        const int64_t offset = (int64_t)now_ms - (int64_t)(sender_ns / 1000000u);
+        if (!p->clock) p->least[1] = offset;
+        if (!p->clock || now_ms - p->window_ms >= C703_VIDEO_WINDOW_MS) {
+            if (p->clock) p->least[1] = p->least[0];
+            p->least[0] = offset;
+            p->window_ms = now_ms;
+            p->clock = true;
+        }
+        if (offset < p->least[0]) p->least[0] = offset;
+        p->lag = (uint64_t)(offset - (p->least[0] < p->least[1] ? p->least[0] : p->least[1]));
+        if (p->lag > p->max_lag) p->max_lag = p->lag;
     }
-    p->lag = lag;
-    if (lag > 250u) {
-        if (!p->await_idr || p->drained) p->request = true;
-        p->await_idr = true;
-        p->drained = false;
-        return C703_VIDEO_DROP;
-    }
-    if (p->await_idr) {
-        if (!p->drained || !idr) return C703_VIDEO_DROP;
-        p->await_idr = false;
-        p->request = false;
-        p->drained = false;
-        return C703_VIDEO_RESTART;
-    }
-    /* Vehicle samples lost roughly half the focus animation frames at
-     * 80..250 ms of arrival jitter despite spare decoder CPU. Do not freeze
-     * a healthy reference chain; the hard recovery path above still bounds
-     * accumulated delay. */
-    return C703_VIDEO_DRAW;
+    if (p->lag > C703_VIDEO_LATE_MS && now_ms - p->shown_ms < C703_VIDEO_SHOW_MS) return true;
+    p->shown_ms = now_ms;
+    return false;
 }
 #endif

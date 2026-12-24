@@ -41,6 +41,13 @@ enum { BUFFERS = 3, REFRESH_MS = 20 };
 /* How often to look whether the place on the display is still right while nothing moves. */
 enum { CHECK_MS = 500 };
 enum { SETTINGS_MAX = 1024 };     /* libawh264 copies them into 1024 bytes */
+/* How long a late picture waits for a newer one before it is shown after all. */
+enum { LATE_MS = 10 };
+/* IS_MIRACAST_STREAM, for libawh264. Without it that library waits for the next picture before it
+ * gives one out, and on a screen where nothing moves the next one does not come. */
+enum { NO_WAITING = 1 };
+/* A phone begins with black pictures. Of a grid of samples, so few brighter than that are none. */
+enum { GRID = 8, DARK = 40, BRIGHT_SAMPLES = 8 };
 
 struct worker {
     void *cedar, *plugin, *decoder;
@@ -53,8 +60,9 @@ struct worker {
     VideoPicture *(*picture)(void *, int);
     int (*give_back)(void *, VideoPicture *);
     VConfig config;
-    uint8_t *input, settings[SETTINGS_MAX];
-    size_t settings_size;
+    uint8_t *input;
+    uint32_t held;                /* pictures the decoder has not given out */
+    VideoPicture *late;           /* decoded, not shown yet */
 
     int disp;
     struct disp_rect area;
@@ -69,10 +77,12 @@ struct worker {
     const char *measure_file;     /* rx368 probe: NULL otherwise */
     struct measure measure;
     uint64_t started_us, decode_us, colours_us;
+    uint32_t took_us[3];          /* the last picture shown: decoding, colours, display */
 
-    uint32_t shown;
+    uint32_t shown, black;        /* since the last reply */
     int width, height, decode_result, result;
-    bool awaiting_idr, noted;     /* noted: the error file may have something in it */
+    bool seen;                    /* a picture that is not black has come */
+    bool noted;                   /* the error file may have something in it */
     const char *stage;
 };
 
@@ -99,13 +109,17 @@ static int failed(struct worker *w, const char *stage, int result) {
     return -1;
 }
 
-static int respond(struct worker *w, int status, uint32_t count) {
+static int respond(struct worker *w, int status) {
     if (status) note(w, w->stage ? w->stage : "start");
-    uint8_t reply[C703_CEDAR_REPLY] = {0};
-    c703_cedar_put32(reply, status ? 1u : 0u);
-    c703_cedar_put32(reply + 4, (uint32_t)w->width);
-    c703_cedar_put32(reply + 8, (uint32_t)w->height);
-    c703_cedar_put32(reply + 12, count);
+    const uint32_t numbers[C703_CEDAR_NUMBERS] = {
+        [C703_CEDAR_STATUS] = status ? 1u : 0u, [C703_CEDAR_WIDTH] = (uint32_t)w->width, [C703_CEDAR_HEIGHT] = (uint32_t)w->height,
+        [C703_CEDAR_SHOWN] = w->shown, [C703_CEDAR_BLACK] = w->black, [C703_CEDAR_HELD] = w->held,
+        [C703_CEDAR_DECODE_US] = w->took_us[0], [C703_CEDAR_COLOURS_US] = w->took_us[1], [C703_CEDAR_SCREEN_US] = w->took_us[2],
+    };
+    uint8_t reply[C703_CEDAR_REPLY];
+    for (unsigned i = 0; i < C703_CEDAR_NUMBERS; ++i) c703_cedar_put32(reply + 4 * i, numbers[i]);
+    w->shown = w->black = 0;
+    memset(w->took_us, 0, sizeof(w->took_us));
     return c703_cedar_send(C703_CEDAR_SOCKET_FD, reply, sizeof(reply));
 }
 
@@ -204,6 +218,15 @@ static void measure(struct worker *w, const VideoPicture *p, const struct yuv_pi
     (void)c703_ram_log_write(w->measure_file, m, sizeof(*m));
 }
 
+static bool is_black(const struct yuv_picture *p) {
+    int bright = 0;
+    for (int y = GRID / 2; y < p->height; y += GRID)
+        for (int x = GRID / 2; x < p->width; x += GRID)
+            if (p->y[(size_t)y * (size_t)p->y_stride + (size_t)x] > DARK && ++bright == BRIGHT_SAMPLES) return false;
+    return true;
+}
+
+/* 1: a new picture is ready. 0: a black one before the first real one, passed over. */
 static int convert(struct worker *w, const VideoPicture *p) {
     const uint64_t decoded_us = now_us();
     const int left = p->nLeftOffset, top = p->nTopOffset, stride = p->nLineStride, rows = (p->nHeight + 1) / 2;
@@ -231,13 +254,20 @@ static int convert(struct worker *w, const VideoPicture *p) {
         .y_stride = stride, .c_stride = c_stride, .c_step = planar ? 1 : 2, .width = width, .height = height,
         .bt709 = p->matrix_coeffs == 1, .full_range = p->video_full_range_flag != 0,
     };
+    if (!w->seen && is_black(&yuv)) {
+        ++w->black;
+        return 0;
+    }
+    w->seen = true;
     const int next = (w->newest + 1) % BUFFERS;
     const uint64_t now = now_ms(), free_ms = w->left_ms[next] + REFRESH_MS;
     if (w->left_ms[next] && now < free_ms) (void)poll(NULL, 0, (int)(free_ms - now));
     pixels_bgra(w->memory[next].pixels, w->memory[next].stride, &yuv);
     w->newest = next;
+    w->took_us[0] = (uint32_t)(decoded_us - w->started_us);
+    w->took_us[1] = (uint32_t)(now_us() - decoded_us);
     if (w->measure_file) measure(w, p, &yuv, decoded_us);
-    return 0;
+    return 1;
 }
 
 static int give_back(struct worker *w, VideoPicture *p) {
@@ -247,23 +277,45 @@ static int give_back(struct worker *w, VideoPicture *p) {
 
 static int present(struct worker *w, VideoPicture *p) {
     const int converted = convert(w, p);
-    if (give_back(w, p) || converted) return -1;
+    if (give_back(w, p) || converted < 0) return -1;
+    if (!converted) return 0;
+    const uint64_t ready_us = now_us();
     (void)orders(w);                   /* a HIDE that came during the decoding goes first */
     if (layer_update(w)) return -1;
+    w->took_us[2] = (uint32_t)(now_us() - ready_us);
     if (w->on_screen >= 0 || !w->wanted) ++w->shown;
     return 0;
+}
+
+static int drop_late(struct worker *w) {
+    VideoPicture *p = w->late;
+    w->late = NULL;
+    return give_back(w, p);
+}
+
+/* No newer one has come. */
+static int show_late(struct worker *w) {
+    VideoPicture *p = w->late;
+    w->late = NULL;
+    w->started_us = now_us();
+    return present(w, p);
 }
 
 /* ---- the decoder ---- */
 
 static void close_decoder(struct worker *w) {
-    if (w->decoder) w->destroy(w->decoder);
+    if (w->decoder) {
+        (void)drop_late(w);
+        w->destroy(w->decoder);
+    }
     w->decoder = NULL;
-    w->settings_size = 0;
+    w->held = 0;
 }
 
 static void forget_picture(struct worker *w) {
+    if (w->decoder) (void)drop_late(w);
     w->newest = -1;
+    w->seen = false;
     layer_off(w);
 }
 
@@ -296,51 +348,48 @@ static int load(struct worker *w) {
     return 0;
 }
 
-static int configure(struct worker *w, const uint8_t *data, size_t size, bool keep) {
+/* A decoder made anew; the picture on the screen stays. */
+static int configure(struct worker *w, const uint8_t *data, size_t size) {
     if (size > SETTINGS_MAX) return failed(w, "config-size", (int)size);
-    w->awaiting_idr = true;
-    /* The phone says the same settings again with most whole pictures; the decoder stays. */
-    if (keep && w->decoder && size == w->settings_size && !memcmp(data, w->settings, size)) return 0;
-    if (!keep) forget_picture(w);
     close_decoder(w);
     w->decoder = w->create();
     if (!w->decoder) return failed(w, "create", 0);
     VideoStreamInfo info = {.eCodecFormat = 0x115, .nCodecSpecificDataLen = (int)size,
         .pCodecSpecificData = (char *)data, .bIsFramePackage = 1};
-    w->config = (VConfig){.eOutputPixelFormat = FORMAT_YUV420P, .bIsFullFramePerPiece = 1};
+    w->config = (VConfig){.eOutputPixelFormat = FORMAT_YUV420P, .bIsFullFramePerPiece = 1, .commonConfigFlag = NO_WAITING};
     const int rc = w->initialize(w->decoder, &info, &w->config);
     if (rc) return failed(w, "configure", rc);
-    if (!w->config.memops) return failed(w, "memops", 0);
-    memcpy(w->settings, data, size);
-    w->settings_size = size;
-    return 0;
+    return w->config.memops ? 0 : failed(w, "memops", 0);
 }
 
-static int drain(struct worker *w, bool display) {
+static int drain(struct worker *w, bool late) {
     /* Only the newest picture is worth showing; the others go straight back. */
     VideoPicture *last = NULL, *next;
     while ((next = w->picture(w->decoder, 0))) {
+        if (w->held) --w->held;
         if (give_back(w, last)) return -1;
         last = next;
     }
     if (!last) return 0;
-    return display ? present(w, last) : give_back(w, last);
+    if (!late) return present(w, last);
+    if (drop_late(w)) return -1;
+    w->late = last;
+    return 0;
 }
 
-static int decode(struct worker *w, int eos, int64_t pts, bool display) {
+static int decode(struct worker *w, int eos, int64_t pts, bool late) {
     int rc;
     do {
         rc = w->decode(w->decoder, eos, 0, 0, pts);
         w->decode_result = rc;
-        if (drain(w, display)) return -1;
+        if (drain(w, late)) return -1;
     } while (rc == 1 || rc == 2 || rc == 3);
     return rc == 0 || rc == C703_CEDAR_NO_FRAME_BUFFER || rc == 5 ? 0 : failed(w, "decode", rc);
 }
 
-static int frame(struct worker *w, const uint8_t *data, size_t size, bool idr, uint64_t sender_ns, bool display) {
+static int frame(struct worker *w, const uint8_t *data, size_t size, uint64_t sender_ns, bool late) {
     if (!w->decoder) return failed(w, "no-decoder", 0);
-    if (w->awaiting_idr && !idr) return 0;
-    w->awaiting_idr = false;
+    if (drop_late(w)) return -1;
     w->started_us = now_us();
     char *buffer = NULL, *ring = NULL;
     int room = 0, ring_room = 0;
@@ -354,16 +403,23 @@ static int frame(struct worker *w, const uint8_t *data, size_t size, bool idr, u
     VideoStreamDataInfo input = {.pData = buffer, .nLength = (int)size, .nPts = pts, .nPcr = -1,
         .bIsFirstPart = 1, .bIsLastPart = 1, .bValid = 1};
     rc = w->submit(w->decoder, &input, 0);
-    return rc ? failed(w, "submit", rc) : decode(w, 0, pts, display);
+    if (rc) return failed(w, "submit", rc);
+    ++w->held;
+    return decode(w, 0, pts, late);
 }
 
 /* Wait for the next request, keeping the layer right meanwhile. False: rx368 is gone. */
 static bool wait_request(struct worker *w) {
     for (;;) {
         struct pollfd fds[] = {{C703_CEDAR_SOCKET_FD, POLLIN, 0}, {C703_CEDAR_FRAME_FD, POLLIN, 0}};
-        const int n = poll(fds, 2, w->wanted ? CHECK_MS : -1);
+        const int n = poll(fds, 2, w->late ? LATE_MS : w->wanted ? CHECK_MS : -1);
         if (n < 0 && errno != EINTR) return false;
         if (n < 0) continue;
+        if (!n && w->late) {
+            if (!show_late(w)) continue;
+            note(w, w->stage);
+            return false;
+        }
         if (!n || fds[1].revents) {
             const bool there = orders(w);
             (void)layer_update(w);     /* if it failed, the next picture reports it */
@@ -379,25 +435,23 @@ int main(void) {
     w.measure_file = getenv(MEASURE_ENV);
     w.input = malloc(C703_SCREEN_MAX_BODY);
     int result = w.input ? load(&w) : failed(&w, "memory", 0);
-    if (respond(&w, result, 0) || result) goto done;
+    if (respond(&w, result) || result) goto done;
     while (wait_request(&w)) {
         uint8_t header[C703_CEDAR_HEADER];
         if (c703_cedar_receive(C703_CEDAR_SOCKET_FD, header, sizeof(header))) break;
         const size_t size = c703_cedar_u32(header);
         const unsigned kind = header[4];
-        if (kind == C703_CEDAR_STOP && !size) {
+        if ((kind == C703_CEDAR_STOP || kind == C703_CEDAR_FORGET) && !size) {
             forget_picture(&w);
             close_decoder(&w);
-            (void)respond(&w, 0, 0);
-            goto done;
+            if (respond(&w, 0) || kind == C703_CEDAR_STOP) goto done;
+            continue;
         }
         if (!size || size > C703_SCREEN_MAX_BODY || (kind != C703_SCREEN_CONFIG && kind != C703_SCREEN_FRAME) ||
             c703_cedar_receive(C703_CEDAR_SOCKET_FD, w.input, size)) { result = -1; break; }
-        const uint32_t before = w.shown;
-        result = kind == C703_SCREEN_CONFIG ?
-            configure(&w, w.input, size, (header[6] & C703_CEDAR_PRESERVE_FRAME) != 0) :
-            frame(&w, w.input, size, header[5] != 0, c703_cedar_u64(header + 8), !(header[6] & C703_CEDAR_DECODE_ONLY));
-        if (respond(&w, result, w.shown - before) || result) break;
+        result = kind == C703_SCREEN_CONFIG ? configure(&w, w.input, size) :
+            frame(&w, w.input, size, c703_cedar_u64(header + 8), (header[6] & C703_CEDAR_LATE) != 0);
+        if (respond(&w, result) || result) break;
     }
 done:
     forget_picture(&w);                /* first, whatever the decoder does */

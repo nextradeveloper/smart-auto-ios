@@ -6,6 +6,7 @@
 #   check            is everything there that it needs? Changes nothing.
 #   demo [seconds]   a moving test picture on the dash. Installs nothing.
 #   install          needs check, and the owner's identity in $SRC/mfi
+#   settings         what the buttons do, from $SRC/carplay368.conf; the picture goes for a moment
 #   forget           the iPhone it is paired with: the dash will look for another one
 #   status
 #   remove           deletes everything install added
@@ -143,6 +144,24 @@ install)
     echo "OK install"
     ;;
 
+settings)
+    installed || fail notinstalled
+    [ -s $SRC/carplay368.conf ] || fail "nothing sent"
+    rm -f $CONF.old
+    cp $SRC/carplay368.conf $CONF.new || { rm -f $CONF.new; fail "cannot write $CONF"; }
+    stop
+    [ ! -e $CONF ] || mv -f $CONF $CONF.old
+    mv -f $CONF.new $CONF
+    start
+    sleep 2
+    running || {                           # rx368 ends at a line it does not know
+        rm -f $CONF; [ ! -e $CONF.old ] || mv -f $CONF.old $CONF
+        start; fail badsettings; }
+    rm -f $CONF.old
+    sync
+    echo "OK settings"
+    ;;
+
 forget)
     installed || fail notinstalled
     stop
@@ -178,7 +197,7 @@ status)            # also what the app sends the team when CarPlay does not come
 remove)
     stop
     rm -f $FILES $CONF
-    for f in $FILES $CONF; do rm -f $f.new; done
+    for f in $FILES $CONF; do rm -f $f.new $f.old; done
     rm -rf $DATA /data/carplay368.try $RUN
     sync
     for f in $FILES $CONF $DATA; do [ ! -e $f ] || fail "could not remove $f"; done
@@ -186,7 +205,7 @@ remove)
     ;;
 
 *)
-    echo "usage: sh $0 check|demo|install|forget|status|remove"
+    echo "usage: sh $0 check|demo|install|settings|forget|status|remove"
     exit 2
     ;;
 esac

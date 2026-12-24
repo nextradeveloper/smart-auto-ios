@@ -19,11 +19,10 @@ static size_t picture_size(const struct guide *g) { return (size_t)g->window.w *
 static bool read_words(struct guide *g, FILE *f, const struct disp_rect *area) {
     struct disp_rect *w = &g->window;
     char line[64];
-    int count;
-    if (!fgets(line, sizeof(line), f) || sscanf(line, "G368 %d %d %d %d %d", &w->x, &w->y, &w->w, &w->h, &count) != 5 ||
-        count != GUIDE_MESSAGES || w->w < 64 || w->w > area->w || w->h < 16 || w->h > area->h || w->x < area->x ||
+    if (!fgets(line, sizeof(line), f) || sscanf(line, "G368 %d %d %d %d %d", &w->x, &w->y, &w->w, &w->h, &g->count) != 5 ||
+        g->count < GUIDE_FEWEST || g->count > GUIDE_MESSAGES || w->w < 64 || w->w > area->w || w->h < 16 || w->h > area->h || w->x < area->x ||
         w->y < area->y || w->x > area->x + area->w - w->w || w->y > area->y + area->h - w->h) return false;
-    const size_t size = picture_size(g) * GUIDE_MESSAGES;
+    const size_t size = picture_size(g) * (size_t)g->count;
     g->words = malloc(size);
     return g->words && fread(g->words, 1, size, f) == size && fgetc(f) == EOF;
 }
@@ -101,6 +100,7 @@ static void tell(struct guide *g, const char *what) {
 
 void guide_show(struct guide *g, enum guide_message message) {
     if (!g->words) return;
+    if ((int)message > g->count) message = GUIDE_NONE;
     if (g->shown && !still_on(g)) g->shown = GUIDE_NONE;
     const bool mirrored = message && phone_mirrored(g);
     if (mirrored || !message) tell(g, mirrored ? "phone mirrored" : NULL);

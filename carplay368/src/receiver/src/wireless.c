@@ -355,7 +355,8 @@ static void *receive_media(void *arg) {
 
 /* After verified iAP2 and AP admission, Pair Verify must still succeed on the
  * Wi-Fi control connection. Normal Bluetooth EOF can be part of handoff;
- * a security or transport error while its handle is live cancels both. */
+ * a security or transport error while its handle is live cancels both, but
+ * not a session whose two sides know each other: that needs no Bluetooth. */
 static int run_media(const c703_wireless_config *cfg, struct bluetooth *bt,
                       const struct c703_receiver *receiver, const c703_bootstrap *boot,
                       int control, int stop_fd) {
@@ -372,6 +373,9 @@ static int run_media(const c703_wireless_config *cfg, struct bluetooth *bt,
     struct runtime_tunnel tunnel = {.bootstrap = boot, .ready_fd = handoff[1]};
     media.cfg.tunnel_context = &tunnel;
     media.cfg.tunnel_ops = &runtime_ops;
+    media.cfg.listener = receiver->listener;
+    struct c703_session_pulse pulse = {0};
+    if (!media.cfg.pulse) media.cfg.pulse = &pulse;
     pthread_t thread;
     if (pthread_create(&thread, NULL, receive_media, &media)) {
         close_pipe(cancel);
@@ -400,13 +404,13 @@ static int run_media(const c703_wireless_config *cfg, struct bluetooth *bt,
             if (bt->stream) bluetooth_close(bt);
             if (fds[0].fd >= 0 && bt->hci) {
                 int rc = c703_hci_disconnect(bt->hci, now_ms());
-                if (rc && rc != C703_LINK_STOPPED) { result = rc; break; }
+                if (rc && rc != C703_LINK_STOPPED) bluetooth_close(bt);
             }
         }
         int rc = bluetooth_dispatch(bt, fds[0].revents, now_ms());
         if (!rc) continue;
         bluetooth_close(bt);
-        if (rc == C703_LINK_STOPPED || rc == C703_BOOT_EXPIRED) continue;
+        if (rc == C703_LINK_STOPPED || rc == C703_BOOT_EXPIRED || atomic_load(&media.cfg.pulse->verified)) continue;
         result = rc;
         break;
     }

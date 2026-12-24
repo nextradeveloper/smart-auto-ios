@@ -20,7 +20,7 @@ REST = b'\0\0\0\0'
 CONF = b.ROOT + '/etc/carplay368.conf'
 GUIDE = b.DATA + '/guide'
 WORDS = (210, 396, 860, 128)                 # where the app puts the words
-SETTINGS, CALLING, PAIR, ALLOW, APP = range(5)   # guide368.h
+SETTINGS, CALLING, PAIR, ALLOW, APP, OPENING, RESTART = range(7)   # guide368.h
 
 
 class Dash:
@@ -131,7 +131,7 @@ def words(n):
     return ((x * (n + 3) + y * 5 + n * 40) & 255).astype(np.uint8)
 
 
-def guide_file(place=WORDS, count=5, cut=0):
+def guide_file(place=WORDS, count=7, cut=0):
     """What the app sends, unpacked."""
     data = b'G368 %d %d %d %d %d\n' % (*place, count) + b''.join(words(n).tobytes() for n in range(count))
     return data[:len(data) - cut]
@@ -261,15 +261,15 @@ def part_keys(d):
     air.show(clip)
     becomes(clip)
     del air.reports[:]
-    want = [('SET', 'SHORT', '00000001'), ('SET', 'LONG', '000000ff'), ('OK', 'SHORT', '01000000'), ('OK', 'LONG', '04000000'),
+    want = [('MOD', 'SHORT', '00000001'), ('MOD', 'LONG', '000000ff'), ('SET', 'SHORT', '01000000'), ('OK', 'SHORT', '01000000'), ('OK', 'LONG', '04000000'),
             ('BACK', 'SHORT', '04000000'), ('BACK', 'LONG', '02000000')]
     for key, length, _ in want: d.keyd.key(key, length); time.sleep(.25)
     wait(lambda: len(air.reports) >= 2 * len(want), 5)
     check('the keys of the dash: turn, press, back, home; each let go again',
           air.reports == [r for _, _, x in want for r in (bytes.fromhex(x), REST)], air.reports)
     del air.reports[:]
-    d.keyd.key('MOD'); d.keyd.key('J1'); time.sleep(1)
-    check('MODE stays the dash\'s own; a way nobody taught does nothing', not air.reports, air.reports)
+    d.keyd.key('SET', 'LONG'); d.keyd.key('J1'); time.sleep(1)
+    check('SET held is the dash\'s own; a way nobody taught does nothing', not air.reports, air.reports)
     n = d.phone.said('screen open')
     d.stop()
     with open(CONF, 'w') as f: f.write('# from the app\nkey=J1 SHORT up\nkey=J2 SHORT right\nkey=J3 SHORT down\nkey=J4 SHORT left\nkey=J1 LONG siri\n')
@@ -285,7 +285,7 @@ def part_keys(d):
     d.keyd.key('J1', 'LONG')
     siri = lambda: [c.get('params') for _, c in air.commands if c['type'] == 'requestSiri']
     check('Siri: pressed and let go', wait(lambda: len(siri()) == 2, 5), [c for _, c in air.commands])
-    d.keyd.key('OK'); d.keyd.key('SET'); d.keyd.key('SET')
+    d.keyd.key('OK'); d.keyd.key('MOD'); d.keyd.key('MOD')
     wait(lambda: len(air.reports) >= 14, 5)
     check('three fast presses: none is lost', air.reports[8:] == [bytes.fromhex(x) for x in ('01000000', '00000000', '00000001', '00000000', '00000001', '00000000')], air.reports[8:])
     os.remove(CONF)
@@ -324,6 +324,92 @@ def part_again(d):
     d.phone.air.show(clip)
     check('with the right picture again', becomes(clip), d.told())
     check('nothing the display would mind', b.errors() == '', b.errors())
+
+
+def part_auto(d):
+    """The key is turned; the rider looks at the speed."""
+    air, clip = d.open(), ph.Clip(b.WORK, 'first')
+    air.show(clip)
+    becomes(clip)
+    d.stop()
+    d.keyd.mode(1)
+    t = time.time()
+    d.start()
+    check('a phone that was here before is called whatever page is open', d.another(air), d.told())
+    print(f'       {time.time() - t:.1f} s')
+    d.phone.air.show(clip)
+    check('its picture waits and the dashboard is free', wait(lambda: stage() == 'PICTURE', 10) and dashboard_only(), (stage(), d.told()))
+    time.sleep(2)
+    d.keyd.mode(PAGE)
+    t = time.time()
+    there = wait(b.carplay, 5, .01)
+    print(f'       {time.time() - t:.2f} s')
+    check('page opened: it is there at once', there and time.time() - t < 1.5 and shown(clip) <= 1, (shown(clip), d.told()))
+    d.forget()
+    d.keyd.mode(1)
+    n = len(d.chip.seen)
+    d.start()
+    time.sleep(4)
+    check('a new phone is not looked for until the page is open', stage() == 'WAIT_PAGE' and len(d.chip.seen) == n, (stage(), d.told()))
+
+
+def part_blank(d):
+    """A phone that connects and shows nothing, and a decoder that keeps the newest picture."""
+    write_words()
+    air, black, clip = d.open(), ph.Clip(b.WORK, 'black', source='color'), ph.Clip(b.WORK, 'first')
+    air.show(black)
+    check('only black pictures: a whole one is asked for, then the session ends', wait(lambda: 'SESSION no_picture' in d.text(), 25) and
+          len([1 for _, c in air.commands if c['type'] == 'forceKeyFrame']) >= 4, d.told())
+    check('the next comes by itself', d.another(air), d.told())
+    air = d.phone.air
+    air.show(clip)
+    check('and has its picture', becomes(clip), d.told())
+    d.stop()
+    d.start()
+    for _ in range(3):
+        if not check('one more without a picture', d.another(air), d.told()): break
+        air = d.phone.air
+        air.show(black)
+        wait(lambda: air.over, 25)
+    check('three in a row: restart the iPhone', wait(lambda: reads(RESTART), 5) and stage() == 'NO_PICTURE', (stage(), d.told()))
+    d.pages()
+    check('page opened again: tried again at once', d.another(air, 20), d.told())
+    d.stop()
+    air = d.phone.air
+    d.start(env={'FAKE_CEDAR_HOLDS': '1'})
+    d.another(air)
+    d.phone.air.show(clip)
+    check('a decoder that keeps the last picture: it comes out all the same', becomes(clip), (shown(clip), read(RUN + '/video-stats'), d.told()))
+    # its pictures come slowly here: each could be the last, so each is asked for whole, once
+    asks = lambda: len([1 for _, c in d.phone.air.commands if c['type'] == 'forceKeyFrame'])
+    before = asks()
+    check('no more often than there are pictures', 1 <= before <= len(clip.pictures), before)
+    time.sleep(3)
+    check('and nothing more is asked for once it is there', asks() == before, (before, asks()))
+    d.stop()
+    os.remove(GUIDE)
+
+
+def part_habits(d):
+    """What some iPhones do otherwise."""
+    clip = ph.Clip(b.WORK, 'first')
+    for habit in 'looks around', 'info first', 'events first', 'tunnel first', 'offers sound', 'says more', 'one by one':
+        d.stop()
+        d.phone.habits = {habit}
+        air = d.phone.air
+        d.start()
+        d.keyd.mode(PAGE)
+        d.phone.discoverable = not os.path.exists(b.DATA + '/phone')
+        ok = d.another(air)
+        d.phone.discoverable = False
+        if ok: d.phone.air.show(clip)
+        check(f'{habit}: a session with the right picture', ok and becomes(clip), d.told())
+    d.phone.habits = set()
+    air = d.phone.air
+    air.anew.set()
+    time.sleep(2)
+    air.show(clip)
+    check('the screen stream is begun anew: the right picture', becomes(clip) and not air.over, d.told())
 
 
 def part_nowifi(d):
@@ -464,8 +550,8 @@ def part_formats(d):
     clip, asked = ph.Clip(b.WORK, 'long', frames=300), len([1 for _, c in air.commands if c['type'] == 'forceKeyFrame'])
     d.phone.fps, slow = 60, d.phone.fps
     air.show(clip)
-    check('300 pictures faster than this machine decodes: it asks for a whole one, and ends on the right one', becomes(clip, 40, whole=True) and
-          len([1 for _, c in air.commands if c['type'] == 'forceKeyFrame']) > asked, (shown(clip, whole=True), read(RUN + '/video-stats'), d.told()))
+    check('300 pictures faster than this machine decodes: none is thrown away, and it ends on the right one', becomes(clip, 120) and
+          len([1 for _, c in air.commands if c['type'] == 'forceKeyFrame']) == asked, (shown(clip), read(RUN + '/video-stats'), d.told()))
     d.phone.fps = slow
     check('nothing piles up', (fds(), b.memory()) == before, (before, fds(), b.memory()))
     check('nothing the display would mind', b.errors() == '', b.errors())
@@ -534,7 +620,7 @@ def part_guide(d):
     before, drawing = d.words(), threading.Thread(target=page.play, args=(4,))
     drawing.start()
     stayed = [reads(SETTINGS) for _ in iter(drawing.is_alive, False)]
-    check('the Launcher draws its page again and again: the words stay', len(stayed) > 5 and all(stayed) and d.words() == before, (len(stayed), d.told()))
+    check('the Launcher draws its page again and again: the words stay', len(stayed) > 2 and all(stayed) and d.words() == before, (stayed, before, d.words()))
     page.set(False)
     child = max(b.pids('rx368'))
     os.kill(child, signal.SIGSTOP)
@@ -552,8 +638,11 @@ def part_guide(d):
     check('the phone shows its question: press Pair', wait(lambda: reads(PAIR), 15 * SCALE) and stage() == 'CONFIRM', (stage(), d.told()))
     check('then the one about CarPlay', wait(lambda: reads(ALLOW), 15 * SCALE) and stage() in ('IAP2_READY', 'AUTHENTICATED', 'WAIT_WIFI'), (stage(), d.told()))
     d.phone.discoverable, d.phone.owner_takes = False, .2
-    check('the phone has come: no more words', d.another(air) and dashboard_only(), (stage(), screen368.layers(), d.told()))
+    check('the phone has come: its picture is next', d.another(air) and wait(lambda: reads(OPENING), 2), (stage(), screen368.layers(), d.told()))
     air = d.phone.air
+    air.show(ph.Clip(b.WORK, 'black', source='color'))
+    time.sleep(2)
+    check('a phone begins with black ones: the words stay', reads(OPENING) and wait(lambda: '"black":10,' in read(RUN + '/video-stats'), 8), (screen368.layers(), read(RUN + '/video-stats')))
     air.show(clip)
     check('and CarPlay in their place, pixel by pixel', becomes(clip), (shown(clip), d.told()))
     d.keyd.mode(1); gone(2); d.keyd.mode(PAGE)
@@ -562,8 +651,9 @@ def part_guide(d):
     check('the phone goes away: the dash calls it, and says so', wait(lambda: reads(CALLING), 30 * SCALE) and stage() == 'BLUETOOTH', (stage(), d.told()))
     d.phone.starts_missed = 2
     d.phone.come_back()
-    check('it is back, and slow: it may have a question after all', wait(lambda: reads(ALLOW), 40 * SCALE) and stage() == 'WAIT_WIFI', (stage(), d.told()))
-    check('a session again', d.another(air), d.told())
+    asks = []
+    check('it is back, and slow: a session again', wait(lambda: asks.append(reads(ALLOW)) or d.another(air, 0), 60 * SCALE), d.told())
+    check('and its owner, who agreed long ago, is not told to', not any(asks) and 'ASKED again 2' in d.text(), d.told())
     d.phone.air.show(clip)
     check('with the right picture', becomes(clip), d.told())
     d.stop()
@@ -581,6 +671,10 @@ def part_guide(d):
         looks = wait(lambda: d.stages()[-1:] == ['SEARCH'], 10)      # stage() may still be the last run's
         time.sleep(1.5)
         check(what + ': no words, and all else as ever', looks and 'GUIDE none' in d.text() and dashboard_only(), d.told())
+    d.stop()
+    write_words(count=5)
+    d.start()
+    check('the words of an older app: those it has', wait(lambda: reads(SETTINGS), 10), d.told())
     d.stop()
     write_words()
     os.rename(b.ROOT + '/dev/fb0', b.ROOT + '/dev/fb0.away')

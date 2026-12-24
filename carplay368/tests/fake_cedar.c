@@ -7,6 +7,9 @@
  * rubbish; the stream goes through a ring that wraps; there are few pictures, and none is given
  * while they are all out. It ends the process with 90 or more when it is used wrongly.
  *
+ * Like libawh264.so it keeps each picture until the next one is there, unless it is told not to
+ * (commonConfigFlag 1). With FAKE_CEDAR_HOLDS it always does: a library that does not know the flag.
+ *
  * Build it so that it needs nothing newer than the C library of the dash:
  *   gcc -shared -fPIC -O1 fake_cedar.c -o libvdecoder.so */
 #include "../src/receiver/include/c703_cedar_vendor.h"
@@ -25,7 +28,7 @@ enum { POOL = 6, RING = 1 << 21 };
 struct picture { VideoPicture v; uint8_t *cache, *memory; int size, out; };
 struct decoder {
     struct picture pictures[POOL];
-    int link, format, ready, queued, hang_after;
+    int link, format, ready, queued, hang_after, holds, kept;    /* kept: a picture, or -1 */
     size_t used;               /* where in the ring the next piece goes */
     char *ring, *piece;
     VideoStreamDataInfo pending;
@@ -113,7 +116,8 @@ int InitializeVideoDecoder(void *p, VideoStreamInfo *i, VConfig *c) {
          i->bIsFramePackage == 1, 91);
     NEED((c->eOutputPixelFormat == 1 || c->eOutputPixelFormat == 5) && !c->nDisplayHoldingFrameBufferNum, 92);
     d->format = getenv("FAKE_CEDAR_NV21") ? 5 : c->eOutputPixelFormat;
-    d->ready = -1;
+    d->ready = d->kept = -1;
+    d->holds = getenv("FAKE_CEDAR_HOLDS") || !(c->commonConfigFlag & 1);
     d->hang_after = getenv("FAKE_CEDAR_HANG") ? atoi(getenv("FAKE_CEDAR_HANG")) : -1;
     d->ring = malloc(RING);
     d->piece = malloc(RING);
@@ -179,7 +183,7 @@ int DecodeVideoStream(void *p, int eos, int k, int b, int64_t t) {
     if (!d->queued) return 5;
     if (d->hang_after >= 0 && !d->hang_after--) for (;;) pause();
     int i = 0;
-    while (i < POOL && d->pictures[i].out) ++i;
+    while (i < POOL && (d->pictures[i].out || i == d->kept)) ++i;
     if (i == POOL) return 4;
     d->queued = 0;
     uint32_t size = (uint32_t)d->pending.nLength;
@@ -191,10 +195,11 @@ int DecodeVideoStream(void *p, int eos, int k, int b, int64_t t) {
     /* the picture asked for longest ago is used again, with what was in it still in the cache */
     static int last;
     for (int n = 1; n <= POOL; ++n)
-        if (!d->pictures[(last + n) % POOL].out) { i = (last + n) % POOL; break; }
+        if (!d->pictures[(last + n) % POOL].out && (last + n) % POOL != d->kept) { i = (last + n) % POOL; break; }
     last = i;
     place(d, &d->pictures[i], &h);
-    d->ready = i;
+    d->ready = d->holds ? d->kept : i;
+    if (d->holds) d->kept = i;
     return 1;
 }
 

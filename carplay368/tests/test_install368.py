@@ -3,7 +3,7 @@
 over telnet, each command between two marks, files as base64 through the terminal. The sessions are
 those of two test phones. BusyBox stands in for the dash's own shell and telnetd.
 Needs what test_session368.py needs, and a static busybox that has telnetd. As root:
-    PAYLOAD=../payload/3 python3 tests/test_install368.py
+    PAYLOAD=../payload/4 python3 tests/test_install368.py
 """
 import base64, ctypes, gzip, hashlib, os, re, shutil, signal, socket, stat, subprocess, sys, threading, time
 
@@ -13,7 +13,7 @@ import screen368
 from bench368 import DASHBOARD, DATA, ROOT, RUN, check, colour, stage, wait
 from test_session368 import CALLING, PAGE, REST, SCALE, SETTINGS, becomes, dashboard_only, gone, guide_file, reads
 
-PAYLOAD = os.environ.get('PAYLOAD', os.path.join(b.HERE, '..', 'payload', '3'))
+PAYLOAD = os.environ.get('PAYLOAD', os.path.join(b.HERE, '..', 'payload', '4'))
 BEFORE = os.path.join(b.HERE, '..', 'payload', '2')    # the build that is on dashes already
 FILES = ('rx368.gz', 'worker368.gz', 'mdnsd368.gz', 'S98carplay368', 'md5.txt', 'carplay368_setup.sh')
 PROGRAMS = ('rx368', 'worker368', 'mdnsd368')
@@ -252,6 +252,29 @@ air = session(other, air)
 check('update: a session, without pairing again', air and paired(other) == pairs, (pairs, paired(other), told()))
 if air: air.show(clip)
 check('update: and its picture', becomes(clip), told())
+
+# ---- the rider gives a button something else to do ----
+def settings(text):
+    app = Shell()
+    upload(app, ['carplay368_setup.sh'])
+    app.put(text, SRC + '/carplay368.conf')
+    out = script(app, f'settings; rm -rf {SRC}')
+    app.close()
+    return out
+
+
+out, last = settings(b'# Smart Auto\nkey=MOD SHORT home\nkey=MOD LONG somewhere\n')
+check('a setting it does not know: the ones before stay', last == 'FAIL badsettings' and len(b.pids('rx368')) == 2 and
+      open(ROOT + '/etc/carplay368.conf').read() == '# Smart Auto\nkey=J1 SHORT up\n', (out, told()))
+air = other.air
+out, last = settings(b'# Smart Auto\nkey=MOD SHORT home\n')
+check('new settings', last == 'OK settings' and not os.path.exists(ROOT + '/etc/carplay368.conf.old'), (out, told()))
+air = session(other, air)
+if air: air.show(clip)
+check('comes back by itself', air and becomes(clip), told())
+if air:
+    keyd.key('MOD')
+    check('and the button does it', wait(lambda: len(air.reports) >= 2, 5) and air.reports[0] == bytes.fromhex('02000000'), air.reports)
 
 check('nothing the display would mind so far', b.errors() == '', b.errors())
 

@@ -82,6 +82,11 @@ From `/dev/ion`: `0xc0204900` new, `0xc0084902` as a dma-buf, `0xc0044901` free,
 - H.264 is codec `0x115`: `libawh264.so` registers itself with that number.
 - It is asked for planar YUV 4:2:0, as upstream does on the 703T. NV21 and NV12 are taken too.
 - Its memory is cached, and the video engine writes past the cache: it is flushed before it is read.
+- `libawh264.so` gives a picture out only when the next one is there, unless `VConfig.commonConfigFlag`
+  has bit 0 (`IS_MIRACAST_STREAM`). An iPhone sends no next one while nothing moves, so without that bit
+  the newest picture stays inside. `worker368` sets it. Read in the library, not yet seen on a bike;
+  `held` in `video-stats` says how many pictures it keeps, and while it keeps one `rx368` asks the
+  iPhone for a whole picture, which brings it out.
 
 ## Launcher
 

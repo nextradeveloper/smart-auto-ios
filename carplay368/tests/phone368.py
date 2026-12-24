@@ -440,6 +440,8 @@ class Phone:
         self.unheard = 0                         # until then it believes the last connection is still there
         self.shy = 0                             # refuses so many channels first, as an iPhone just paired did
         self.starts_missed = 0                   # and passes over so many requests to start CarPlay
+        self.returns = 3                         # how often it opens a connection again by itself that the dash closed
+        self.habits = set()                      # what this phone does otherwise than most: see Air.session
         self.link_keys, self.pairings = {}, {}
         self.key = ed25519.Ed25519PrivateKey.generate()
         self.id = b'5C0C1A2E-0000-4000-8000-0000000368AA'
@@ -674,59 +676,103 @@ class Records:
         return plain
 
 
+class Closed(Refused): """The dash closed a connection that the phone wanted to keep."""
+
+
+PLIST = 'application/x-apple-binary-plist'
+FEATURES = ['uiContext', 'viewAreas', 'cornerMasks', 'focusTransfer', 'h.264Level5.1', 'mainBuffered', 'altScreen', 'enhancedSiri',
+            'hevc', 'vehicleStateProtocol', 'sessionManagement', 'videoPlayback', 'logTransfer', 'iAPChannel']
+
+
+def signed(n): return n - 2 ** 64 if n >> 63 else n
+
+
 class Air:
-    """The screen session of one connection, from joining the Wi-Fi to its end."""
+    """The screen session of one connection, from joining the Wi-Fi to its end.
+
+    What is sent is what iPhones with iOS 26 sent in published captures (AirPlay/950.7.1): the lines of a request and
+    their order, the requests and their order, and what is in them. Among it is what its owner wrote, in any script:
+    the name of the phone, in the first request of each connection. Phone.habits has what other phones do."""
 
     def __init__(self, phone, asked_on):
         self.phone, self.asked_on, self.over, self.lost, self.closed = phone, asked_on, False, threading.Event(), False
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.reports, self.commands, self.why = [], [], None
-        self.cseq = 0
-        self.sock = self.events_sock = self.video = self.tunnel = None
+        self.sock = self.events_sock = self.video = self.tunnel = self.idle_sock = None
+        self.control, self.info = None, None
         self.playing = threading.Event()         # the screen may be sent
         self.stop = threading.Event()            # the phone ends the session
+        self.anew = threading.Event()            # the phone ends the screen, and begins it again
         self.want_whole = False                  # the dash asked for a whole picture
-        self.sent_pictures = 0
+        self.sent_pictures = self.screens_opened = 0
         self.pictures = queue.Queue()
         self.early, self.early_lock, self.iap = [], threading.Lock(), None   # iAP2 from the dash before our end is up
 
     # requests
 
-    def ask(self, method, target, body=b'', want=200, kind=None):
-        self.cseq += 1
-        head = f'{method} {target} RTSP/1.0\r\nCSeq: {self.cseq}\r\n' + (f'Content-Type: {kind}\r\n' if kind else '')
-        data = f'{head}User-Agent: AirPlay/950.7.1\r\nContent-Length: {len(body)}\r\n\r\n'.encode() + body
-        if self.control: self.control.send(data)
-        else: self.sock.sendall(data)
-        while True:
-            head, sep, rest = self.buf.partition(b'\r\n\r\n')
-            if sep:
-                fields = dict(l.split(': ', 1) for l in head.decode().split('\r\n')[1:])
-                n = int(fields['Content-Length'])
-                if len(rest) >= n: break
-            more = self.control.recv() if self.control else self.sock.recv(65536)
-            need(more, f'the dash closed the connection at {method} {target}')
-            self.buf += more
+    def connect(self):
+        if self.sock: self.sock.close()
+        need(not self.lost.is_set(), 'out of range')
+        start = self.phone.start
+        self.sock, self.buf, self.cseq = socket.create_connection((start['address'], start['port']), timeout=20), b'', 0
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.phone.say('control connected')
+
+    def request(self, method, target, body=b'', kind=None, pairing=None, name=None):
+        """One request as the phone writes it."""
+        first, lines = not self.cseq, []
+        if first: lines.append(f'X-Apple-AbsoluteTime: {int(time.time()) - 978307200}')
+        if pairing is not None: lines.append(f'X-Apple-HKP: {pairing}')
+        if first: lines.append(f'X-Apple-Client-Name: {name or self.phone.name}')
+        if pairing == 2: lines.append('X-Apple-PD: 1')
+        if target == '/info': lines.append('X-Apple-ProtocolVersion: 1')
+        if body: lines += [f'Content-Length: {len(body)}', f'Content-Type: {kind}']
+        lines.append(f'CSeq: {self.cseq}')
+        if first: lines.append('User-Agent: AirPlay/950.7.1')
+        return '\r\n'.join([f'{method} {target} RTSP/1.0', *lines, '', '']).encode() + body
+
+    def ask(self, method, target, body=b'', want=200, kind=None, pairing=None):
+        data = self.request(method, target, body, kind, pairing)
+        number, self.cseq = self.cseq, self.cseq + 1
+        try:
+            if self.control: self.control.send(data)
+            else: self.sock.sendall(data)
+            while True:
+                head, sep, rest = self.buf.partition(b'\r\n\r\n')
+                if sep:
+                    fields = dict(l.split(': ', 1) for l in head.decode().split('\r\n')[1:])
+                    n = int(fields['Content-Length'])
+                    if len(rest) >= n: break
+                more = self.control.recv() if self.control else self.sock.recv(65536)
+                if not more: raise Closed(f'the dash closed the connection at {method} {target}')
+                self.buf += more
+        except (ConnectionError, BrokenPipeError) as e: raise Closed(f'{e} at {method} {target}')
         self.buf = rest[n:]
         status = int(head.split()[1])
-        need(status == want and int(fields['CSeq']) == self.cseq, f'{method} {target}: {status}')
+        need(status == want and int(fields['CSeq']) == number, f'{method} {target}: {status}')
         return rest[:n]
 
     def plist(self, method, target, value=None, want=200):
-        got = self.ask(method, target, plistlib.dumps(value, fmt=plistlib.FMT_BINARY) if value is not None else b'', want,
-                       'application/x-apple-binary-plist' if value is not None else None)
+        got = self.ask(method, target, plistlib.dumps(value, fmt=plistlib.FMT_BINARY) if value is not None else b'', want, PLIST)
         return plistlib.loads(got) if got else None
+
+    def command(self, kind, **params): self.plist('POST', '/command', {'type': kind, 'params': params})
+
+    def modes(self, screen, sound):
+        """Whose the screen and the sound are now: 1 the phone's, 2 the car's."""
+        self.command('modesChanged', appStates=[{'appStateID': 1, 'entity': 0, 'speechMode': -1}, {'appStateID': 2, 'entity': 0}, {'appStateID': 3, 'entity': 0}],
+                     resources=[{'resourceID': n, 'entity': of, 'permanentEntity': of} for n, of in ((1, screen), (2, sound))])
 
     # the session
 
     def run(self):
-        phone = self.phone
+        phone, back = self.phone, False
         try:
             enter_net(phone.net)
             self.session()
             self.why = 'teardown'
         except (Refused, OSError, AssertionError) as e:
-            self.why = f'{type(e).__name__}: {e}'
+            self.why, back = f'{type(e).__name__}: {e}', isinstance(e, Closed)
         except Exception as e:
             self.why = f'{type(e).__name__}: {e}'
             import traceback; traceback.print_exc()
@@ -734,93 +780,174 @@ class Air:
         self.playing.clear()
         if not self.phone.gone_dark: self.give_up()
         phone.say('session over', self.why)
+        if back and phone.returns and phone.air is self and not phone.gone_dark:     # an iPhone does so by itself, at once
+            phone.returns -= 1
+            phone.say('comes back')
+            phone.air = Air(phone, self.asked_on)
+            phone.air.thread.start()
 
     def give_up(self):
         """Close what is open, without a goodbye."""
         self.lost.set()
-        for s in (self.sock, self.events_sock, self.video, self.tunnel):
+        for s in (self.sock, self.events_sock, self.video, self.tunnel, self.idle_sock):
             if s:
                 try: s.shutdown(socket.SHUT_RDWR)
                 except OSError: pass
                 s.close()
 
     def session(self):
-        phone, start = self.phone, self.phone.start
-        address = join(phone)
-        found = bonjour(address)
+        phone, start, habits = self.phone, self.phone.start, self.phone.habits
+        self.address = join(phone)
+        found = bonjour(self.address)
         need(found, 'no AirPlay service on this Wi-Fi')
         name, port, txt = found
         need(port == start['port'] and txt.get('deviceid') == start['device'] and txt.get('pk') == start['pk'], f'Bonjour says something else: {port} {txt}')
         phone.say('bonjour', name)
         self.features = [int(x, 16) for x in txt['features'].split(',')]
-        self.sock, self.buf, self.control = socket.create_connection((start['address'], port), timeout=20), b'', None
-        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        phone.say('control connected')
-        self.info = plistlib.loads(self.ask('GET', '/info'))
+        if 'looks around' in habits:                         # another part of the phone asks what this is, and stays
+            self.connect()
+            self.ask('GET', '/info')
+            self.idle_sock, self.sock = self.sock, None
+        self.connect()
+        if 'info first' in habits:
+            self.info = self.plist('GET', '/info')
+            self.ask('OPTIONS', '*')
+        if 'breaks off' in habits:                           # and begins again on a new connection
+            habits.discard('breaks off')
+            self.first_step()
+            self.connect()
         known = phone.pairings.get(start['device'])
         shared = known and self.verify(known)
-        if not shared: shared = self.verify(self.pair())     # never paired, or with a receiver that is no more
+        if not shared:                                       # never paired, or with a receiver that is no more
+            if known and 'new connection to pair' in habits: self.connect()
+            shared = self.verify(self.pair())
         need(shared, 'another receiver than the one just paired')
+        self.shared = shared
         self.control = Records(self.sock, derive(shared, b'Control-Salt', b'Control-Write-Encryption-Key'),
                                derive(shared, b'Control-Salt', b'Control-Read-Encryption-Key'))
         phone.say('paired connection')
-        need(plistlib.loads(self.ask('GET', '/info')) == self.info, 'info changed')
         self.check_mfi()
-        self.screens()
-        target = f"rtsp://{start['address']}/368"
+        self.target = f"rtsp://{start['address']}/{random.getrandbits(63)}"
         clock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        clock.bind((address, 0))
+        clock.bind((self.address, 0))
         threading.Thread(target=self.clock, args=(clock,), daemon=True).start()
-        base = self.plist('SETUP', target, {'name': phone.name, 'deviceID': phone.mac, 'timingPort': clock.getsockname()[1], 'timingProtocol': 'NTP',
-                                            'model': 'iPhone17,1', 'sourceVersion': '950.7.1'})
-        self.events_sock = socket.create_connection((start['address'], base['eventPort']), timeout=20)
-        self.events_sock.settimeout(None)
-        self.events = Records(self.events_sock, derive(shared, b'Events-Salt', b'Events-Read-Encryption-Key'),
-                              derive(shared, b'Events-Salt', b'Events-Write-Encryption-Key'))
-        threading.Thread(target=self.read_events, daemon=True).start()
-        # iAP2 moves from Bluetooth to this connection
-        self.plist('POST', '/command', {'type': 'disableBluetooth', 'params': {'deviceID': DASH_MAC}})
-        seed = random.getrandbits(63)
-        got = self.plist('SETUP', target, {'streams': [{'type': 130, 'seed': seed, 'streamConnectionID': 33, 'controlType': 2,
-                                                       'clientTypeUUID': 'E9459FD0-BCAD-4C45-820F-1E72447EF2F2'}]})['streams'][0]
-        self.tunnel = socket.create_connection((start['address'], got['dataPort']), timeout=20)
-        channel = Records(self.tunnel, derive(shared, f'DataStream-Salt{seed}'.encode(), b'DataStream-Output-Encryption-Key'))
-        self.iap = Iap2(lambda data: channel.send(struct.pack('>I12x4s12x', 32 + len(data), b'comm') + data), phone, 'wifi')
-        with self.early_lock:
-            for data in self.early: self.iap.feed(data)
-            self.early = None
-        # sound is offered as a phone does; the dash takes none of it
-        sid = random.getrandbits(63) | 1 << 62
-        sound = self.plist('SETUP', target, {'streams': [{'type': 100, 'audioType': 'default', 'audioFormat': 0x8000, 'streamConnectionID': sid ^ 5}]})
-        need(sound == {'streams': []}, f'the dash took the sound: {sound}')
-        got = self.plist('SETUP', target, {'streams': [{'type': 110, 'streamConnectionID': sid}]})['streams'][0]
-        need(got['type'] == 110, 'no screen stream')
-        self.plist('RECORD', target)
-        self.video = socket.create_connection((start['address'], got['dataPort']), timeout=20)
-        self.video.settimeout(20)
-        self.screen_key, self.screen_count = ChaCha20Poly1305(derive(shared, f'DataStream-Salt{sid}'.encode(), b'DataStream-Output-Encryption-Key')), 0
-        phone.say('screen open')
-        self.playing.set()
-        threading.Thread(target=self.pump, daemon=True).start()
+        base = self.plist('SETUP', self.target, {
+            'deviceID': phone.mac, 'macAddress': phone.mac[:-2] + '9A', 'model': 'iPhone17,1', 'name': phone.name, 'osName': 'iPhone OS', 'osVersion': '26.5',
+            'osBuildVersion': '23F77', 'sourceVersion': '950.7.1', 'sessionUUID': '3F1C0F0E-92A5-4D9C-9D0B-0D4E2C5A7B11', 'timingProtocol': 'NTP',
+            'timingPort': clock.getsockname()[1], 'keepAliveLowPower': 1, 'statsCollectionEnabled': 1, 'updateSessionRequest': 0, 'features': FEATURES})
+        need(base.get('eventPort') and base.get('timingPort') and base.get('keepAlivePort') and isinstance(base.get('enabledFeatures'), list), f'session set-up: {base}')
+        if 'events first' in habits: self.open_events(base['eventPort'])
+        info = self.plist('GET', '/info', {'uiContextURLs': ['maps:', 'mobilephone:', 'nowplaying:', 'messages:']})
+        need(self.info in (None, info), 'info changed')
+        self.info = info
+        self.screens()
+        self.plist('RECORD', self.target)
+        if 'events first' not in habits: self.open_events(base['eventPort'])
+        self.modes(screen=2, sound=1)
+        if 'iAPChannel' in base['enabledFeatures']:          # iAP2 moves from Bluetooth to this connection
+            if 'tunnel first' in habits: self.open_tunnel()
+            self.command('disableBluetooth', deviceID=DASH_MAC)
+            if 'tunnel first' not in habits: self.open_tunnel()
+        else:
+            phone.say('iAP2 stays on Bluetooth')
+            self.command('disableBluetooth', deviceID=DASH_MAC)
+        self.modes(screen=1, sound=1)
+        if 'offers sound' in habits:                         # the dash takes none of it
+            sound = self.plist('SETUP', self.target, {'streams': [{'type': 100, 'audioType': 'default', 'audioFormat': 0x8000, 'streamConnectionID': random.getrandbits(62)}]})
+            need(sound == {'streams': []}, f'the dash took the sound: {sound}')
+        if 'says more' in habits: self.more()
+        self.open_screen()
+        phone.returns = 3
         asked = time.time()
         while not self.stop.wait(.2):
             if self.lost.is_set(): raise Refused('out of range')
-            need(not self.closed, 'the dash closed the connection')
+            if self.closed: raise Closed('the dash closed the connection')
+            if self.anew.is_set():
+                self.anew.clear()
+                self.close_screen()
+                self.open_screen()
             if time.time() - asked > 2:
                 asked = time.time()
-                self.plist('POST', '/feedback')
+                self.ask('POST', '/feedback')
         self.playing.clear()
-        self.plist('TEARDOWN', target)
+        if 'one by one' in habits: self.close_screen()
+        self.ask('TEARDOWN', self.target)
 
     def end(self): self.stop.set()
+
+    def open_events(self, port):
+        self.events_sock = socket.create_connection((self.phone.start['address'], port), timeout=20)
+        self.events_sock.settimeout(None)
+        self.events = Records(self.events_sock, derive(self.shared, b'Events-Salt', b'Events-Read-Encryption-Key'),
+                              derive(self.shared, b'Events-Salt', b'Events-Write-Encryption-Key'))
+        threading.Thread(target=self.read_events, daemon=True).start()
+
+    def open_tunnel(self):
+        seed = random.getrandbits(63) | 1 << 63
+        got = self.plist('SETUP', self.target, {'streams': [{'type': 130, 'seed': signed(seed), 'streamConnectionID': signed(random.getrandbits(64)), 'controlType': 2,
+                                                            'clientTypeUUID': 'E9459FD0-BCAD-4C45-820F-1E72447EF2F2'}]})['streams']
+        need(len(got) == 1 and got[0]['type'] == 130 and got[0]['streamID'] == 1, f'no iAP2 stream: {got}')
+        self.tunnel = socket.create_connection((self.phone.start['address'], got[0]['dataPort']), timeout=20)
+        channel = Records(self.tunnel, derive(self.shared, f'DataStream-Salt{seed}'.encode(), b'DataStream-Output-Encryption-Key'))
+        self.iap = Iap2(lambda data: channel.send(struct.pack('>I12x4s12x', 32 + len(data), b'comm') + data), self.phone, 'wifi')
+        with self.early_lock:
+            for data in self.early: self.iap.feed(data)
+            self.early = None
+
+    def open_screen(self):
+        """Every other number has its highest bit set, and is a negative one in the plist."""
+        self.screens_opened += 1
+        sid = random.getrandbits(63) | (self.screens_opened & 1) << 63
+        got = self.plist('SETUP', self.target, {'streams': [{'type': 110, 'streamConnectionID': signed(sid), 'latencyMs': 75, 'timestampInfo': [
+            {'name': n} for n in ('SubSu', 'BePxT', 'AfPxT', 'BefEn', 'EmEnc')]}]})['streams']
+        need(len(got) == 1 and got[0]['type'] == 110, f'no screen stream: {got}')
+        self.video = socket.create_connection((self.phone.start['address'], got[0]['dataPort']), timeout=20)
+        self.screen_key, self.screen_count = ChaCha20Poly1305(derive(self.shared, f'DataStream-Salt{sid}'.encode(), b'DataStream-Output-Encryption-Key')), 0
+        self.phone.say('screen open')
+        self.playing.set()
+        self.pumping = threading.Thread(target=self.pump, args=(self.playing,), daemon=True)
+        self.pumping.start()
+
+    def close_screen(self):
+        self.playing.clear()
+        self.playing = threading.Event()
+        self.pumping.join(5)
+        self.plist('TEARDOWN', self.target, {'streams': [{'type': 110}]})
+        self.video.close()
+        self.phone.say('screen closed')
+
+    def more(self):
+        """What a later iOS may say: other requests, other lines, more in them, and nothing this dash knows."""
+        self.plist('SET_PARAMETER', self.target, {'topLeftCornerMask': os.urandom(300)})
+        self.ask('POST', '/audioMode', os.urandom(40), kind='application/octet-stream')
+        self.ask('POST', '/command', os.urandom(33), kind=PLIST)                         # not even a plist
+        self.command('aCommandOfAnotherYear', deep=[[[{'a': [1, 2.5, True, b'x', {'b': 'ก'}]}]]], many=list(range(600)))
+        self.plist('POST', '/command', {'type': 'large', 'params': {'data': os.urandom(200000)}})
+        for lines in (['Upgrade: h2c', 'Odd_Name(1): x', 'no colon here', 'X-Empty:', 'X-Bytes: \x01\x7f'], ['X-Long: ' + 'ก' * 2000]):
+            data = self.request('POST', '/feedback').replace(b'\r\nCSeq', '\r\n'.join(['', *lines, 'CSeq']).encode())
+            self.control.send(data)
+            self.cseq += 1
+            while b'\r\n\r\n' not in self.buf: self.buf += self.control.recv()
+            head, _, self.buf = self.buf.partition(b'\r\n\r\n')
+            need(head.startswith(b'RTSP/1.0 200 ') and f'CSeq: {self.cseq - 1}'.encode() in head, f'odd lines: {head}')
+        again = self.plist('SETUP', self.target, {'updateSessionRequest': 1, 'sessionUUID': '3F1C0F0E-92A5-4D9C-9D0B-0D4E2C5A7B11'})
+        need(again.get('eventPort'), f'an update of the session: {again}')
+        need(self.plist('SETUP', self.target, {'streams': [{'type': 111, 'streamConnectionID': 7}, {'type': 130, 'streamConnectionID': 8, 'seed': 9, 'controlType': 1,
+             'clientTypeUUID': '1910A70F-DBC0-4242-AF95-115DB30604E1'}]}) == {'streams': []}, 'streams the dash does not know')
+        self.plist('TEARDOWN', self.target, {'streams': [{'type': 130, 'streamID': 3}]})
+        self.phone.say('said more')
+
+    # who is who
+
+    def first_step(self): return untlv(self.ask('POST', '/pair-setup', tlv(0, b'\0') + tlv(6, b'\1'), kind=PLIST, pairing=0))
 
     def pair(self):
         """Pair-Setup with the number of the dash's program, RFC 5054 group 15 with SHA-512."""
         def H(*x): return hashlib.sha512(b''.join(x)).digest()
         def I(b): return int.from_bytes(b, 'big')
         def pad(x): return x.to_bytes(384, 'big')
-        def step(v): return untlv(self.ask('POST', '/pair-setup', v, kind='application/pairing+tlv8'))
-        m2 = step(tlv(6, b'\1') + tlv(0, b'\0'))
+        def step(v): return untlv(self.ask('POST', '/pair-setup', v, kind=PLIST, pairing=0))     # it says so, though it is none
+        m2 = self.first_step()
         need(m2.get(6) == b'\2' and len(m2[3]) == 384 and I(m2[3]) % N, 'pair-setup 2')
         a, salt, B = I(os.urandom(32)), m2[2], I(m2[3])
         A = pow(5, a, N)
@@ -833,8 +960,9 @@ class Air:
         me = raw(self.phone.key.public_key())
         sign = self.phone.key.sign(derive(K, b'Pair-Setup-Controller-Sign-Salt', b'Pair-Setup-Controller-Sign-Info') + self.phone.id + me)
         box = ChaCha20Poly1305(derive(K, b'Pair-Setup-Encrypt-Salt', b'Pair-Setup-Encrypt-Info'))
-        m6 = step(tlv(6, b'\5') + tlv(5, box.encrypt(bytes(4) + b'PS-Msg05', tlv(1, self.phone.id) + tlv(3, me) + tlv(10, sign), None)))
-        need(m6.get(6) == b'\6', 'pair-setup 6')
+        more = tlv(17, b'\xe1\x43abc') if 'says more' in self.phone.habits else b''
+        m6 = step(tlv(6, b'\5') + tlv(5, box.encrypt(bytes(4) + b'PS-Msg05', tlv(1, self.phone.id) + tlv(3, me) + tlv(10, sign) + more, None)))
+        need(m6.get(6) == b'\6' and 7 not in m6, 'pair-setup 6')
         dash = untlv(box.decrypt(bytes(4) + b'PS-Msg06', m6[5], None))
         ed25519.Ed25519PublicKey.from_public_bytes(dash[3]).verify(dash[10], derive(K, b'Pair-Setup-Accessory-Sign-Salt', b'Pair-Setup-Accessory-Sign-Info') + dash[1] + dash[3])
         need(dash[3].hex() == self.phone.start['pk'], 'another key than Bluetooth said')
@@ -843,23 +971,25 @@ class Air:
         return dash[1], dash[3]
 
     def verify(self, known):
+        """The keys of this connection; None if the two no longer know each other."""
         mine = x25519.X25519PrivateKey.generate()
-        def step(v): return untlv(self.ask('POST', '/pair-verify', v, kind='application/pairing+tlv8'))
+        def step(v): return untlv(self.ask('POST', '/pair-verify', v, kind='application/octet-stream', pairing=2))
         m2 = step(tlv(6, b'\1') + tlv(3, raw(mine.public_key())))
         shared = mine.exchange(x25519.X25519PublicKey.from_public_bytes(m2[3]))
         box = ChaCha20Poly1305(derive(shared, b'Pair-Verify-Encrypt-Salt', b'Pair-Verify-Encrypt-Info'))
         dash = untlv(box.decrypt(bytes(4) + b'PV-Msg02', m2[5], None))
-        if dash[1] != known[0]: self.phone.say('carplay pairing out of date'); return None
+        if dash[1] != known[0]: self.phone.say('carplay pairing out of date', 'said the phone'); return None
         ed25519.Ed25519PublicKey.from_public_bytes(known[1]).verify(dash[10], m2[3] + dash[1] + raw(mine.public_key()))
         sign = self.phone.key.sign(raw(mine.public_key()) + self.phone.id + m2[3])
         m4 = step(tlv(6, b'\3') + tlv(5, box.encrypt(bytes(4) + b'PV-Msg03', tlv(1, self.phone.id) + tlv(10, sign), None)))
+        if m4.get(7): self.phone.say('carplay pairing out of date', 'said the dash'); return None
         need(m4 == {6: b'\4'}, f'pair-verify: {m4}')
         return shared
 
     def check_mfi(self):
         """The identity again, over this connection."""
         mine = x25519.X25519PrivateKey.generate()
-        got = self.ask('POST', '/auth-setup', b'\1' + raw(mine.public_key()))
+        got = self.ask('POST', '/auth-setup', b'\1' + raw(mine.public_key()), kind='application/octet-stream')
         n = struct.unpack_from('>I', got, 32)[0]
         theirs, bag, rest = got[:32], got[36:36 + n], got[36 + n:]
         need(struct.unpack_from('>I', rest)[0] == 64 and len(rest) == 68, 'auth-setup')
@@ -875,6 +1005,7 @@ class Air:
         need(not self.size[0] % 2 and not self.size[1] % 2 and d[0]['viewAreas'][d[0]['initialViewArea']]['widthPixels'] == self.size[0], 'screen size')
         hid = self.info['hidDevices']
         need(len(hid) == 1 and hid[0]['displayUUID'] == d[0]['uuid'], 'one input device')
+        need([r['resourceID'] for r in self.info['modes']['resources']], 'without modes an iPhone ends the session after RECORD')
         self.hid = hid[0]['uuid']
         self.phone.say('screen offered', '%dx%d' % self.size)
 
@@ -899,7 +1030,8 @@ class Air:
                     if len(rest) < n: break
                     body, buf = rest[:n], rest[n:]
                     need(head.startswith(b'POST /command RTSP/1.0'), 'event')
-                    self.events.send(b'RTSP/1.0 200 OK\r\nDate: Thu, 26 Nov 2026 11:29:55 GMT\r\nContent-Length: 0\r\n\r\n')
+                    number = re.search(rb'CSeq: (\d+)', head)[1]
+                    self.events.send(b'RTSP/1.0 200 OK\r\nContent-Length: 0\r\nDate: Thu, 26 Nov 2026 11:29:55 GMT\r\nCSeq: ' + number + b'\r\n\r\n')
                     c = plistlib.loads(body)
                     self.commands.append((time.time(), c))
                     if c['type'] == 'hidSendReport':
@@ -918,8 +1050,8 @@ class Air:
 
     def screen_packet(self, kind, body):
         t = time.monotonic()                                 # seconds since the phone was started, and their fraction
-        head = struct.pack('<IB3xII112x', len(body) + (0 if kind == 1 else 16), kind, int(t % 1 * 2 ** 32), int(t))
-        if kind == 1: return head + body
+        head = struct.pack('<IB3xII112x', len(body) + (16 if kind == 0 else 0), kind, int(t % 1 * 2 ** 32), int(t))
+        if kind: return head + body
         self.screen_count += 1
         return head + self.screen_key.encrypt(nonce(self.screen_count - 1), body, head)
 
@@ -932,28 +1064,34 @@ class Air:
     def send_picture(self, nals):
         self.video.sendall(self.screen_packet(0, b''.join(struct.pack('>I', len(n)) + n for n in nals)))
         self.sent_pictures += 1
+        if self.sent_pictures % 10 == 1: self.video.sendall(self.screen_packet(5, os.urandom(48)))      # no picture; nobody knows what it says
 
-    def pump(self):
-        """Pictures as they are asked for by `show`; and the last one again, whole, when the dash asks."""
-        clip = None
+    def pump(self, playing):
+        """Pictures as they are asked for by `show`; and the last one again, whole, when the dash asks. When nothing
+        changes on the phone it sends none, only that it is still there."""
+        clip, still = self.last_clip, time.time()
         try:
-            while self.playing.is_set():
+            while playing.is_set():
                 try: item = self.pictures.get(timeout=.05)
                 except queue.Empty:
                     if self.want_whole and clip:
                         self.want_whole = False
                         self.send_settings(clip)
                         self.send_picture(clip.last_whole)
+                    elif time.time() - still > 1: self.video.sendall(self.screen_packet(2, b'')); still = time.time()
                     continue
                 if isinstance(item, Clip):
-                    clip = item
+                    clip = self.last_clip = item
                     self.want_whole = False
                     self.send_settings(clip)
                 else:
                     self.send_picture(item)
                     time.sleep(1 / self.phone.fps)
+                still = time.time()
         except OSError as e:
             if not self.over: self.phone.say('video ended', e)
+
+    last_clip = None
 
     def show(self, clip):
         self.pictures.put(clip)

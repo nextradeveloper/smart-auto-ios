@@ -40,6 +40,16 @@ legally — their license requires it, and we honour it.
   - `ap_peer.c`: a phone that is on the hotspot already counts as come over;
   - `wireless.c`: more time, and the phone is asked again to start CarPlay while it does not come;
   - `gt_discovery.c`, `c703_gt_discovery.h`: one search, which lists the phones with how near they are.
+- 2026-12-24, after an iPhone's first pictures on a 368G (build 4):
+  - `rtsp.c`, `c703_rtsp.h`: a header may hold anything, such as a name that is not in English letters;
+    what is not known is answered as DiPlay does; a stream may be set up again;
+  - `session.c`, `c703_session.h`, `setup.c`, `airplay.c`: more than one connection of a phone until it
+    settles on one, refusals in the pairing's own words, a line in the log for each request, a phone
+    that sends no picture;
+  - `net.c`, `receiver.c`, `wireless.c`: the listener stays open for that; the end of the screen stream
+    does not end the session;
+  - `screen.c`, `c703_video_pacing.h`, `cedar_client.c`, `c703_cedar.h`, `c703_cedar_protocol.h`: no
+    picture is thrown away, late ones are only decoded, black ones are not shown, times are measured.
 - `control_link` (a part of the 703T's theme module) is left out.
 - `src/rx368`, `install`, `tests` and `tools` are new (2026-12-23).
 

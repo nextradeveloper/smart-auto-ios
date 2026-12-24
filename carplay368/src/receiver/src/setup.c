@@ -164,17 +164,19 @@ done:
 
 struct fields { uint8_t value[11][NBYTES]; size_t size[11]; };
 
+/* The fields asked for. Others are passed over: a later iOS may say more. */
 static bool tlv(struct fields *f, const uint8_t *p, size_t n, unsigned allowed) {
-    if (!p || n > C703_SETUP_MAX) return false;
-    unsigned last = 11, last_n = 0;
+    if (!p || n > C703_SETUP_REQUEST_MAX) return false;
+    unsigned last = 256, last_n = 0;
     while (n) {
         if (n < 2) return false;
         unsigned t = p[0], len = p[1];
-        if (t > 10 || !(allowed & (1u << t)) || !len || len > n - 2 ||
-            len > NBYTES - f->size[t] ||
-            (f->size[t] && (t != last || last_n != 255))) return false;
-        memcpy(f->value[t] + f->size[t], p + 2, len);
-        f->size[t] += len;
+        if (len > n - 2) return false;
+        if (t <= 10 && (allowed & (1u << t))) {
+            if (len > NBYTES - f->size[t] || (f->size[t] && (t != last || last_n != 255))) return false;
+            memcpy(f->value[t] + f->size[t], p + 2, len);
+            f->size[t] += len;
+        }
         last = t; last_n = len; p += len + 2; n -= len + 2;
     }
     return true;
@@ -207,13 +209,13 @@ static bool id_ok(const uint8_t *id, size_t n) {
 
 static int enroll(struct c703_setup *s, const struct fields *f, const uint8_t *id, size_t id_n,
                    const uint8_t signing_key[64], uint8_t *out, size_t *written) {
-    uint8_t enc[32], data[64 + C703_AP_ID_MAX], plain[164 + C703_AP_ID_MAX];
+    uint8_t enc[32], data[64 + C703_AP_ID_MAX], plain[NBYTES];
     uint8_t pub[32], signature[64];
     unsigned long long n = 0;
     struct fields sub = {0};
     size_t body = 0;
     int rc = -1;
-    if (!id_ok(id, id_n) || !signing_key || f->size[BOX] <= TAG || f->size[BOX] > sizeof(plain) + TAG ||
+    if (!id_ok(id, id_n) || !signing_key || f->size[BOX] <= TAG ||
         derive(s, "Pair-Setup-Encrypt-Salt", "Pair-Setup-Encrypt-Info", enc) ||
         crypto_aead_chacha20poly1305_ietf_decrypt(plain, &n, NULL, f->value[BOX], f->size[BOX],
                                                  NULL, 0, nonce5, enc) ||
