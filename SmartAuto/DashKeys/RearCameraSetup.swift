@@ -121,8 +121,12 @@ final class RearCameraSetup: ObservableObject {
         (steps.first { $0.state == .running } ?? steps.last { $0.state == .done })?.id
     }
 
-    func open() {
+    private var wantsBlindSpot = false
+
+    func open(wantsBlindSpot: Bool = false) {
+        self.wantsBlindSpot = wantsBlindSpot && !hasBlindSpot
         guard phase == .installed else { return }
+        if goOnToBlindSpot() { return }
         listen()
         guard hasBlindSpot, let dash = BlindSpotShop.lastDash else { return }
         Task {
@@ -200,7 +204,16 @@ final class RearCameraSetup: ObservableObject {
 
     func answer(seen: Bool) {
         note("seen \(seen ? "yes" : "no")")
-        if seen { arrive(.installed) } else { takeOff() }
+        guard seen else { return takeOff() }
+        if !goOnToBlindSpot() { arrive(.installed) }
+    }
+
+    /// Once for each time the page is opened for it.
+    private func goOnToBlindSpot() -> Bool {
+        guard wantsBlindSpot else { return false }
+        wantsBlindSpot = false
+        addBlindSpot()
+        return true
     }
 
     // MARK: The blind-spot warning

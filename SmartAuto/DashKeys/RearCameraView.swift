@@ -4,6 +4,9 @@ import UIKit
 /// Settings › Handlebar buttons › Rear camera: one button installs it and shows the picture on the
 /// dash, one question, done. Looks like the handlebar set-up.
 struct RearCameraView: View {
+    /// Goes on to the blind-spot warning as soon as the camera is there.
+    var wantsBlindSpot = false
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = RearCameraSetup()
@@ -48,7 +51,7 @@ struct RearCameraView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.phase)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.steps)
         .keepsScreenOn("rear camera")
-        .onAppear { model.open() }
+        .onAppear { model.open(wantsBlindSpot: wantsBlindSpot) }
         .onDisappear { model.close() }
         .fullScreenCover(isPresented: $model.asksShop) { BlindSpotFilmView { model.addBlindSpot() } }
         .sheet(isPresented: Binding(get: { model.buyingFor != nil }, set: { if !$0 { model.buyingFor = nil } })) {

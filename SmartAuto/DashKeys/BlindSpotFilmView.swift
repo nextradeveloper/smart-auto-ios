@@ -29,7 +29,8 @@ struct BlindSpotFilmView: View {
             case let .film(file):
                 if let file {
                     LoopingFilm(file: file, isPlaying: isPlaying, hasSound: hasSound)
-                        .ignoresSafeArea()
+                        .padding(.bottom, 84)   // the words below, on small phones
+                        .ignoresSafeArea(edges: .top)
                         .contentShape(Rectangle())
                         .onTapGesture { isPlaying.toggle() }
                         .accessibilityLabel(Text("วิดีโอตัวอย่างเตือนมุมอับ"))
