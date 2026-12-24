@@ -82,6 +82,7 @@ private struct MainShellView: View {
             if phase == .active { Task { await DashReports.sendPending() } }
         }
         .tint(AppTheme.accent)
+        .modifier(AnnouncementOverlay(isRiding: ride.isRiding))
         .fullScreenCover(isPresented: Binding(
             get: { ridingWarningAccepted < AppPolicy.ridingWarningVersion },
             set: { _ in }
