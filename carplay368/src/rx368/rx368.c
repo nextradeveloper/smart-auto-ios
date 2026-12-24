@@ -454,11 +454,14 @@ static void first_picture(void *context, int width, int height) {
     (void)screen_show(s, atomic_load(&s->settings->dash.visible));
 }
 
-/* The phone sends no more pictures: the words come back. */
+/* The phone sends no more pictures: the words come back, when the last picture has gone. A worker368
+ * that hangs or has failed does not take it off. */
 static void screen_ended(void *context) {
     struct session *s = context;
+    const bool words = s->guide != GUIDE_NONE;
     picture_is(s, false);
     c703_cedar_forget(s->cedar);
+    if (!words) layer_gone();
     guide(s, GUIDE_OPENING);
 }
 

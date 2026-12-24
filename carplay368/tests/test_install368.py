@@ -14,7 +14,7 @@ from bench368 import DASHBOARD, DATA, ROOT, RUN, check, colour, stage, wait
 from test_session368 import CALLING, PAGE, REST, SCALE, SETTINGS, becomes, dashboard_only, gone, guide_file, reads
 
 PAYLOAD = os.environ.get('PAYLOAD', os.path.join(b.HERE, '..', 'payload', '4'))
-BEFORE = os.path.join(b.HERE, '..', 'payload', '2')    # the build that is on dashes already
+BEFORE = '2', '3'                                      # the builds that are on dashes already
 FILES = ('rx368.gz', 'worker368.gz', 'mdnsd368.gz', 'S98carplay368', 'md5.txt', 'carplay368_setup.sh')
 PROGRAMS = ('rx368', 'worker368', 'mdnsd368')
 SRC = '/tmp/carplay368'
@@ -85,8 +85,8 @@ def upload(shell, names=FILES, folder=PAYLOAD):
         with open(os.path.join(folder, name), 'rb') as f: shell.put(f.read(), f'{SRC}/{name}')
 
 
-def upload_all(shell):
-    upload(shell)
+def upload_all(shell, folder=PAYLOAD):
+    upload(shell, folder=folder)
     shell.put(b'# Smart Auto\nkey=J1 SHORT up\n', SRC + '/carplay368.conf')
     shell.put(gzip.compress(guide_file()), SRC + '/guide368.gz')
 
@@ -309,29 +309,38 @@ calls = chip.seen.count(0x0405)
 time.sleep(8)
 check('nobody calls the iPhone any more', wait(lambda: other.air.over, 10) and chip.seen.count(0x0405) == calls, chip.seen[-5:])
 
-# ---- a dash that has the build before: its owner had searched, chosen an iPhone and paired it ----
-app = Shell()
-upload(app, folder=BEFORE)
-app.run(f'({SCRIPT}scan > {SRC}/scan.out 2>&1 < /dev/null &)')
-phone.discoverable = True
-wait(lambda: 'OK scan' in app.run(f'cat {SRC}/scan.out')[1], 90, 2)
-phone.discoverable = False
-out, last = script(app, 'use ' + phone.mac)
-check('the build before: an iPhone chosen', last == 'OK use', out)
-air = phone.air                                        # its next session may come before the script ends
-out, last = put_on(app)
-air = session(phone, air)
-check('the build before: a session', last == 'OK install' and air, (out, told()))
-pairs = paired(phone)
-upload_all(app)
-out, last = put_on(app)
-check('updated', last == 'OK install' and not os.path.exists(DATA + '/scan') and os.path.exists(DATA + '/guide'), out)
-app.close()
-air = session(phone, air)
-check('a session with the iPhone it knew, without pairing again', air and paired(phone) == pairs, (pairs, paired(phone), told()))
-if air: air.show(clip)
-check('with its picture', becomes(clip), told())
-check('and gone again', alone('remove')[1] == 'OK remove' and tree() == before, set(tree().items()) ^ set(before.items()))
+# ---- a dash that has a build from before, with an iPhone paired. Those only took names in plain English;
+# with build 2 its owner had searched and chosen it ----
+theirs = phone.name
+for build in BEFORE:
+    folder = os.path.join(b.HERE, '..', 'payload', build)
+    phone.name = 'iPhone'
+    app = Shell()
+    if build == '2':
+        upload(app, folder=folder)
+        app.run(f'({SCRIPT}scan > {SRC}/scan.out 2>&1 < /dev/null &)')
+        phone.discoverable = True
+        wait(lambda: 'OK scan' in app.run(f'cat {SRC}/scan.out')[1], 90, 2)
+        phone.discoverable = False
+        out, last = script(app, 'use ' + phone.mac)
+        check('build 2: an iPhone chosen', last == 'OK use', out)
+    else: upload_all(app, folder)
+    air = phone.air                                    # its next session may come before the script ends
+    out, last = put_on(app)
+    air = session(phone, air, new=build != '2')
+    check(f'build {build}: a session', last == 'OK install' and air, (out, told()))
+    pairs = paired(phone)
+    phone.name = theirs
+    upload_all(app)
+    air = phone.air
+    out, last = put_on(app)
+    check(f'build {build}: updated', last == 'OK install' and not os.path.exists(DATA + '/scan') and os.path.exists(DATA + '/guide'), out)
+    app.close()
+    air = session(phone, air)
+    check('a session with the iPhone it knew, without pairing again', air and paired(phone) == pairs, (pairs, paired(phone), told()))
+    if air: air.show(clip)
+    check('with its picture', becomes(clip), told())
+    check('and gone again', alone('remove')[1] == 'OK remove' and tree() == before, set(tree().items()) ^ set(before.items()))
 check('nothing the display would mind', b.errors() == '', b.errors())
 
 telnetd.kill()
