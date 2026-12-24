@@ -1101,6 +1101,7 @@ private struct AccountView: View {
     @AppStorage(VehicleAlerts.leftUnlockedKey) private var leftUnlockedAlert = true
     @AppStorage(VehicleAlerts.lowBatteryKey) private var lowBatteryAlert = true
     @ObservedObject private var privacyLock = PrivacyLock.shared
+    @State private var showsDashFiles = false
 
     var body: some View {
         NavigationStack {
@@ -1123,6 +1124,11 @@ private struct AccountView: View {
                             } label: {
                                 AppLinkRow(title: String(localized: "จัดการข้อมูล"), symbol: "externaldrive")
                             }
+                            Divider().padding(.leading, 40)
+                            Button { showsDashFiles = true } label: {
+                                AppLinkRow(title: String(localized: "ส่งไฟล์จอรถ"), symbol: "square.and.arrow.up")
+                            }
+                            .fullScreenCover(isPresented: $showsDashFiles) { DashFilesView() }
                             Divider().padding(.leading, 40)
                             NavigationLink {
                                 PrivacyLockSettingsView()
