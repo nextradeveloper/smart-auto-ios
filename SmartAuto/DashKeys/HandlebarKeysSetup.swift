@@ -557,6 +557,7 @@ final class HandlebarKeysSetup: ObservableObject {
     private func perform<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
         mark(id, .running)
         do {
+            if id == "connect" { try await DashNetwork.shared.reach() }   // joins the bike's Wi-Fi if need be
             let value = try await Self.offMain(body)
             mark(id, .done)
             return value

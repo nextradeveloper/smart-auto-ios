@@ -8,6 +8,7 @@ struct DashCarPlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = DashCarPlaySetup()
+    @ObservedObject private var network = DashNetwork.shared
     @State private var confirmForget = false
     @State private var confirmRemove = false
 
@@ -193,20 +194,22 @@ struct DashCarPlayView: View {
         case .starting: String(localized: "กำลังเปิด CarPlay")
         case .showing: String(localized: "CarPlay ขึ้นจอแล้ว")
         case let .problem(word) where word.hasSuffix("REFUSED"): String(localized: "iPhone ไม่ตอบรับ")
+        case .problem("NO_PICTURE"): String(localized: "iPhone ไม่ส่งภาพ")
         case .problem, .stopped: String(localized: "ยังเชื่อมต่อไม่ได้")
         }
     }
 
     private var stageMessage: String {
         switch model.stage {
-        case nil: String(localized: "เปิดกุญแจ แล้วต่อ Wi-Fi ของรถ")
+        case nil: network.message.isEmpty ? String(localized: "เปิดกุญแจค้างไว้") : network.message
         case .openPage: String(localized: "จอจะเริ่มเชื่อมต่อเมื่ออยู่หน้านั้น")
         case .openSettings: String(localized: "เปิดหน้านั้นค้างไว้ จน iPhone ถามให้จับคู่กับ ZONTES")
         case .calling: String(localized: "ถ้ารอนาน ให้เปิด ตั้งค่า › บลูทูธ บน iPhone ค้างไว้")
         case .pair: String(localized: "ไม่ต้องเทียบรหัส")
-        case .allow: String(localized: "ไม่มีคำถามขึ้น ให้เปิด ตั้งค่า › ทั่วไป › CarPlay แล้วเลือก ZONTES")
+        case .allow:
+            model.isNewPhone ? String(localized: "ไม่มีคำถามขึ้น ให้เปิด ตั้งค่า › ทั่วไป › CarPlay แล้วเลือก ZONTES") : String(localized: "รอสักครู่")
         case .starting: String(localized: "รอสักครู่")
-        case .showing: String(localized: "ครั้งต่อไปแค่เปิดหน้า Connection")
+        case .showing: String(localized: "ครั้งต่อไปต่อให้เองเมื่อเปิดกุญแจ ดูได้ที่หน้า Connection")
         case let .problem(word): advice(for: word)
         case .stopped: String(localized: "ปิดเปิดกุญแจแล้วลองใหม่")
         }
@@ -218,6 +221,7 @@ struct DashCarPlayView: View {
         case "REFUSED": String(localized: "ออกจากหน้า Connection แล้วเปิดใหม่")
         case "PAIRING_REFUSED":
             String(localized: "เปิดหน้า Connection ใหม่ แล้วกดจับคู่บน iPhone ถ้าไม่มีคำถาม ให้ลืม ZONTES ใน ตั้งค่า › บลูทูธ ก่อน")
+        case "NO_PICTURE": String(localized: "ปิดแล้วเปิด iPhone ใหม่หนึ่งครั้ง")
         case "MFI_REFUSED": String(localized: "iPhone ไม่รับใบรับรอง MFi ของแอป")
         case "NEED_MFI": String(localized: "ไฟล์ MFi บนจอใช้ไม่ได้ ถอนแล้วติดตั้งใหม่")
         case "NO_KEY_READER": String(localized: "ตัวส่งปุ่มบนจอไม่ทำงาน ปิดเปิดกุญแจแล้วลองใหม่")
@@ -240,7 +244,7 @@ struct DashCarPlayView: View {
                 Button("ถอน CarPlay ออกจากจอ") { confirmRemove = true }
                     .buttonStyle(SetupSecondaryButtonStyle())
             }
-            Text("จอดรถ เปิดกุญแจ และต่อ Wi-Fi รถก่อน")
+            Text("จอดรถและเปิดกุญแจก่อน")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.top, 8)

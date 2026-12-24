@@ -117,8 +117,8 @@ enum DashLocator {
             let mask = netmask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) {
                 UInt32(bigEndian: $0.pointee.sin_addr.s_addr)
             }
-            // Skip link-local (169.254/16): that is "no DHCP", not a dash network.
-            if address >> 16 == 0xA9FE { continue }
+            // Skip link-local (169.254/16) and 0/8: that is "no DHCP", not a dash network.
+            if address >> 16 == 0xA9FE || address >> 24 == 0 { continue }
             return (address, mask)
         }
         return nil

@@ -12,7 +12,7 @@ is released until all validated features ship together in one build.
 |---|---|---|
 | A | zt_keyd 9 + profile set 3, joystick directions, rear camera on turn signal | in the app; **the camera has not been seen on a bike yet** |
 | B | reach dashes with telnet closed (150X/350) via the factory OTA port | **finding + detection done; installer design pending a real-bike port scan** |
-| C | CarPlay drawn on the dash screen | **368G: test picture right on a bike, iPhone accepts the identity; no iPhone picture there yet** |
+| C | CarPlay drawn on the dash screen | **368G: an iPhone's CarPlay was on a bike on 2026-12-24 (build 3); build 4 fixes what went wrong, not on a bike yet. The app's only CarPlay now** |
 | D | day/night, media, diagnostics, reconnection, plugins | backlog, folded in below |
 
 ## Phase A — OBD and vehicle controls
@@ -38,8 +38,7 @@ Done this round (not yet compiled — no local Swift toolchain, CI is the only c
   data there (`MobileData`), and what still waits goes out when the app is next opened.
 - The turn-signal-left-on chime was dropped at the owner's wish.
 - SET/MODE/OK and debounce/gesture/mapping already existed (`HandlebarMapping`,
-  `HandlebarGestureReader`, `HandlebarGate`); conflicts with the dash's own menu are avoided by the
-  `MODE 14–18` gate. No change needed.
+  and on the dash `dash368.c`); SET held stays the dash's own menu.
 
 Tests: `test_profiles.py` 285/285 and `test_zt_keyd.py` (real V1 Launcher) all pass in the VM;
 old zt_keyd 7 still accepts the set-3 file. App unit tests added for the joystick lesson, taught
@@ -73,13 +72,20 @@ matches the running Launcher against per-build profiles (`gen_profiles.py`), `Da
 modSet vs joystick, `DashConfig` carries models+profiles from Supabase. Add an **access method**
 dimension (telnet-23 vs OTA-8081) to `DashModel`/reports rather than hardcoding per model.
 
+**Files from riders (2026-12-24).** Account › "ส่งไฟล์จอรถ" reads what the owner's own 368G gave for this work:
+the Launcher with its theme, DVR, JCE_*, MCU.bin, start-up scripts, drivers, the kernel partition and the
+libraries those programs have open (`ztkeyd/dashfiles.sh`, `DashFiles`). Read-only; nothing of `/data`, the memory
+card or the Wi-Fi settings. Blocks of 4 MiB named by MD5 (`part-<md5>.zip`: `block.gz`), then
+`<model>-files-<md5 of the list>.zip` (`files.txt`, `info.txt`, `small.tgz`); a block that is held already is not
+read again. About 170 MB for the first dash of a kind. A dash that lets nobody in sends its ports instead.
+
 ## Phase C — CarPlay on the dash
 
 A port of evoking6/zontes-carplay to the 368G, in [carplay368/](../carplay368/README.md) (AGPL-3.0;
 the owner of this app chose to port that code). The app brings one build of it, a folder of
 `carplay368/payload/` (`DashCarPlay.build`), and installs it when the rider asks.
 
-- App: `DashCarPlaySetup`, `DashCarPlayView` (Settings › Handlebar buttons › CarPlay on the dash).
+- App: `DashCarPlaySetup`, `DashCarPlayView` (the จอรถ tab).
   One press installs it: check, an 8 s test picture, one question. Then the page ticks off the way to
   the first connection as the dash goes it. Nobody chooses an iPhone. Update, another iPhone and
   removal at any time; removing zt_keyd removes it too. A report can be sent from every state:
@@ -88,25 +94,30 @@ the owner of this app chose to port that code). The app brings one build of it, 
   words, rx368 shows them.
 - The app sends its own MFi identity (`EmbeddedMFiIdentity`) with the install; without one no iPhone
   opens CarPlay. An iPhone accepted it on 2026-12-24.
-- An iPhone shows CarPlay in one place only. The app's own (`CarPlayDash`) started by itself whenever
-  the app came to the front, and most likely kept the iPhone from the dash: the reports of build 2
-  show a phone projecting onto it again and again meanwhile. It no longer starts by itself once
-  CarPlay is on the dash, and stops when this page opens.
+- An iPhone shows CarPlay in one place only, and iOS 27.4 closed the private transport that the app's
+  own receiver used (CarWithin issue #369). That receiver, its encoder, its Live Activity and silent
+  audio were taken out on 2026-12-24. **What it costs:** riders of other models, who had the app's own
+  on iOS 27.3 and earlier, have no CarPlay from this version until the dash program runs on theirs.
+- The bike's Wi-Fi is joined by the app from any page that needs it (`DashNetwork`), without the
+  iPhone's settings. Trips and the bike's figures follow from being on it (`RideSession`).
+- The rider's button choices go to the dash as `/etc/carplay368.conf` (`DashCarPlaySettings`).
 - Build 1 wanted a second video channel, which this dash does not have. Build 2 draws in a free UI
   channel, under the rear camera box: test picture right on a 368G on 2026-12-24, 32 ms a picture; the
   iPhone paired and accepted the identity, and then did not come over to the dash's Wi-Fi in time.
-  Build 3 gives it more time, asks again, ends connections properly and finds the iPhone by itself.
+  Build 3 gives it more time, asks again, ends connections properly and finds the iPhone by itself: an
+  iPhone's CarPlay came on. It looped with an iPhone whose name was not in English letters, was black until
+  opened again, and MOD did nothing. Build 4 answers these, connects as soon as the key is on, has
+  keys for bikes without OK and BACK, and measures each step of a picture.
 - Checked in the VM with stand-ins for the hardware and a test phone that does the real protocols,
-  from the check to the removal: see "What was checked" in its README. Open, on a bike only: an
-  iPhone that comes over and stays connected, the sound staying on the phone, joystick directions,
-  other models.
+  from the check to the removal: see "What was checked" in its README. Open, on a bike only: build 4,
+  a connection that lasts a ride, the sound staying on the phone, joystick directions, other models.
 - A new build: a new folder `payload/<n+1>` with `carplay368/tools/build_payload.py`; then its number
   in `project.yml` and as `DashCarPlay.build`. Never change a folder that is out.
 
 ## Phase D — backlog (do when justified and safe)
 
 Day/night auto (dash already reports a night flag in the frame), CarPlay media/nav are inherent to
-CarPlay, connection monitoring + auto-reconnect already in `DashKeyClient`/`CarPlayLinkRecovery`,
+CarPlay, connection monitoring + auto-reconnect already in `DashKeyClient`,
 configurable joystick shortcuts already in `HandlebarMapping`. Candidates worth adding:
 auto-captured clip on hard braking/fall (needs the camera path), a configurable dash data strip.
 
@@ -118,20 +129,16 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
    report if nothing shows.
 3. **Phase B installer** needs a real 150X/350 port scan to confirm 8081, then bench testing before
    any OTA write.
-4. **Phase C**, build 3, needs a try on a real 368G.
+4. **Phase C**, build 4, needs a try on a real 368G, and a report from a 368G ETC 2026, 368D and 368K.
 5. Signing key `~/.smartauto/ztprof_ed25519.key` is local-only; the user uploads the
    signed `zt_keyd.prof` to Supabase `dash-config`.
-6. **In-app CarPlay (the "จอรถ" tab) is dead on iOS 27.4**: Apple shut the private
-   CoreAccessories transport it uses (reported on a rider's iPhone 2026-12-24, confirmed upstream in
-   CarWithin issue #369). No code restores it. The tab now says so and sends the rider to CarPlay on
-   the dash (Phase C), which does not use that transport. On-dash CarPlay is the way forward on 27.4+.
 
 ## Unreleased changelog
 
 - Dash: zt_keyd 9 + profile set 3 (joystick directions, BACK, TURN, SD, 8 listeners).
 - App: guided joystick-direction setup; rear camera while signalling, installed and shown in one step;
-  CarPlay on the 368G's own screen (build 3), with what to do next on the dash itself; reports over
+  CarPlay on the 368G's own screen (build 4), with what to do next on the dash itself; reports over
   mobile data beside the bike; dash port scan now probes the factory OTA port (8081/8082).
-- App: the in-app CarPlay tab now explains the iOS 27.4 private-transport block and offers CarPlay on
-  the dash in its place.
+- App: the จอรถ tab is CarPlay on the dash, the bike's Wi-Fi in one press, the buttons and the camera;
+  the receiver in the app is gone.
 - Docs: this roadmap; compatibility doc updated for zt_keyd 9 and the camera.

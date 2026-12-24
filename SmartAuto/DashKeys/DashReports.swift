@@ -38,15 +38,23 @@ enum DashReports {
 
     /// The names of the reports in already, without ".zip".
     static func collected() async throws -> Set<String> {
-        var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("{}".utf8)
-        request.timeoutInterval = 10
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
-              let names = try JSONSerialization.jsonObject(with: data) as? [String]
-        else { throw URLError(.badServerResponse) }
-        return Set(names)
+        var all = Set<String>()
+        // the server gives a thousand at a time
+        for page in 0 ..< 20 {
+            var request = SupabaseProject.request("rest/v1/rpc/dash_report_models", method: "POST",
+                                                  query: [URLQueryItem(name: "limit", value: "1000"),
+                                                          URLQueryItem(name: "offset", value: String(page * 1000))])
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data("{}".utf8)
+            request.timeoutInterval = 10
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200 ... 299).contains(http.statusCode),
+                  let names = try JSONSerialization.jsonObject(with: data) as? [String]
+            else { throw URLError(.badServerResponse) }
+            all.formUnion(names)
+            if names.count < 1000 { break }
+        }
+        return all
     }
 
     /// What the bucket's policy takes (supabase/dash_reports.sql): ASCII letters and digits in
@@ -136,13 +144,13 @@ enum DashReports {
         return sent
     }
 
-    /// Documents/DashReports/<name>.zip holding `files`, zipped by the system: a folder read
+    /// <name>.zip, in Documents/DashReports unless told otherwise, holding `files`, zipped by the system: a folder read
     /// "for uploading" comes back as a .zip.
-    static func pack(name: String, files: [String: Data]) throws -> URL {
+    static func pack(name: String, files: [String: Data], in destinationFolder: URL = DashReports.folder) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         for (file, data) in files {
             try data.write(to: folder.appendingPathComponent(file))
@@ -150,7 +158,7 @@ enum DashReports {
         var zipped: URL?
         var copyError: Error?
         var coordinationError: NSError?
-        let destination = self.folder.appendingPathComponent(name + ".zip")
+        let destination = destinationFolder.appendingPathComponent(name + ".zip")
         NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &coordinationError) { zip in
             do {
                 try? FileManager.default.removeItem(at: destination)

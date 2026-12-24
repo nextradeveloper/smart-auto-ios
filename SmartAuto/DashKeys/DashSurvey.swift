@@ -128,7 +128,7 @@ final class DashSurvey: ObservableObject {
 
     /// Read-only commands; their output goes into the report as it is. Nothing that holds the
     /// owner's Wi-Fi password or the bike's binding code is read.
-    private static let commands: [String] = [
+    private nonisolated static let commands: [String] = [
         "uname -a",
         "cat /proc/cpuinfo | head -n 24",
         "head -n 3 /proc/meminfo",
@@ -220,6 +220,7 @@ final class DashSurvey: ObservableObject {
     private func step<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
         mark(id, .running)
         do {
+            if id == "connect" { try await DashNetwork.shared.reach() }   // joins the bike's Wi-Fi if need be
             let value = try await HandlebarKeysSetup.offMain(body)
             try Task.checkCancellation()
             mark(id, .done)
@@ -251,7 +252,7 @@ final class DashSurvey: ObservableObject {
         return String(first)
     }
 
-    private nonisolated static func systemInfo(_ shell: ClusterShell) throws -> String {
+    nonisolated static func systemInfo(_ shell: ClusterShell) throws -> String {
         var report = ""
         for command in commands {
             let result = try shell.run(command, timeout: 60)

@@ -632,7 +632,7 @@ private struct BackupCard: View {
 /// What each button does, as the rider set it; the row of the last press marked.
 struct ButtonLegend: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The buttons this bike has (the V1 switch has no OK).
+    /// The buttons this bike may have.
     var buttons: [HandlebarKey.Button] = HandlebarKey.Button.classic
     var lastKey: HandlebarKey?
     var presses = 0
@@ -649,7 +649,7 @@ struct ButtonLegend: View {
         var shown: [HandlebarKey.Button] = buttons
         if let pressed = lastKey?.button, !shown.contains(pressed) { shown.append(pressed) }
         return shown.flatMap { button in
-            HandlebarGesture.allCases.compactMap { gesture -> Row? in
+            HandlebarGesture.of(button).compactMap { gesture -> Row? in
                 // a gesture left unused is not worth a row, except SET held: say why it is off
                 let action = HandlebarMapping.action(button, gesture)
                 if action == .none && !(button == .set && gesture == .long) { return nil }

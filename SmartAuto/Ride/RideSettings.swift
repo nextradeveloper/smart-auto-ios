@@ -8,7 +8,7 @@ enum RideSettings {
     /// km/h for roads OpenStreetMap has no limit for, in the trip review.
     static let assumedSpeedLimitKey = "ride.assumedSpeedLimit"
 
-    /// Rides recorded while CarPlay is on the dash; on unless turned off.
+    /// Rides recorded while the phone is on the bike's Wi-Fi; on unless turned off.
     static var recordTrips: Bool { UserDefaults.standard.object(forKey: recordTripsKey) as? Bool ?? true }
 }
 

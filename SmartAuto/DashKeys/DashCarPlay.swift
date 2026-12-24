@@ -9,7 +9,7 @@ enum DashCarPlay {
     private static let buildKey = "dashCarPlayBuild"
 
     /// The folder of carplay368/payload that is in the app (project.yml).
-    static let build = "3"
+    static let build = "4"
 
     /// The build on the dash, nil when there is none.
     static var installedBuild: String? {
@@ -39,19 +39,28 @@ enum DashCarPlay {
     /// All of it but the identity, which is sent last.
     static func files() throws -> [(name: String, data: Data)] {
         var files = try fileNames.map { (name: $0, data: try file($0)) }
-        files.append((name: "carplay368.conf", data: settings(for: .saved)))
+        files.append((name: "carplay368.conf", data: settings()))
         files.append((name: "guide368.gz", data: try DashCarPlayGuide.file()))
         return files
     }
 
-    /// The joystick ways the rider has taught, for rx368's settings file.
-    static func settings(for ways: JoystickWays) -> Data {
-        let words: [HandlebarKey.Button: String] = [.up: "up", .down: "down", .left: "left", .right: "right"]
-        let lines = JoystickWays.asked.compactMap { way -> String? in
-            guard let signal = ways.signals[way], let word = words[way] else { return nil }
-            return "key=J\(signal) SHORT \(word)\n"
+    /// What every button does, for rx368's settings file: the rider's own choices, the joystick
+    /// by the ways they have taught.
+    static func settings(ways: JoystickWays = .saved, defaults: UserDefaults = .standard) -> Data {
+        var lines = ["# Smart Auto"]
+        func add(_ button: HandlebarKey.Button, as name: String) {
+            for gesture in HandlebarGesture.of(button) {
+                // rx368 itself sees whether the bike needs SET twice to go back
+                if button == .set, gesture == .double, !HandlebarMapping.isChosen(button, gesture, defaults: defaults) { continue }
+                let action = HandlebarMapping.action(button, gesture, defaults: defaults)
+                lines.append("key=\(name) \(gesture.rawValue.uppercased()) \(action.rawValue)")
+            }
         }
-        return Data(("# Smart Auto\n" + lines.joined()).utf8)
+        for button in HandlebarKey.Button.classic { add(button, as: button.rawValue) }
+        for way in JoystickWays.asked {
+            if let signal = ways.signals[way] { add(way, as: "J\(signal)") }
+        }
+        return Data((lines.joined(separator: "\n") + "\n").utf8)
     }
 
     /// The MFi identity in the app, as rx368 reads it.
@@ -105,19 +114,19 @@ enum DashCarPlay {
         }
     }
 
-    /// The way to CarPlay as the rider goes it; an iPhone the dash knows is not asked again.
+    /// The way to CarPlay as the rider goes it. An iPhone the dash knows is called from the moment
+    /// the bike is on, whatever page is open, and is asked nothing again.
     static func steps(at stage: Stage, newPhone: Bool) -> [HandlebarKeysSetup.Step] {
-        var way: [(id: String, title: String, stages: [Stage])] = [
-            ("page", String(localized: "เปิดหน้า Connection บนจอ"), [.openPage]),
-        ]
+        var way: [(id: String, title: String, stages: [Stage])] = []
         if newPhone {
+            way.append(("page", String(localized: "เปิดหน้า Connection บนจอ"), [.openPage]))
             way.append(("settings", String(localized: "เปิด ตั้งค่า › บลูทูธ บน iPhone"), [.openSettings, .calling]))
             way.append(("pair", String(localized: "กดจับคู่บน iPhone"), [.pair]))
             way.append(("allow", String(localized: "กดใช้ CarPlay บน iPhone"), [.allow]))
             way.append(("show", String(localized: "CarPlay ขึ้นจอ"), [.starting]))
         } else {
-            way.append(("call", String(localized: "เปิดบลูทูธบน iPhone"), [.openSettings, .calling, .pair]))
-            way.append(("show", String(localized: "CarPlay ขึ้นจอ"), [.allow, .starting]))
+            way.append(("call", String(localized: "เปิดบลูทูธบน iPhone"), [.openPage, .openSettings, .calling, .pair, .allow]))
+            way.append(("show", String(localized: "CarPlay ขึ้นจอ"), [.starting]))
         }
         let now = way.firstIndex { $0.stages.contains(stage) } ?? (stage == .showing ? way.count : 0)
         return way.enumerated().map { place, step in
@@ -136,7 +145,9 @@ enum DashCarPlayGuide {
          String(localized: "กำลังเชื่อมต่อ iPhone"),
          String(localized: "กดจับคู่บน iPhone"),
          String(localized: "กดใช้ CarPlay บน iPhone"),
-         String(localized: "ดูวิธีแก้ในแอป Smart Auto")]
+         String(localized: "ดูวิธีแก้ในแอป Smart Auto"),
+         String(localized: "กำลังเปิด CarPlay"),
+         String(localized: "ปิดแล้วเปิด iPhone ใหม่หนึ่งครั้ง")]
     }
 
     /// On the dash's screen of 1280 × 720: over the lines under the page's QR code, which tell the

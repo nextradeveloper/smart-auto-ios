@@ -146,53 +146,25 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart Auto uses your location to show the map and speed on the dash, save your parking spot, and guide you back to your bike, including while your iPhone is locked."
+            "value": "Smart Auto uses your location to record trips while you ride, save your parking spot, and guide you back to your bike, including while your iPhone is locked."
           }
         },
         "lo": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart Auto ໃຊ້ຕຳແໜ່ງເພື່ອສະແດງແຜນທີ່ ແລະຄວາມໄວເທິງໜ້າຈໍລົດ, ບັນທຶກບ່ອນຈອດ ແລະນຳທາງກັບໄປຫາລົດ ຮວມທັງເຮັດວຽກຕໍ່ເມື່ອລັອກໂທລະສັບ"
+            "value": "Smart Auto ໃຊ້ຕຳແໜ່ງເພື່ອບັນທຶກທຣິບຂະນະຂີ່ ຈື່ບ່ອນຈອດລົດ ແລະນຳທາງກັບໄປຫາລົດ ຮວມທັງເມື່ອລັອກໂທລະສັບ"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart Auto menggunakan lokasi untuk memaparkan peta dan kelajuan pada skrin motosikal, menyimpan tempat letak motosikal dan menunjukkan jalan kembali kepadanya. Fungsi ini boleh terus berjalan apabila telefon dikunci."
+            "value": "Smart Auto menggunakan lokasi untuk merakam perjalanan semasa menunggang, menyimpan tempat letak motosikal dan menunjukkan jalan kembali kepadanya, termasuk semasa telefon dikunci."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart Auto 使用位置信息在仪表屏上显示地图和速度、记录停车位置并导航返回车辆。手机锁屏时也可继续运行。"
-          }
-        }
-      }
-    },
-    "NSMicrophoneUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smart Auto uses the microphone for Siri and phone calls in CarPlay."
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smart Auto ໃຊ້ໄມໂຄຣໂຟນເພື່ອສົ່ງສຽງເວົ້າໄປຫາ Siri ແລະໃຊ້ໂທຜ່ານ CarPlay"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smart Auto menggunakan mikrofon untuk menghantar suara kepada Siri dan membuat panggilan melalui CarPlay."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smart Auto 使用麦克风向 Siri 传送语音并通过 CarPlay 通话。"
+            "value": "Smart Auto 使用位置信息记录骑行、保存停车位置并导航返回车辆，手机锁屏时也可继续。"
           }
         }
       }

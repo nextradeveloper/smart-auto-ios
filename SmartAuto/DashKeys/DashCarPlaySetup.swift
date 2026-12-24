@@ -45,7 +45,6 @@ final class DashCarPlaySetup: ObservableObject {
     }
 
     func open() {
-        makeWay()
         if phase == .connecting { watch() }
     }
 
@@ -63,16 +62,10 @@ final class DashCarPlaySetup: ObservableObject {
 
     func tryAgain() { retry?() }
 
-    /// An iPhone shows CarPlay in one place only, and the app's own would keep it from the dash.
-    private func makeWay() {
-        if CarPlayDash.makeWay() { note("the app's own CarPlay stopped") }
-    }
-
     // MARK: Install, forget, remove
 
     func install() {
         let isUpdate = DashCarPlay.isInstalled
-        makeWay()
         begin(.installing, retry: { [weak self] in self?.install() }, steps: [
             Self.step("upload", String(localized: "ส่งไฟล์ไปที่จอ")),
         ] + (isUpdate ? [Self.step("install", String(localized: "ติดตั้งและเปิดใช้งาน"))] : [
@@ -238,10 +231,11 @@ final class DashCarPlaySetup: ObservableObject {
     }
 
     private func putOn(with shell: ClusterShell) async throws {
-        let identity = try DashCarPlay.identityFiles()
+        let identity = try DashCarPlay.identityFiles(), conf = DashCarPlay.settings()
         let (said, isThere) = try await perform("install") { () -> (String, Bool) in
             let folder = DashCarPlay.directory + "/mfi"
             _ = try shell.sh("mkdir -p \(folder) && chmod 700 \(folder)")
+            try shell.put(conf, to: DashCarPlay.directory + "/carplay368.conf")
             for (name, data) in identity { try shell.put(data, to: "\(folder)/\(name)") }
             let said = try shell.run("sh \(DashCarPlay.script) install; rm -rf \(DashCarPlay.directory)", timeout: 90).output
             return (said, try shell.run("test -x /usr/bin/rx368", timeout: 10).status == 0)
@@ -254,6 +248,7 @@ final class DashCarPlaySetup: ObservableObject {
                               : String(localized: "ติดตั้งไม่สำเร็จ จอยังเหมือนเดิม"), at: "install")
         }
         DashCarPlay.installedBuild = DashCarPlay.build
+        DashCarPlaySettings.shared.sent(conf)
         await finish(.connecting)
     }
 
@@ -278,6 +273,7 @@ final class DashCarPlaySetup: ObservableObject {
         watching?.cancel()
         stage = nil
         watching = Task { [weak self] in
+            try? await DashNetwork.shared.reach()
             var shell: ClusterShell?
             while !Task.isCancelled {
                 let current = shell
@@ -328,7 +324,7 @@ final class DashCarPlaySetup: ObservableObject {
             await askDash()
             let app = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
             let model = DashModel.saved
-            let text = "model \(model?.id ?? "?")\napp \(app)\nphone \(CarPlayDash.deviceDescription)\n"
+            let text = "model \(model?.id ?? "?")\napp \(app)\nphone \(Self.phone)\n"
                 + "build \(DashCarPlay.build), on the dash \(DashCarPlay.installedBuild ?? "none")\n"
                 + "\(history.joined(separator: "\n"))\n\(DashCarPlay.withoutAddresses(output))\n"
             let name = "\(model?.reportKey ?? "unknown")-carplay-\(DashReports.uniquePart())"
@@ -345,6 +341,14 @@ final class DashCarPlaySetup: ObservableObject {
         } else {
             report = .kept
         }
+    }
+
+    /// Model identifier and iOS version, for telling apart failures that only some phones have.
+    private static var phone: String {
+        var info = utsname()
+        uname(&info)
+        let model = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return "\(model) iOS \(UIDevice.current.systemVersion)"
     }
 
     private func askDash() async {
@@ -383,6 +387,7 @@ final class DashCarPlaySetup: ObservableObject {
     private func perform<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {
         mark(id, .running)
         do {
+            if id == "connect" { try await DashNetwork.shared.reach() }   // joins the bike's Wi-Fi if need be
             let value = try await HandlebarKeysSetup.offMain(body)
             mark(id, .done)
             return value

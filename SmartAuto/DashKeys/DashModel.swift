@@ -27,17 +27,17 @@ struct DashModel: Identifiable, Hashable {
         case unknown
     }
 
-    /// The left handlebar switch: MOD and SET (V1), or the ETC dash's 5-way joystick.
+    /// The left handlebar switch: MOD and SET, on many with OK and BACK, or the ETC dash's 5-way joystick.
     enum Pad: String, Hashable {
         case modSet, joystick
 
-        /// The buttons of this switch: MOD and SET, or OK and the four ways of the joystick.
+        /// The buttons of this switch, or OK and the four ways of the joystick.
         var buttons: [HandlebarKey.Button] {
-            self == .modSet ? [.mod, .set] : [.ok, .up, .down, .left, .right]
+            self == .modSet ? HandlebarKey.Button.classic : [.ok, .up, .down, .left, .right]
         }
     }
 
-    /// The buttons of the rider's bike; MOD, SET and OK when the model is not known.
+    /// The buttons of the rider's bike.
     static var savedButtons: [HandlebarKey.Button] {
         saved?.pad.buttons ?? HandlebarKey.Button.classic
     }

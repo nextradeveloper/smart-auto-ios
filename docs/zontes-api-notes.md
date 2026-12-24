@@ -131,7 +131,7 @@ keeps the newest challenge seen while waiting for the acknowledgement and signs 
 If the app is force-quit, iOS does not wake it when Bluetooth drops; the spot then updates at the
 next Lock.
 
-## Smart Auto's own dash screen (2026-11-08)
+## Smart Auto's own dash screen (2026-11-08, removed 2026-11-27; the encoder 2026-12-24)
 
 Screen share stops when the phone locks, and iOS takes the hardware video encoder from an app in
 the background. Step 1 tests the alternative: `SmartAuto/OwnDash/` draws its own picture with Core
@@ -265,7 +265,7 @@ locked:
   (hardware decoding in the background): the 10-second `OWNDASH` log line adds "Video: N new
   pictures". If N falls to 0 when locked, the pictures need a software decoder.
 
-## Handlebar keys to CarPlay (2026-12-10)
+## Handlebar keys to CarPlay (2026-12-10; the app's own CarPlay was removed 2026-12-24)
 
 The EasyConn SDK in the official app (`sdk_communication/C2P/ECP_C2P_SEND_BTN_EVENT_TO_PHONE`)
 receives handlebar keys as PXC request `0x10350` with JSON `{"code": Int, "type": Int}`; type 2
@@ -343,7 +343,7 @@ Zontes project (`tools/zt_keyd/`: `zt_keyd.c`, `S97ztkeyd`, `ztkeyd_setup.sh`, `
   report. It keeps unsent reports in Documents/DashReports for retry from Handlebar Buttons.
   Storage uses `<model>-fw-<checksum>.zip`. Legacy `<model>.zip` files still work and do
   not block new versions. No report service is needed for install or normal use.
-- **In CarPlay** (`CarPlayControl(handlebar:)`): MOD short = next item, MOD long = back, SET short
+- **In the app's own CarPlay**, until 2026-12-24: MOD short = next item, MOD long = back, SET short
   (V1) or OK (V2) = select. SET long is not used: it opens the dash's settings menu and drops the
   CarPlay link (field test, build 125).
 - **Tested** in the Zontes emulator only (stock Launcher, simulated MCU, all six codes, the same

@@ -46,11 +46,10 @@ first check pointed at never moves with it either (70 checks from riders, Decemb
   sends the check as `<model>-keys-<id>.zip`: `keys.txt` marks every question (`ASK UP`), so what
   the dash reported (`JOY`, `SD`, `FIELD`, `INPUT`) can be told apart by way even if byte 106 is
   not the joystick.
-- **In CarPlay mirrored from the phone** the joystick works as on add-on modules for these bikes: it stays the
-  dash's until the rider takes it (for now OK held; the add-on modules use the turn-signal middle
-  button held 3 s), then up / down step through the list, OK picks, left goes back. OK held again
-  gives it back. Every ride starts with it on the dash. With CarPlay on the dash itself (carplay368)
-  the keys go to CarPlay while the Connection page is open.
+- **In CarPlay on the dash** (carplay368) the keys go to CarPlay while the Connection page is open: up /
+  down step through the list, OK picks, left goes back. On a bike with MOD / SET / OK / BACK: MOD next
+  (held: previous), SET or OK select, BACK back (held: home), OK held back. With MOD and SET only, SET
+  twice goes back. The rider can change all of them in the app.
 
 ## Rear camera while a turn signal is on (BETA)
 

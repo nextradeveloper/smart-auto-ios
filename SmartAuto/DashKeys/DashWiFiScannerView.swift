@@ -36,7 +36,7 @@ struct DashWiFiScannerView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         Text("สแกน QR Code ของ Wi-Fi ที่จอรถแสดง (หน้าเชื่อมต่อมือถือหรือกล้องรถ) แอปจะอ่านชื่อและรหัส แล้วต่อ Wi-Fi ให้เอง")
-                        Text("ทำครั้งเดียว iPhone จะจำ Wi-Fi ของรถไว้ ครั้งต่อไปเปิดรถแล้ว CarPlay จะเริ่มเอง")
+                        Text("ทำครั้งเดียว iPhone จะจำ Wi-Fi ของรถไว้ ครั้งต่อไปต่อให้เองเมื่อเปิดรถ")
                     }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
