@@ -176,9 +176,9 @@ final class HandlebarKeysTests: XCTestCase {
         }
     }
 
-    /// The V1 switch has no OK, so its rider is never shown one; the joystick has no MOD or SET.
+    /// The four-button switch of the 368G, or the joystick, which has no MOD or SET.
     func testButtonsFollowTheSwitch() {
-        XCTAssertEqual(DashModel.Pad.modSet.buttons, [.mod, .set])
+        XCTAssertEqual(DashModel.Pad.modSet.buttons, [.mod, .set, .ok, .back])
         XCTAssertEqual(DashModel.Pad.joystick.buttons, [.ok, .up, .down, .left, .right])
     }
 

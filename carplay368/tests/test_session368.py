@@ -339,7 +339,7 @@ def part_auto(d):
     print(f'       {time.time() - t:.1f} s')
     d.phone.air.show(clip)
     check('its picture waits and the dashboard is free', wait(lambda: stage() == 'PICTURE', 10) and dashboard_only(), (stage(), d.told()))
-    time.sleep(2)
+    time.sleep(6)     # the film is over, so what is there at once is its last picture
     d.keyd.mode(PAGE)
     t = time.time()
     there = wait(b.carplay, 5, .01)
