@@ -21,6 +21,7 @@ LIB=/usr/lib/zt_dvr.so
 START=/etc/start_dvr.sh
 SRC=${ZT_SRC:-/tmp/ztcam}
 LOG=/tmp/zt_cam_show.log
+KEPT=/etc/zt_cam.log   # what went wrong with the display, also before the last start; written by zt_cam
 DVR=/tmp/DVR_Server
 LINE='FRAMEBUFFER=/dev/fb0 DVR &'
 
@@ -79,7 +80,7 @@ system() {
     md5sum /usr/bin/Launcher /usr/bin/DVR /usr/bin/zt_keyd $START 2>&1
     ls -l /dev/disp /dev/g2d /dev/ion /dev/cedar_dev /dev/video* /tmp 2>&1
     tail -n 3 /tmp/zt_keyd.log 2> /dev/null
-    for p in zt_keyd rx368 DVR Launcher; do echo "$p $(pidof $p || echo no)"; done
+    for p in zt_keyd rx368 worker368 DVR Launcher; do echo "$p $(pidof $p || echo no)"; done
 }
 files() {
     for f in $BIN $LIB $INIT; do if [ -e $f ]; then echo "$(md5 $f) $f"; else echo "none $f"; fi; done
@@ -87,6 +88,7 @@ files() {
     if loaded; then echo "loaded yes"; else echo "loaded no"; fi
     echo "running $(pidof zt_cam || echo no)"
     [ ! -x $BIN ] || $BIN state 2>&1
+    [ ! -s $KEPT ] || { echo "kept:"; tail -n 20 $KEPT; }
 }
 layers() { cat /sys/class/disp/disp/attr/sys 2>&1; }
 program() {
@@ -97,6 +99,7 @@ program() {
 }
 kernel() {
     echo "== kernel"
+    echo "dma map fail $(dmesg 2> /dev/null | grep -c 'dma map fail'), iommu $(dmesg 2> /dev/null | grep -ic 'iommu.*\(fault\|invalid\)')"
     dmesg 2> /dev/null | grep -i 'disp\|iommu\|dma_buf\|\[VIN\|csi\|cedar\|ion_\|DVR' | tail -n 30
 }
 
@@ -129,7 +132,7 @@ undo() {   # reason; "dvr" when it runs with the library by now
         for p in $(pidof DVR); do awk '/\.so/ { print $6 }' /proc/$p/maps; done | sort | uniq -c | grep -v ' /usr/lib/libQt'
         restart_dvr "" || set -- nostart
     fi
-    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new; sync
+    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new $KEPT; sync
     fail "$1"
 }
 
@@ -188,7 +191,7 @@ remove)
     stop_daemon
     [ ! -x $BIN ] || $BIN close > /dev/null 2>&1
     unhook
-    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new
+    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new $KEPT
     sync
     # DVR may go on with the library until the next start: it does nothing without zt_cam
     [ -e $BIN ] || [ -e $LIB ] || [ -e $INIT ] || hooked && fail "could not remove everything"

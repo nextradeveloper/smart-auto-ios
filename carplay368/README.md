@@ -8,7 +8,9 @@ its own over the Connection page. The iPhone needs no app running for this.
 **An iPhone's CarPlay was on a 368G for the first time on 2026-12-24, with build 3.** Three things
 went wrong on the way: it began again and again with an iPhone whose name was not in English letters,
 the picture was black until CarPlay was opened once more, and MOD did nothing. Build 4 is made from
-those reports, and has only run in the test machine.
+those reports. Build 5 asks the display only while the camera box does not (`disp368.c`, "one at a
+time"): together they could switch each other's layer off, and the dashboard's. It has only run in the
+test machine.
 [What was checked, and what was not](#what-was-checked).
 
 **License:** AGPL-3.0, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The Smart Auto app brings
@@ -65,7 +67,8 @@ remove           deletes everything it added
 ```
 
 It adds `/usr/bin/{rx368,worker368,mdnsd368}`, `/etc/init.d/S98carplay368`, `/etc/carplay368.conf`
-and `/data/carplay368`, and changes no other file.
+and `/data/carplay368`, and changes no other file. An empty `/tmp/zt_disp.lock` stays until the
+bike is switched off: the camera box may be using it.
 
 ## Build
 
@@ -88,7 +91,7 @@ Never change a payload folder that is out. The app that brings a new one names i
 
 ## What was checked
 
-On an ARM64 virtual machine, with the files of `payload/4`, the dash's own C library, and stand-ins
+On an ARM64 virtual machine, with the files of `payload/5`, the dash's own C library, and stand-ins
 for its hardware: a kernel module with the display's rules as read from the dash's kernel, a decoder
 with the interface of the dash's, a Bluetooth chip on a serial port, and a test phone that does the
 real protocols from Bluetooth pairing to the screen session, with an identity made for the test.
