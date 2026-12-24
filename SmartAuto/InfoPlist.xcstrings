@@ -168,6 +168,34 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto uses the microphone for Siri and phone calls in CarPlay."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto ໃຊ້ໄມໂຄຣໂຟນເພື່ອສົ່ງສຽງເວົ້າໄປຫາ Siri ແລະໃຊ້ໂທຜ່ານ CarPlay"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto menggunakan mikrofon untuk menghantar suara kepada Siri dan membuat panggilan melalui CarPlay."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart Auto 使用麦克风向 Siri 传送语音并通过 CarPlay 通话。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

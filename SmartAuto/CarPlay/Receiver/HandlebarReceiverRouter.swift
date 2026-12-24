@@ -25,6 +25,13 @@ extension HandlebarAction {
     }
 }
 
+extension HandlebarMapping {
+    /// A double press needs a short wait after each single one, so only buttons with one set wait.
+    static func usesDouble(_ button: HandlebarKey.Button, defaults: UserDefaults = .standard) -> Bool {
+        action(button, .double, defaults: defaults) != .none
+    }
+}
+
 /// Turns the dash's presses into gestures, telling a double press from two single ones. Pure:
 /// the caller passes the time and asks again at `deadline`.
 struct HandlebarGestureReader {
