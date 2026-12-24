@@ -42,6 +42,16 @@ struct DashModel: Identifiable, Hashable {
         saved?.pad.buttons ?? HandlebarKey.Button.classic
     }
 
+    /// Whether CarPlay on the dash itself has a chance on the saved bike (confirmed or on trial).
+    /// False for a model the reports say is closed, one with no report yet, or none saved — those
+    /// are the riders offered the in-app CarPlay fallback (InAppCarPlayFallback).
+    static var savedSupportsDashCarPlay: Bool {
+        switch saved?.status {
+        case .works, .trial: return true
+        default: return false
+        }
+    }
+
     var detail: String {
         let buttons = pad == .joystick ? String(localized: "จอย OK") : "MOD / SET"
         switch status {

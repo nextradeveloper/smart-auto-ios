@@ -6,6 +6,7 @@ import WidgetKit
 struct SmartAutoWidgets: WidgetBundle {
     var body: some Widget {
         VehicleWidget()
+        CarPlayRemoteWidget()
         SeatControl()
         LockControl()
         UnlockControl()

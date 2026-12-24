@@ -6,6 +6,7 @@ struct DashTabView: View {
     @ObservedObject private var network = DashNetwork.shared
     @StateObject private var launcher = BroadcastLauncher()
     @State private var showsCarPlay = false
+    @State private var showsFallback = false
     @State private var showsCamera = false
     /// Read again whenever a page over this one closes.
     @State private var installed = DashCarPlay.isInstalled
@@ -17,6 +18,7 @@ struct DashTabView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     carPlay
+                    if InAppCarPlayFallback.isOffered { fallback }
                     wifi
                     extras
                     tools
@@ -29,6 +31,7 @@ struct DashTabView: View {
             .navigationTitle("จอรถ")
             .onAppear(perform: refresh)
             .fullScreenCover(isPresented: $showsCarPlay, onDismiss: refresh) { DashCarPlayView() }
+            .fullScreenCover(isPresented: $showsFallback, onDismiss: refresh) { InAppCarPlayFallbackView() }
             .fullScreenCover(isPresented: $showsCamera, onDismiss: refresh) { RearCameraView() }
         }
     }
@@ -78,6 +81,28 @@ struct DashTabView: View {
     private var carPlayAction: String {
         if outdated { return String(localized: "อัปเดต") }
         return installed ? String(localized: "ดูการเชื่อมต่อ") : String(localized: "ติดตั้ง")
+    }
+
+    // MARK: In-app CarPlay fallback (iOS ≤ 27.3, bikes the dash version does not run on yet)
+
+    private var fallback: some View {
+        AppPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    AppRowIcon(symbol: "iphone.gen3")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("CarPlay บนจอมือถือ (สำรอง)").font(.body.weight(.medium))
+                        Text("สำหรับรถที่จอยังไม่รองรับ แสดง CarPlay บนมือถือแทน")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Button("เปิด CarPlay บนมือถือ") { showsFallback = true }
+                    .buttonStyle(VehicleActionStyle(secondary: true))
+            }
+        }
     }
 
     // MARK: Wi-Fi
