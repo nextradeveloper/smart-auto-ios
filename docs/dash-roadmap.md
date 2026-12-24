@@ -10,9 +10,9 @@ is released until all validated features ship together in one build.
 
 | Phase | What | State |
 |---|---|---|
-| A | zt_keyd 9 + profile set 3, joystick directions, rear camera on turn signal | in the app; **the camera has not been seen on a bike yet** |
+| A | zt_keyd 9 + profile set 3, joystick directions, rear camera on turn signal | **camera confirmed on the 368G (build 173, 2026-12-24)** |
 | B | reach dashes with telnet closed (150X/350) via the factory OTA port | **finding + detection done; installer design pending a real-bike port scan** |
-| C | CarPlay drawn on the dash screen | **368G: an iPhone's CarPlay was on a bike on 2026-12-24 (build 3); build 4 fixes what went wrong, not on a bike yet. The app's only CarPlay now** |
+| C | CarPlay drawn on the dash screen | **368G confirmed on the bike (build 173/payload 4, 2026-12-24): auto connect, keys, no black. The app's only CarPlay now** |
 | D | day/night, media, diagnostics, reconnection, plugins | backlog, folded in below |
 
 ## Phase A — OBD and vehicle controls
