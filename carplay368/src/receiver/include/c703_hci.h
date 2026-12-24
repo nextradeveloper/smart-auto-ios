@@ -32,7 +32,8 @@ struct c703_hci_bond {
  * complete HCI packets. The UI must display the Numeric Comparison value and
  * accept an actual user decision before calling confirm for new bonds.
  * Only an authenticated stored key for the selected peer can resume a bond.
- * A terminal failure requires the caller to close/reset the controller. */
+ * A terminal failure requires the caller to close/reset the controller. If
+ * connected is still set then, the phone was not told: hang up on handle first. */
 typedef struct {
     c703_hci_state state;
     c703_hci_write_fn write;
@@ -45,7 +46,7 @@ typedef struct {
     uint32_t number;
     uint8_t peer[6], tx_head, tx_count;
     bool command_credit, confirm_pending, confirmed, ssp_complete, authenticated_key;
-    bool resumed_bond;
+    bool resumed_bond, connected;
     uint8_t pending_key[C703_BT_LINK_KEY_SIZE];
     uint16_t rx_used, rx_total, tx_offset;
     uint8_t rx[C703_HCI_PDU_MAX];

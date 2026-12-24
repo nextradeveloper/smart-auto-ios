@@ -12,9 +12,9 @@ typedef struct {
     const char *hostapd_socket;
 } c703_ap_peer;
 
-/* Accept an associated, authorized station on the instrument interface;
- * no provisioned phone MAC or IP is required. hostapd_socket is the trusted
- * local control socket. Pair Verify still authenticates the control session. */
+/* Accept a station on the instrument interface; no provisioned phone MAC or
+ * IP is required. hostapd_socket is the trusted local control socket, asked
+ * for the log. Pair Verify still authenticates the control session. */
 bool c703_ap_peer_matches(void *context, struct in_addr candidate);
 
 bool c703_ap_arp_station(FILE *, const char *interface_name, struct in_addr candidate,

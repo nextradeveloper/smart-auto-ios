@@ -5,7 +5,7 @@ One way in: **zt_keyd**, a small read-only program the app installs on the dash 
 dashboard program's memory and serves them on TCP 7790. Source, profiles and tests live in the
 Zontes project, `tools/zt_keyd`.
 
-zt_keyd 8 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
+zt_keyd 9 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
 are built on the same parser framework, linked at different addresses; `gen_profiles.py` finds
 each build's addresses from its report and checks them through the build's own vtables and
 relocations. On the bike zt_keyd compares the running Launcher's code with each profile and reads
@@ -57,12 +57,18 @@ first check pointed at never moves with it either (70 checks from riders, Decemb
 The turn signals are read (`TURN`, all 11 builds). The cameras belong to the dash's own camera
 program, `/usr/bin/DVR`; the Launcher tells it over the local socket `DVR_Server` when to show one.
 
-**Two tries on a 368G (2026-12-23)** used DVR's own picture, moved on top and mirrored:
+**Two tries on a 368G (2026-12-23)** used DVR's own picture, moved on top and mirrored; a third
+(2026-12-24) had the box that is described below:
 
 1. it came full screen, only with the theme that has a see-through middle, left and right swapped;
 2. as a box over the dashboard it did not come at all. The Launcher tells DVR to stop showing
    (`55 AA 12 00`) about once a second, on every page but the camera page, and DVR obeys whoever
-   spoke last. Showing DVR's picture against the Launcher cannot work.
+   spoke last. Showing DVR's picture against the Launcher cannot work;
+3. nothing was seen, and no report came, so the reason is not known. That try took about 45 s and two
+   starts of DVR, and led nowhere if the iPhone locked meanwhile or if zt_keyd had no place left for
+   one more listener (it had 4, and a phone that left the Wi-Fi kept its own for a quarter of an hour).
+   None of that is so any more: see "In the app", and zt_keyd 9, which has 8 places, drops who does
+   not answer, and always keeps the dash's own programs.
 
 **Now DVR is not asked for anything.** What runs on the dash (`tools/zt_cam` in the Zontes project):
 
@@ -76,19 +82,19 @@ program, `/usr/bin/DVR`; the Launcher tells it over the local socket `DVR_Server
   box with the hazard lights, on the settings pages, or longer than 3 minutes. If zt_cam ends the
   library takes the box away; if DVR ends zt_cam does; if the camera stops the box goes within a
   second, so no picture stands still.
-- **In the app** (Handlebar buttons › Rear camera; needs zt_keyd 8): starts DVR again with the library
-  from memory, shows the picture for 8 s, starts DVR again without it, then asks whether it was seen
-  and which side the bike's left is on. Installs only when both are right. Otherwise the rider sends
-  `<model>-cam-<id>.zip` (`camera.txt`: layers, what the library did, the answers; `DVR` when it is
-  not the one known). Once installed, the same button sends what the dash says of it: files, signals
-  heard, boxes shown.
-- **Recording** stops for the seconds DVR takes to start: twice in a try, once in an install.
+- **In the app** (Handlebar buttons › Rear camera): one press brings zt_keyd 9 if the dash has none or
+  an older one, installs the camera, starts DVR again with the library and shows the picture for 8 s.
+  A step that fails puts everything back. Then one question; a picture that was not seen is taken off
+  again. The page of an installed camera says which signal the dash hears. From every state the rider
+  can send `<model>-cam-<id>.zip` (`camera.txt`: layers, what the library did, what happened on the
+  page). The iPhone stays awake meanwhile.
+- **Recording** stops for the seconds DVR takes to start: once in an install, once more if it fails.
 - **Tested** in the VM with the 368G's own DVR, Launcher, start script, loader, libc, camera and
   display libraries; the cameras, display and memory drivers are stand-ins. From signal to box:
   about 50 ms. **The box has not been seen on a bike yet.**
 - The box covers a speed shown in the middle of the screen while signalling.
 - **Which bikes.** Needs telnet, like zt_keyd, and a rear camera: not 150X, 350D, 350E. Built on the
-  368G's DVR; on another dash the try says whether it works and changes nothing.
+  368G's DVR; on another dash the app says whether it works, and leaves nothing if not.
 
 ## Dashes that refuse the installer
 

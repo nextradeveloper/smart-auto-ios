@@ -5,7 +5,9 @@ Needs what bench368.py needs, and hostapd, wpa_supplicant, busybox (udhcpc), udh
 ffmpeg and mac80211_hwsim. As root:
     python3 tests/test_session368.py [part ...]
 """
-import os, re, shutil, signal, sys, time
+import os, re, shutil, signal, sys, threading, time
+
+import numpy as np
 
 import bench368 as b
 import phone368 as ph
@@ -16,6 +18,9 @@ PAGE = 4                                     # the dash's Connection page
 SCALE = float(os.environ.get('SLOW', '1'))   # a slow test machine: more time for the phone's own work
 REST = b'\0\0\0\0'
 CONF = b.ROOT + '/etc/carplay368.conf'
+GUIDE = b.DATA + '/guide'
+WORDS = (210, 396, 860, 128)                 # where the app puts the words
+SETTINGS, CALLING, PAIR, ALLOW, APP = range(5)   # guide368.h
 
 
 class Dash:
@@ -30,7 +35,8 @@ class Dash:
         self.certificate = b.identity(b.DATA + '/mfi')
         self.end, self.port = b.serial_port()
         self.phone = ph.Phone(name='iPhone ของแม่', accepts=self.certificate)
-        self.chip = ph.Bluetooth(self.end, [self.phone, ph.Phone('Other', 'A4:01:02:03:04:05')])
+        self.other = ph.Phone('Other', 'A4:01:02:03:04:05', dbm=-70)           # somebody else's, farther away
+        self.chip = ph.Bluetooth(self.end, [self.other, self.phone])
         self.keyd = b.Keyd()
         self.run = None
 
@@ -40,7 +46,13 @@ class Dash:
 
     def text(self): return read(b.WORK + '/run.log')
 
-    def stages(self, since=0): return re.findall(r'^STAGE (\w+)', self.text()[since:], re.M)
+    def stages(self, since=0): return re.findall(r'^ *\d+ STAGE (\w+)', self.text()[since:], re.M)
+
+    def words(self): return re.findall(r'^ *\d+ WORDS (.+)', self.text(), re.M)
+
+    def calls(self): return self.chip.seen.count(0x0405)
+
+    def asked(self): return len(self.phone.said('bluetooth number'))
 
     def stop(self):
         """The receiver ends as at a service stop. Its answer."""
@@ -51,20 +63,29 @@ class Dash:
         wait(lambda: not self.phone.air or self.phone.air.over, 5)
         return code
 
-    def scan(self):
-        self.phone.discoverable = True
-        try: return b.rx('scan')
-        finally: self.phone.discoverable = False
+    def pages(self):
+        """The rider leaves the page and opens it again."""
+        self.keyd.mode(1); time.sleep(.5); self.keyd.mode(PAGE)
+
+    def forget(self):
+        """As the script does it for another iPhone."""
+        self.stop()
+        shutil.rmtree(b.DATA + '/pair', ignore_errors=True)
+        if os.path.exists(b.DATA + '/phone'): os.remove(b.DATA + '/phone')
 
     def open(self, **k):
-        """A session, whatever was before: the phone is chosen, the program runs, the page is open."""
-        if not os.path.exists(b.DATA + '/phone'):
-            self.stop()
-            self.scan(); b.rx('use', self.phone.mac)
+        """A session, whatever was before: the program runs, the page is open, and so are the phone's
+        Bluetooth settings if the two do not know each other."""
+        self.phone.discoverable = not os.path.exists(b.DATA + '/phone')
         if not self.run: self.start(**k)
         self.keyd.mode(PAGE)
         if not self.up(): sys.exit('no session: ' + self.told())
+        self.phone.discoverable = False
         return self.phone.air
+
+    def another(self, air, seconds=60):
+        """The next session after `air`."""
+        return wait(lambda: self.phone.air is not air and self.phone.air.playing.is_set(), seconds * SCALE)
 
     def up(self, seconds=60):
         """The phone's screen session is open."""
@@ -104,6 +125,31 @@ def gone(seconds):
     return time.time() - t if wait(lambda: not {(2, 0), (3, 0)} & set(screen368.layers()), seconds, .005) else None
 
 
+def words(n):
+    """In place of message n: no two rows, columns or messages alike."""
+    y, x = np.mgrid[0:WORDS[3], 0:WORDS[2]]
+    return ((x * (n + 3) + y * 5 + n * 40) & 255).astype(np.uint8)
+
+
+def guide_file(place=WORDS, count=5, cut=0):
+    """What the app sends, unpacked."""
+    data = b'G368 %d %d %d %d %d\n' % (*place, count) + b''.join(words(n).tobytes() for n in range(count))
+    return data[:len(data) - cut]
+
+
+def write_words(**how):
+    with open(GUIDE, 'wb') as f: f.write(guide_file(**how))
+
+
+def reads(n):
+    """The page says message n, and the dashboard is whole around it."""
+    s = screen368.screen()
+    x, y, w, h = WORDS
+    right = bool((s[y:y + h, x:x + w] == words(n)[..., None]).all())
+    s[y:y + h, x:x + w] = colour(DASHBOARD[4])
+    return right and bool((s == colour(DASHBOARD[4])).all())
+
+
 def fds(): return {n: [len(os.listdir(f'/proc/{p}/fd')) for p in b.pids(n)] for n in ('rx368', 'worker368', 'mdnsd368')}
 
 
@@ -113,18 +159,21 @@ def part_first(d):
     time.sleep(1)
     check('nothing is sent to the chip before the page is open', not d.chip.seen, [hex(x) for x in d.chip.seen])
     d.keyd.mode(PAGE)
-    check('no phone chosen: says so', wait(lambda: stage() == 'NEED_PHONE', 5), d.told())
-    d.keyd.mode(1)
-    check('ends when told', d.stop() == 0 and d.text().endswith('OK\n'), d.text())
-    code, text = d.scan()
-    check('the phone is found, with its name', code == 0 and f'PHONE {d.phone.mac} iPhone ของแม่\n' in text and 'Other' not in text, text)
-    check('the phone is chosen', b.rx('use', d.phone.mac)[0] == 0)
-    d.start()
-    d.keyd.mode(PAGE)
-    if not check('page opened: the phone\'s screen session opens', d.up(), d.told()): return
+    check('no phone paired: looks for one', wait(lambda: d.chip.seen.count(0x0401) > 1, 10) and stage() == 'SEARCH', (stage(), d.told()))
+    check('and calls nobody: the phone\'s settings are closed, the headset is no phone', not d.calls(), [hex(x) for x in d.chip.seen])
+    d.phone.owner_takes = 2
+    d.phone.discoverable = d.other.discoverable = True       # the owner opens the Bluetooth settings; so does somebody farther away
+    check('they are open: asked to pair', wait(d.asked, 10) and wait(lambda: stage() == 'CONFIRM', 1), (stage(), d.told()))
+    time.sleep(1)
+    check('and the app is told so until the owner has answered', stage() == 'CONFIRM' and not os.path.exists(b.DATA + '/phone'), (stage(), d.told()))
+    check('the phone names the dash', d.chip.name == 'ZONTES %s%s' % tuple(ph.DASH_MAC.split(':')[4:]), d.chip.name)
+    check('the phone is kept as soon as it is paired', wait(lambda: read(b.DATA + '/phone') == f'{ph.DASH_MAC} {d.phone.mac}\n', 4) and
+          not d.up(0), (read(b.DATA + '/phone'), d.told()))
+    d.phone.discoverable = d.other.discoverable = False      # what else the phone asks covers the settings
+    if not check('the phone\'s screen session opens', d.up(), d.told()): return
     check('in the order an iPhone wants', wait(lambda: [s for s in d.stages() if s != 'WAIT_PAGE'] ==
-          ['BLUETOOTH', 'BLUETOOTH', 'IAP2_READY', 'AUTHENTICATED', 'WAIT_WIFI', 'CONTROL', 'WIFI_IAP2'], 5), d.stages())
-    check('the phone was asked to pair, once', len(d.phone.said('bluetooth number')) == 1 and len(d.phone.said('carplay paired')) == 1, d.told())
+          ['SEARCH', 'CONFIRM', 'IAP2_READY', 'AUTHENTICATED', 'WAIT_WIFI', 'CONTROL', 'WIFI_IAP2'], 5), d.stages())
+    check('the phone was asked to pair, once; the other not at all', d.asked() == 1 and len(d.phone.said('carplay paired')) == 1 and not d.other.log, d.told())
     check('the screen offered is the space between the dash\'s strips', d.phone.air.size == (AREA[2], AREA[3]), d.phone.air.size)
     check('nothing covers the dashboard before the phone sends a picture', dashboard_only(), screen368.layers())
     clip = ph.Clip(b.WORK, 'first')
@@ -135,6 +184,8 @@ def part_first(d):
     check('nothing outside the area', bool((s[:AREA[1]] == colour(DASHBOARD[4])).all() and (s[AREA[1] + AREA[3]:] == colour(DASHBOARD[4])).all()))
     check('the state says so', stage() == 'PICTURE' and f'PICTURE {clip.width} {clip.height}' in d.text(), (stage(), d.text()))
     check('Bluetooth is left to rest', wait(lambda: d.phone.said('bluetooth closed') == ['dash left'], 5), d.told())
+    check('the log: how strong the phone was, and that it came from the hotspot', 'PHONES 2, trying one at -55 dBm\n' in d.text() and
+          re.search(r'VISITOR \d+, on the hotspot 1, known to hostapd 1\n', d.text()), d.text())
     whole = len(b.decoded(clip.width, clip.height))
     d.keyd.mode(1)
     after = gone(3)
@@ -148,7 +199,60 @@ def part_first(d):
           len(b.decoded(clip.width, clip.height)) == whole, (time.time() - t, shown(clip)))
     check('nothing the display would mind', b.errors() == '', b.errors())
     text = d.text()
-    check('no password, key or number of the owner in what is written', b.Hotspot.PASSWORD not in text and 'PRIVATE' not in text and d.phone.mac not in text, text)
+    check('no password, key or address in what is written', not any(w in text for w in (b.Hotspot.PASSWORD, b.Hotspot.SSID, 'PRIVATE', d.phone.mac, ph.DASH_MAC)), text)
+
+
+def part_choose(d):
+    """Several phones have their Bluetooth settings open, and their owners say no."""
+    d.forget()
+    n = d.asked()
+    order = lambda: [p for _, p in sorted((t, p.name) for p in (d.phone, d.other) for t, w, _ in p.log[seen[p]:] if w == 'bluetooth number')]
+    seen = {p: len(p.log) for p in (d.phone, d.other)}
+    for p in (d.phone, d.other): p.discoverable, p.owner_agrees = True, False
+    d.start()
+    d.keyd.mode(PAGE)
+    check('said no three times: said', wait(lambda: stage() == 'PAIRING_REFUSED', 60 * SCALE), (stage(), d.told()))
+    check('the nearer was asked first, then the other, then the nearer again', order() == [d.phone.name, d.other.name, d.phone.name], order())
+    n = d.calls()
+    time.sleep(6)
+    check('and nobody is asked any more', d.calls() == n and d.chip.seen[-1] == 0x0c03, [hex(x) for x in d.chip.seen[-6:]])
+    d.phone.discoverable, d.other.owner_agrees, d.other.is_iphone = False, True, False
+    d.pages()
+    check('page opened again: asked again; one that is no iPhone is given up', wait(lambda: 'WIRELESS -14' in d.text(), 30 * SCALE) and
+          wait(lambda: not os.path.exists(b.DATA + '/phone'), 2), (d.text(), d.other.log[-8:]))
+    d.phone.discoverable = d.phone.owner_agrees = True
+    air = d.phone.air
+    check('and the iPhone is asked, as soon as it can be', d.another(air), (d.told(), d.other.log[-8:]))
+    d.phone.discoverable = d.other.discoverable = False
+    d.other.is_iphone = True
+
+
+def part_shy(d):
+    """What the iPhone of the first try on a bike did: it refused the first channel after it was paired."""
+    d.forget()
+    d.phone.shy = 2
+    calls, air = d.calls(), d.phone.air
+    d.phone.discoverable = True
+    d.start()
+    d.keyd.mode(PAGE)
+    check('a session all the same', d.another(air), d.told())
+    d.phone.discoverable = False
+    check('in the same call, asked once', d.calls() == calls + 1 and len(d.phone.said('bluetooth channel refused')) >= 2, d.told())
+
+
+def part_slow(d):
+    """The owner takes half a minute to agree to CarPlay; the phone has passed over the first requests by then."""
+    d.forget()
+    d.phone.starts_missed = 3
+    calls, air, offers = d.calls(), d.phone.air, len(d.phone.said('carplay offered'))
+    d.phone.discoverable = True
+    d.start()
+    d.keyd.mode(PAGE)
+    check('the app is told what it waits for', wait(lambda: stage() == 'WAIT_WIFI', 30 * SCALE), (stage(), d.told()))
+    d.phone.discoverable = False
+    check('a session as soon as the phone wants one', d.another(air, 60), d.told())
+    check('in the same call: asked every ten seconds', d.calls() == calls + 1 and len(d.phone.said('carplay offered')) == offers + 4 and
+          re.search(r'ASKED again 3, on the hotspot \d, spoken to \d\n', d.text()), (d.phone.said('carplay offered'), d.told()))
 
 
 def part_keys(d):
@@ -225,15 +329,19 @@ def part_again(d):
 def part_nowifi(d):
     """The phone answers, but does not come over Wi-Fi."""
     d.stop()
-    if not os.path.exists(b.DATA + '/phone'): d.scan(); b.rx('use', d.phone.mac)
     d.phone.leave(); d.phone.come_back()
-    d.phone.wifi_on = False
+    d.phone.discoverable, d.phone.wifi_on = not os.path.exists(b.DATA + '/phone'), False
     d.start()
     d.keyd.mode(PAGE)
-    check('said, once the dash has waited a minute', wait(lambda: '"last_wireless_stage":"WAIT_WIFI"' in read(RUN + '/status'), 60 + 40 * SCALE), (read(RUN + '/status'), d.told()))
+    check('it is asked again and again', wait(lambda: re.search(r'ASKED again 2, on the hotspot 0, spoken to \d\n', d.text()), 60 * SCALE) and stage() == 'WAIT_WIFI', d.told())
+    d.phone.discoverable = False
     check('nothing covers the dashboard', dashboard_only())
+    calls = d.calls()
+    t = time.time()
+    check('at last the dash lets go', wait(lambda: 'WIRELESS -8' in d.text(), 190), (read(RUN + '/status'), d.told()))
     d.phone.wifi_on = True
-    check('Wi-Fi on again: a session', d.up(100), d.told())
+    check('and tells the phone, so that the next call is answered at once', wait(lambda: d.calls() > calls, 5) and d.up(30), d.told())
+    print(f'       {time.time() - t:.0f} s')
 
 
 def part_refuse(d):
@@ -241,7 +349,7 @@ def part_refuse(d):
     d.stop()
     d.keyd.mode(1)
     d.phone.trust_identity = False
-    if not os.path.exists(b.DATA + '/phone'): d.scan(); b.rx('use', d.phone.mac)
+    d.phone.discoverable = not os.path.exists(b.DATA + '/phone')
     d.start()
     d.keyd.mode(PAGE)
     check('the phone refuses the identity: said', wait(lambda: stage() == 'MFI_REFUSED', 40 * SCALE), d.told())
@@ -252,40 +360,39 @@ def part_refuse(d):
     d.phone.trust_identity = True
     d.keyd.mode(1); time.sleep(.5); d.keyd.mode(PAGE)
     check('page opened again: asked again, and accepted', d.up(), d.told())
+    d.phone.discoverable = False
 
 
 def part_forget(d):
     """One of the two no longer knows the other."""
     d.open()
-    asked = lambda: len(d.phone.said('bluetooth number'))
     d.stop()
     d.phone.link_keys.clear(); d.phone.pairings.clear()      # "Forget This Device" on the phone
-    n, d.phone.owner_agrees = asked(), False
+    n, air = d.asked(), d.phone.air
     d.start()
-    check('forgotten by the phone, and its owner says no: asked once, then said', wait(lambda: stage() == 'PAIRING_REFUSED', 60 * SCALE) and asked() == n + 1, d.told())
-    time.sleep(5)
-    check('and not asked again', asked() == n + 1, d.told())
-    d.phone.owner_agrees = True
+    check('forgotten by the phone, its settings closed: the dash calls', wait(lambda: 'WIRELESS -17' in d.text(), 20) and stage() == 'BLUETOOTH' and d.asked() == n, d.told())
+    d.phone.discoverable = True
+    check('settings opened: paired again, a session', d.another(air) and d.asked() == n + 1, d.told())
+    d.phone.discoverable = False
+    d.forget()                                               # another iPhone is wanted, and it is the same one again
     air = d.phone.air
-    d.keyd.mode(1); time.sleep(.5); d.keyd.mode(PAGE)
-    check('page opened again, the owner says yes: a session', wait(lambda: d.phone.air is not air and d.phone.air.playing.is_set(), 60 * SCALE), d.told())
-    d.stop()
-    shutil.rmtree(b.DATA + '/pair'); os.remove(b.DATA + '/phone')      # CarPlay taken off the dash, and put on again
-    air = d.phone.air
-    d.scan(); b.rx('use', d.phone.mac)
+    d.phone.discoverable = True
     d.start()
-    check('forgotten by the dash: paired again, a session', wait(lambda: d.phone.air is not air and d.phone.air.playing.is_set(), 60 * SCALE) and
-          d.phone.said('carplay pairing out of date'), d.told())
+    check('forgotten by the dash: paired again, a session', d.another(air) and d.phone.said('carplay pairing out of date'), d.told())
     d.stop()
     air = d.phone.air
     d.phone.accepts = b.identity(b.DATA + '/mfi', 'ANOTHER TEST IDENTITY')
     d.start()
-    check('another identity is installed: paired again, a session', wait(lambda: d.phone.air is not air and d.phone.air.playing.is_set(), 60 * SCALE), d.told())
+    check('another identity is installed: paired again, a session', d.another(air), d.told())
     d.stop()
     with open(b.DATA + '/pair/pair-state', 'r+b') as f: f.seek(100); f.write(b'damaged!')
     air = d.phone.air
     d.start()
-    check('the pairing file is damaged: paired again, a session', wait(lambda: d.phone.air is not air and d.phone.air.playing.is_set(), 60 * SCALE), d.told())
+    check('the pairing file is damaged: paired again, a session', d.another(air), d.told())
+    d.phone.discoverable = False
+    n, air = d.asked(), d.phone.air
+    d.stop(); d.start()
+    check('and then it needs no pairing any more', d.another(air) and d.asked() == n, d.told())
 
 
 def part_crash(d):
@@ -318,9 +425,9 @@ def part_crash(d):
     check('Bonjour program runs during a session', b.pids('mdnsd368'))
     b.kill(signal.SIGKILL, 'mdnsd368')
     time.sleep(2)
-    air.show(clip)
-    time.sleep(3)
-    check('Bonjour program dies: the session does not mind', not air.over and shown(clip) <= 1, d.told())
+    film = ph.Clip(b.WORK, 'main', profile='main', source='testsrc')      # not the one that is on the screen
+    air.show(film)
+    check('Bonjour program dies: the session does not mind', becomes(film) and not air.over, (shown(film), d.told()))
     air.end()
     check('Bonjour program dies: started again for the next session', wait(lambda: d.phone.air is not air and d.phone.air.playing.is_set(), 60 * SCALE), d.told())
     air = d.phone.air
@@ -403,6 +510,90 @@ def part_area(d):
     d.stop()
 
 
+def part_guide(d):
+    """The page says what to do until CarPlay is there."""
+    d.forget()
+    d.keyd.mode(1)
+    write_words()
+    memory, clip = b.memory(), ph.Clip(b.WORK, 'first')
+    d.start()
+    check('page closed: no words', wait(lambda: stage() == 'WAIT_PAGE', 10) and wait(lambda: 'GUIDE ok' in d.text(), 2) and dashboard_only(), d.told())
+    d.keyd.mode(PAGE)
+    check('looks for a phone: open its settings', wait(lambda: reads(SETTINGS), 5) and stage() == 'SEARCH', (stage(), screen368.layers(), d.told()))
+    d.keyd.mode(1)
+    after = gone(3)
+    check('page left: the words go at once', after is not None and after < .3 and dashboard_only(), after)
+    d.keyd.mode(PAGE)
+    check('page back: so are they', wait(lambda: reads(SETTINGS), 1), screen368.layers())
+    page = b.Page()
+    for half in 0, 1:
+        page.set(True, half)
+        check('the dash mirrors a phone: no words over it', wait(dashboard_only, 2) and d.words()[-1] == 'phone mirrored', (screen368.layers(), d.told()))
+        page.set(False, half)
+        check('and no longer, its last picture still on below: they are back', wait(lambda: reads(SETTINGS), 2) and d.words()[-1] == 'on', (screen368.layers(), d.told()))
+    before, drawing = d.words(), threading.Thread(target=page.play, args=(4,))
+    drawing.start()
+    stayed = [reads(SETTINGS) for _ in iter(drawing.is_alive, False)]
+    check('the Launcher draws its page again and again: the words stay', len(stayed) > 5 and all(stayed) and d.words() == before, (len(stayed), d.told()))
+    page.set(False)
+    child = max(b.pids('rx368'))
+    os.kill(child, signal.SIGSTOP)
+    after = gone(8)
+    check('the receiver hangs: they go', after is not None and after < 5, after)
+    os.kill(child, signal.SIGCONT)
+    check('it goes on: they are back', wait(lambda: reads(SETTINGS), 3), screen368.layers())
+    os.kill(child, signal.SIGSEGV)
+    after = gone(3)
+    check('it crashes: they go', after is not None and after < 1, after)
+    check('it is started again: they are back', wait(lambda: reads(SETTINGS), 15), d.told())
+    d.phone.owner_takes, d.phone.starts_missed = 2, 2
+    air = d.phone.air
+    d.phone.discoverable = True
+    check('the phone shows its question: press Pair', wait(lambda: reads(PAIR), 15 * SCALE) and stage() == 'CONFIRM', (stage(), d.told()))
+    check('then the one about CarPlay', wait(lambda: reads(ALLOW), 15 * SCALE) and stage() in ('IAP2_READY', 'AUTHENTICATED', 'WAIT_WIFI'), (stage(), d.told()))
+    d.phone.discoverable, d.phone.owner_takes = False, .2
+    check('the phone has come: no more words', d.another(air) and dashboard_only(), (stage(), screen368.layers(), d.told()))
+    air = d.phone.air
+    air.show(clip)
+    check('and CarPlay in their place, pixel by pixel', becomes(clip), (shown(clip), d.told()))
+    d.keyd.mode(1); gone(2); d.keyd.mode(PAGE)
+    check('page left and back: CarPlay, no words', becomes(clip, 3), (shown(clip), screen368.layers()))
+    d.phone.leave()
+    check('the phone goes away: the dash calls it, and says so', wait(lambda: reads(CALLING), 30 * SCALE) and stage() == 'BLUETOOTH', (stage(), d.told()))
+    d.phone.starts_missed = 2
+    d.phone.come_back()
+    check('it is back, and slow: it may have a question after all', wait(lambda: reads(ALLOW), 40 * SCALE) and stage() == 'WAIT_WIFI', (stage(), d.told()))
+    check('a session again', d.another(air), d.told())
+    d.phone.air.show(clip)
+    check('with the right picture', becomes(clip), d.told())
+    d.stop()
+    check('ended: nothing on the screen, its memory given back', dashboard_only() and not os.path.exists(RUN + '/layer') and
+          wait(lambda: b.memory() == memory, 2), (screen368.layers(), memory, b.memory()))
+    d.forget()
+    d.phone.discoverable, d.phone.owner_agrees = True, False
+    d.start()
+    check('refused: the app knows what to do', wait(lambda: reads(APP), 60 * SCALE) and stage() == 'PAIRING_REFUSED', (stage(), d.told()))
+    d.phone.discoverable, d.phone.owner_agrees = False, True
+    for what, how in (('half a file', dict(cut=9)), ('one message too few', dict(count=4)), ('a place outside CarPlay\'s', dict(place=(210, 40, 860, 128)))):
+        d.stop()
+        write_words(**how)
+        d.start()
+        looks = wait(lambda: d.stages()[-1:] == ['SEARCH'], 10)      # stage() may still be the last run's
+        time.sleep(1.5)
+        check(what + ': no words, and all else as ever', looks and 'GUIDE none' in d.text() and dashboard_only(), d.told())
+    d.stop()
+    write_words()
+    os.rename(b.ROOT + '/dev/fb0', b.ROOT + '/dev/fb0.away')
+    d.start()
+    looks = wait(lambda: d.stages()[-1:] == ['SEARCH'], 10)
+    time.sleep(1.5)
+    check('no way to see whether a phone is mirrored: no words, and all else as ever', looks and 'GUIDE none' in d.text() and dashboard_only(), d.told())
+    d.stop()
+    os.rename(b.ROOT + '/dev/fb0.away', b.ROOT + '/dev/fb0')
+    os.remove(GUIDE)
+    check('nothing the display would mind', b.errors() == '', b.errors())
+
+
 def part_end(d):
     """The service stops during a session: engine off, or the owner takes CarPlay out."""
     clip = ph.Clip(b.WORK, 'first')
@@ -416,6 +607,20 @@ def part_end(d):
           not os.path.exists(RUN + '/layer'), (screen368.layers(), fds()))
     check('the chip is reset for whoever comes next', d.chip.seen[-1] == 0x0c03, [hex(x) for x in d.chip.seen[-3:]])
     check('display memory is given back', wait(lambda: b.memory() == 0 or len(screen368.layers()) == 2, 2), b.memory())
+    d.forget()
+    d.phone.discoverable, d.phone.owner_takes = True, 8
+    n, since = d.asked(), len(d.phone.log)
+    d.start()
+    d.keyd.mode(PAGE)
+    check('stopped while the phone asks its owner: ends, and the phone knows', wait(lambda: d.asked() > n, 20) and d.stop() == 0 and
+          d.phone.said('bluetooth closed', since) == ['dash left'], d.phone.log[since:])
+    d.phone.owner_takes = .2
+    d.chip.search_takes = 5.1
+    n = d.chip.seen.count(0x0401)
+    d.start()
+    t = wait(lambda: d.chip.seen.count(0x0401) > n, 20) and time.time()
+    check('stopped in the middle of a search: at once', d.stop() == 0 and time.time() - t < 2 and d.chip.seen[-2:] == [0x0402, 0x0c03], (time.time() - t, d.chip.seen[-3:]))
+    d.chip.search_takes = .5
 
 
 parts = {n[5:]: f for n, f in list(globals().items()) if n.startswith('part_')}

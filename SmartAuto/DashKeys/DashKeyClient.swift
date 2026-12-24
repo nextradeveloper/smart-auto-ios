@@ -183,10 +183,11 @@ final class DashKeyClient {
 
     /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
     /// settings screen offers the update.
-    static let currentVersion = 8
+    static let currentVersion = 9
 
     /// The oldest zt_keyd worth asking the rider to replace. Versions 7 and 8 add
-    /// only the joystick, so only joystick bikes are asked to update for them.
+    /// only the joystick, so only joystick bikes are asked to update for them. The rear camera
+    /// and CarPlay on the dash bring the newest by themselves (HandlebarKeysSetup.bringKeys).
     static var requiredVersion: Int { DashModel.saved?.pad == .joystick ? 8 : 6 }
 
     /// Asks zt_keyd 7 to report the dash's values as they change, on this and every later

@@ -3,21 +3,24 @@
 over telnet, each command between two marks, files as base64 through the terminal. The sessions are
 those of two test phones. BusyBox stands in for the dash's own shell and telnetd.
 Needs what test_session368.py needs, and a static busybox that has telnetd. As root:
-    PAYLOAD=../payload/2 python3 tests/test_install368.py
+    PAYLOAD=../payload/3 python3 tests/test_install368.py
 """
-import base64, ctypes, hashlib, os, re, shutil, signal, socket, stat, subprocess, sys, threading, time
+import base64, ctypes, gzip, hashlib, os, re, shutil, signal, socket, stat, subprocess, sys, threading, time
 
 import bench368 as b
 import phone368 as ph
 import screen368
 from bench368 import DASHBOARD, DATA, ROOT, RUN, check, colour, stage, wait
-from test_session368 import PAGE, REST, SCALE, becomes, dashboard_only, gone
+from test_session368 import CALLING, PAGE, REST, SCALE, SETTINGS, becomes, dashboard_only, gone, guide_file, reads
 
-PAYLOAD = os.environ.get('PAYLOAD', os.path.join(b.HERE, '..', 'payload', '2'))
+PAYLOAD = os.environ.get('PAYLOAD', os.path.join(b.HERE, '..', 'payload', '3'))
+BEFORE = os.path.join(b.HERE, '..', 'payload', '2')    # the build that is on dashes already
 FILES = ('rx368.gz', 'worker368.gz', 'mdnsd368.gz', 'S98carplay368', 'md5.txt', 'carplay368_setup.sh')
 PROGRAMS = ('rx368', 'worker368', 'mdnsd368')
 SRC = '/tmp/carplay368'
 SCRIPT = f'sh {SRC}/carplay368_setup.sh '
+LOOK = ('pidof rx368 > /dev/null || echo running no; [ -s /data/carplay368/phone ] && echo phone known; '
+        'cat /tmp/carplay368-run/status')             # DashCarPlay.look
 INIT = '/etc/init.d/S98carplay368'
 AS_INIT = {'PATH': '/sbin:/usr/sbin:/bin:/usr/bin', 'HOME': '/', 'SHELL': '/bin/sh', 'TERM': 'linux'}
 times = []
@@ -76,15 +79,32 @@ def script(shell, command):
     return out, out.rstrip('\n').split('\n')[-1]
 
 
-def upload(shell, names=FILES):
+def upload(shell, names=FILES, folder=PAYLOAD):
     shell.run(f'rm -rf {SRC} && mkdir -p {SRC}')
     for name in names:
-        with open(os.path.join(PAYLOAD, name), 'rb') as f: shell.put(f.read(), f'{SRC}/{name}')
+        with open(os.path.join(folder, name), 'rb') as f: shell.put(f.read(), f'{SRC}/{name}')
 
 
 def upload_all(shell):
     upload(shell)
     shell.put(b'# Smart Auto\nkey=J1 SHORT up\n', SRC + '/carplay368.conf')
+    shell.put(gzip.compress(guide_file()), SRC + '/guide368.gz')
+
+
+def put_on(shell):
+    """The identity goes last, and nothing that was sent stays."""
+    shell.run(f'mkdir -p {SRC}/mfi && chmod 700 {SRC}/mfi')
+    for name in ('certificate.p7b', 'key.pem'):
+        with open(f'{b.WORK}/mfi/{name}', 'rb') as f: shell.put(f.read(), f'{SRC}/mfi/{name}')
+    return script(shell, f'install; rm -rf {SRC}')
+
+
+def alone(command):
+    """A command that needs only the script, over a connection of its own."""
+    def what(shell):
+        upload(shell, ['carplay368_setup.sh'])
+        return script(shell, f'{command}; rm -rf {SRC}')
+    return with_shell(what)
 
 
 def demo(shell):
@@ -95,19 +115,6 @@ def demo(shell):
     seen = wait(b.carplay, 30, .1)
     t.join()
     return out[0], seen
-
-
-def scan(phone):
-    """The app starts it, goes away, because its owner opens the Bluetooth settings, and asks later."""
-    with_shell(lambda s: s.run(f'({SCRIPT}scan > {SRC}/scan.out 2>&1 < /dev/null &)'))
-    phone.discoverable = True
-
-    def ended():
-        out = with_shell(lambda s: s.run(f'cat {SRC}/scan.out')[1])
-        return out if re.search(r'^(OK|FAIL)', out, re.M) else ''
-    out = timed('scan', lambda: wait(ended, 180, 2))
-    phone.discoverable = False
-    return out
 
 
 def tree():
@@ -122,9 +129,12 @@ def tree():
     return out
 
 
-def session(phone, after=None, seconds=90):
-    """The next session of that phone, once it wants to send its screen."""
+def session(phone, after=None, seconds=90, new=False):
+    """The next session of that phone, once it wants to send its screen. `new`: its owner opens the
+    Bluetooth settings for it."""
+    phone.discoverable = new
     ok = wait(lambda: phone.air and phone.air is not after and phone.air.playing.is_set(), seconds * SCALE)
+    phone.discoverable = False
     return ok and phone.air
 
 
@@ -137,7 +147,7 @@ def paired(p): return len(p.said('bluetooth number')), len(p.said('carplay paire
 # ---- the dash as it is before ----
 b.prepare()
 b.clean_screen()
-shutil.rmtree(DATA, ignore_errors=True)
+for left in DATA, ROOT + SRC: shutil.rmtree(left, ignore_errors=True)
 for path in [f'/usr/bin/{n}' for n in PROGRAMS] + [INIT, '/etc/carplay368.conf']:
     if os.path.exists(ROOT + path): os.remove(ROOT + path)
 shutil.rmtree(ROOT + '/bin', ignore_errors=True)
@@ -158,7 +168,7 @@ time.sleep(1)
 clip = ph.Clip(b.WORK, 'first')
 before, memory = tree(), b.memory()
 
-# ---- the check, the test picture, the phone ----
+# ---- the check, the test picture ----
 app = Shell()
 timed('sending the files', lambda: upload_all(app))
 out, last = script(app, 'check')
@@ -166,22 +176,12 @@ check('check', last == 'OK check' and all(f'\n{w}' in out for w in ('HOTSPOT ok'
 print('       ' + re.search(r'decode \d+ us colours \d+ us', out)[0])
 (out, last), seen = demo(app)
 check('demo: the picture was on the screen, and is gone', last == 'OK demo' and seen and dashboard_only(), (out, seen, screen368.layers()))
-app.close()
-out = scan(phone)
-check('scan: goes on without the app, finds the iPhone', out == f'PHONE {phone.mac} iPhone ของแม่\nOK scan\n', out)
-check('nothing on the dash so far but the scan', {p for p in set(tree()) ^ set(before) if not p.startswith(SRC)} == {'/data/carplay368', '/data/carplay368/scan', '/data/carplay368/pair'},
-      set(tree()) ^ set(before))
-app = Shell()
-check('use', script(app, 'use ' + phone.mac)[1] == 'OK use')
+check('nothing on the dash so far', not {p for p in set(tree()) ^ set(before) if not p.startswith(SRC)}, set(tree()) ^ set(before))
 
 # ---- install ----
-app.run(f'mkdir -p {SRC}/mfi && chmod 700 {SRC}/mfi')
-for name in ('certificate.p7b', 'key.pem'):
-    with open(f'{b.WORK}/mfi/{name}', 'rb') as f: app.put(f.read(), f'{SRC}/mfi/{name}')
 keyd.mode(1)
-out, last = script(app, 'install')
+out, last = put_on(app)
 check('install', last == 'OK install', out)
-app.run(f'rm -rf {SRC}/mfi; rm -rf {SRC}')
 app.close()
 time.sleep(1)
 running = b.pids('rx368')
@@ -191,15 +191,16 @@ time.sleep(1)
 check('started once more: still the same one', b.pids('rx368') == running, (running, b.pids('rx368')))
 added = {p for p in set(tree()) - set(before) if not p.startswith(RUN[len(ROOT):])}
 check('added: what README says and no more', added == {f'/usr/bin/{n}' for n in PROGRAMS} | {INIT, '/etc/carplay368.conf', '/data/carplay368'} |
-      {'/data/carplay368/' + n for n in ('mfi', 'mfi/certificate.p7b', 'mfi/key.pem', 'pair', 'phone', 'scan')}, added)
+      {'/data/carplay368/' + n for n in ('mfi', 'mfi/certificate.p7b', 'mfi/key.pem', 'pair', 'guide')}, added)
 check('the identity is for root alone', [oct(os.stat(f'{DATA}/{n}').st_mode & 0o777) for n in ('', 'mfi', 'mfi/key.pem')] == ['0o700', '0o700', '0o600'])
 
 # ---- a session ----
-t = time.time()
 keyd.mode(PAGE)
-air = session(phone)
-if not check('page opened: a session', air, told()): sys.exit(1)
-times.append(f'{time.time() - t:6.1f} s  page opened, until the phone may send its screen (paired for the first time)')
+check('page opened: it says what to do', wait(lambda: reads(SETTINGS), 10), (stage(), screen368.layers(), told()))
+t = time.time()
+air = session(phone, new=True)
+if not check('the iPhone\'s Bluetooth settings opened: a session', air, told()): sys.exit(1)
+times.append(f'{time.time() - t:6.1f} s  settings opened, until the phone may send its screen (paired for the first time)')
 first = time.time()
 air.show(clip)
 wait(b.carplay, 20, .01)
@@ -209,12 +210,12 @@ keyd.key('OK'); keyd.key('J1')
 wait(lambda: len(air.reports) >= 4, 5)
 check('the keys, and the way that came with the app\'s settings', air.reports == [bytes.fromhex('01000000'), REST, bytes.fromhex('00008100'), REST], air.reports)
 app = Shell()
-out = app.run('pidof rx368 > /dev/null || echo running no; cat /tmp/carplay368-run/status')[1]
-check('what the app asks every three seconds', out.startswith('{"stage":"PICTURE"'), out)
-upload(app, ['carplay368_setup.sh'])
-out, last = script(app, f'status; rm -rf {SRC}')
+out = app.run(LOOK)[1]
+check('what the app asks every second', out.startswith('phone known\n{"stage":"PICTURE"'), out)
+app.close()
+out, last = alone('status')
 sums = open(os.path.join(PAYLOAD, 'md5.txt')).read()
-check('status', out.rstrip().endswith('OK status') and f'installed {sums.split()[0]}\n' in out and '"stage":"PICTURE"' in out and 'phone chosen' in out, out)
+check('status', last == 'OK status' and f'installed {sums.split()[0]}\n' in out and '"stage":"PICTURE"' in out and 'phone known' in out, out)
 check('status: no password, address or key in it', not any(w in out for w in (hotspot.PASSWORD, phone.mac, ph.DASH_MAC, 'PRIVATE')), out)
 t = time.time()
 keyd.mode(1)
@@ -227,30 +228,26 @@ wait(b.carplay, 3, .005)
 times.append(f'{(time.time() - t) * 1000:6.0f} ms page opened again, until the picture is back')
 
 # ---- another iPhone ----
-upload(app, ['carplay368_setup.sh'])
-app.close()
-out = scan(other)
-check('scan while installed', out == f'PHONE {other.mac} iPhone ใหม่\nOK scan\n', out)
+calls = chip.seen.count(0x0405)
+out, last = alone('forget')
+check('forget', last == 'OK forget' and len(b.pids('rx368')) == 2, (out, told()))
+check('looks for another one, and says so', wait(lambda: reads(SETTINGS), 15) and stage() == 'SEARCH' and chip.seen.count(0x0405) == calls, (stage(), told()))
 app = Shell()
-check('use while installed', script(app, 'use ' + other.mac)[1] == 'OK use' and len(b.pids('rx368')) == 2, told())
-app.run(f'rm -rf {SRC}')
-air = session(other)
+out = app.run(LOOK)[1]
+check('and the app is told', out.startswith('{"stage":"SEARCH"'), out)
+air = session(other, new=True)
 check('a session with the other iPhone', air, told())
 if air: air.show(clip)
 check('and its picture', becomes(clip), told())
 
-# ---- an update: the app has no identity to send any more ----
+# ---- an update ----
 pairs, air = paired(other), other.air
 timed('sending the files again', lambda: upload_all(app))
-out, last = script(app, 'check')
-check('update: check, with the identity that is there', last == 'OK check' and '\nMFI ok' in out, out)
-(out, last), seen = demo(app)
-check('update: demo', last == 'OK demo' and seen, out)
-air = other.air
-out, last = script(app, 'install')
+other.starts_missed = 1                                # so that the words stay long enough to be read
+out, last = put_on(app)
 check('update: installed', last == 'OK install', out)
-app.run(f'rm -rf {SRC}')
 app.close()
+check('update: calls the iPhone it knows, and says so', wait(lambda: reads(CALLING), 20), (stage(), told()))
 air = session(other, air)
 check('update: a session, without pairing again', air and paired(other) == pairs, (pairs, paired(other), told()))
 if air: air.show(clip)
@@ -279,11 +276,8 @@ if air: air.show(clip)
 check('and its picture', becomes(clip), told())
 
 # ---- removed in the middle of a session ----
-app = Shell()
-upload(app, ['carplay368_setup.sh'])
-out, last = script(app, f'remove; rm -rf {SRC}')
+out, last = alone('remove')
 check('remove in the middle of a session', last == 'OK remove', out)
-app.close()
 check('nothing left: files', tree() == before, set(tree().items()) ^ set(before.items()))
 check('nothing left: programs', not any(b.pids(n) for n in PROGRAMS), {n: b.pids(n) for n in PROGRAMS})
 check('nothing left: on the screen', set(screen368.layers()) == {(0, 0), (1, 0)} and dashboard_only(), screen368.layers())
@@ -291,6 +285,30 @@ check('nothing left: memory of the display', wait(lambda: b.memory() == memory, 
 calls = chip.seen.count(0x0405)
 time.sleep(8)
 check('nobody calls the iPhone any more', wait(lambda: other.air.over, 10) and chip.seen.count(0x0405) == calls, chip.seen[-5:])
+
+# ---- a dash that has the build before: its owner had searched, chosen an iPhone and paired it ----
+app = Shell()
+upload(app, folder=BEFORE)
+app.run(f'({SCRIPT}scan > {SRC}/scan.out 2>&1 < /dev/null &)')
+phone.discoverable = True
+wait(lambda: 'OK scan' in app.run(f'cat {SRC}/scan.out')[1], 90, 2)
+phone.discoverable = False
+out, last = script(app, 'use ' + phone.mac)
+check('the build before: an iPhone chosen', last == 'OK use', out)
+air = phone.air                                        # its next session may come before the script ends
+out, last = put_on(app)
+air = session(phone, air)
+check('the build before: a session', last == 'OK install' and air, (out, told()))
+pairs = paired(phone)
+upload_all(app)
+out, last = put_on(app)
+check('updated', last == 'OK install' and not os.path.exists(DATA + '/scan') and os.path.exists(DATA + '/guide'), out)
+app.close()
+air = session(phone, air)
+check('a session with the iPhone it knew, without pairing again', air and paired(phone) == pairs, (pairs, paired(phone), told()))
+if air: air.show(clip)
+check('with its picture', becomes(clip), told())
+check('and gone again', alone('remove')[1] == 'OK remove' and tree() == before, set(tree().items()) ^ set(before.items()))
 check('nothing the display would mind', b.errors() == '', b.errors())
 
 telnetd.kill()

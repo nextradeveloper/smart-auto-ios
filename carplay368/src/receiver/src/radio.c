@@ -124,3 +124,11 @@ bool c703_radio_handoff(const c703_radio *r) {
     return r && r->live && r->boot.stage == C703_BOOT_START_SENT &&
            !r->reply_size && !r->link.tx_count;
 }
+
+int c703_radio_start_again(c703_radio *r, uint64_t now) {
+    if (!c703_radio_handoff(r)) return C703_INVALID;
+    int rc = set_time(r, now);
+    if (rc) return rc;
+    rc = c703_bootstrap_start_again(&r->boot, now, r->reply, sizeof(r->reply), &r->reply_size);
+    return rc ? failure(r, rc) : flush(r);
+}

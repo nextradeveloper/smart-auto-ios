@@ -1,13 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// Settings › Handlebar buttons › Rear camera: see it on the dash for 8 s, say how it looked, and
-/// only then install (or update). Looks like the handlebar set-up.
+/// Settings › Handlebar buttons › Rear camera: one button installs it and shows the picture on the
+/// dash, one question, done. Looks like the handlebar set-up.
 struct RearCameraView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = RearCameraSetup()
-    @State private var updating = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,19 +47,18 @@ struct RearCameraView: View {
         .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.phase)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.steps)
+        .keepsScreenOn("rear camera")
+        .onAppear { model.open() }
         .onDisappear { model.close() }
         .onChange(of: model.phase) { phase in
             switch phase {
-            case .usable, .installed, .checked, .removed:
+            case .installed, .removed:
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-            case .failed, .notYet, .noCamera:
+            case .failed:
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             default:
                 break
             }
-        }
-        .fullScreenCover(isPresented: $updating, onDismiss: { model.startOver() }) {
-            HandlebarSetupView(entry: .setup)
         }
         .preferredColorScheme(.dark)
     }
@@ -70,6 +68,9 @@ struct RearCameraView: View {
         return model.isWorking
     }
 
+    /// The rider's eyes belong on the dash now.
+    private var isShowing: Bool { model.activeStep == "show" }
+
     @ViewBuilder
     private var hero: some View {
         switch model.phase {
@@ -78,11 +79,11 @@ struct RearCameraView: View {
                 .font(.system(size: 72, weight: .regular))
                 .foregroundStyle(AppTheme.accent)
                 .accessibilityHidden(true)
-        case .trying, .installing, .checking, .removing:
+        case .installing, .showing, .removing:
             WorkRing(progress: model.progress, symbol: symbol)
-        case .usable, .installed, .checked, .removed:
+        case .installed, .removed:
             DoneMark()
-        case .notYet, .noCamera, .needsUpdate, .failed:
+        case .failed:
             ProblemMark()
         }
     }
@@ -90,9 +91,8 @@ struct RearCameraView: View {
     private var symbol: String {
         switch model.activeStep {
         case "connect": "wifi"
-        case "upload", "send": "arrow.up"
-        case "show", "check": "video"
-        case "install": "arrow.down.to.line"
+        case "keys", "upload": "arrow.up"
+        case "show": "video"
         case "remove": "arrow.uturn.backward"
         default: "ellipsis"
         }
@@ -103,17 +103,10 @@ struct RearCameraView: View {
     private var title: String {
         switch model.phase {
         case .intro: String(localized: "กล้องหลังตอนเปิดไฟเลี้ยว (BETA)")
-        case .trying: String(localized: "ดูที่จอรถ")
-        case .asking(.seen): String(localized: "เห็นภาพกล้องหลังไหม")
-        case .asking(.sides): String(localized: "ของทางซ้ายของรถ อยู่ฝั่งไหนของภาพ")
-        case .usable: String(localized: "พร้อมติดตั้ง")
-        case .notYet: String(localized: "จอนี้ยังใช้ไม่ได้")
-        case .noCamera: String(localized: "ไม่พบกล้องบนจอนี้")
-        case .needsUpdate: String(localized: "อัปเดตตัวส่งบนจอก่อน")
-        case .installing: String(localized: "กำลังติดตั้ง")
+        case .installing: isShowing ? String(localized: "ดูที่จอรถ") : String(localized: "กำลังติดตั้ง")
+        case .showing: String(localized: "ดูที่จอรถ")
+        case .asking: String(localized: "เห็นภาพกล้องหลังไหม")
         case .installed: String(localized: "ติดตั้งแล้ว")
-        case .checking: String(localized: "กำลังตรวจกล้องหลัง")
-        case .checked: String(localized: "ตรวจแล้ว")
         case .removing: String(localized: "กำลังคืนค่าเดิม")
         case .removed: String(localized: "คืนค่าเดิมแล้ว")
         case .failed: String(localized: "ไม่สำเร็จ")
@@ -122,28 +115,23 @@ struct RearCameraView: View {
 
     private var message: String {
         switch model.phase {
-        case .intro:
-            RearCamera.isOutdated ? String(localized: "มีรุ่นใหม่ ลองดูภาพบนจอก่อน")
-                : RearCamera.isInstalled ? String(localized: "ติดตั้งแล้ว")
-                : String(localized: "ลองดูภาพบนจอก่อน ยังไม่ติดตั้ง")
-        case .trying: String(localized: "กล้องบนจอเริ่มใหม่ก่อน แล้วภาพจะขึ้น 8 วินาที")
+        case .intro: String(localized: "ติดตั้งแล้วภาพจะขึ้นให้ดู 8 วินาที")
+        case .installing, .showing:
+            isShowing ? String(localized: "รอสักครู่ ภาพจะขึ้นกลางจอ") : String(localized: "เปิดกุญแจค้างไว้")
         case .asking: String(localized: "ไม่แน่ใจ กดดูอีกครั้ง")
-        case .usable: String(localized: "ภาพจะขึ้นเองเมื่อเปิดไฟเลี้ยว")
-        case .notYet, .noCamera, .checked: reportMessage
-        case .needsUpdate: String(localized: "ตัวส่งเดิมยังไม่บอกไฟเลี้ยว")
-        case .installing, .checking, .removing: String(localized: "เปิดกุญแจค้างไว้")
-        case .installed: String(localized: "ลองเปิดไฟเลี้ยวก่อนออกรถ")
+        case .installed: signal
+        case .removing: String(localized: "เปิดกุญแจค้างไว้")
         case .removed: String(localized: "จอกลับเป็นเหมือนเดิม")
         case let .failed(reason): reason
         }
     }
 
-    private var reportMessage: String {
-        switch model.report {
-        case .idle: String(localized: "ยังไม่ได้ติดตั้งอะไร ส่งผลตรวจให้ทีมเพื่อแก้")
-        case .working: String(localized: "กำลังส่งผลตรวจ")
-        case .sent: String(localized: "ส่งผลตรวจแล้ว ขอบคุณ")
-        case .kept: String(localized: "ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
+    private var signal: String {
+        switch model.turn {
+        case .left: String(localized: "จอได้รับไฟเลี้ยวซ้าย")
+        case .right: String(localized: "จอได้รับไฟเลี้ยวขวา")
+        case .both: String(localized: "ไฟฉุกเฉินไม่เปิดภาพ")
+        case .off, nil: String(localized: "ลองเปิดไฟเลี้ยวก่อนออกรถ")
         }
     }
 
@@ -153,13 +141,8 @@ struct RearCameraView: View {
     private var buttons: some View {
         switch model.phase {
         case .intro:
-            if !RearCamera.isInstalled || RearCamera.isOutdated {
-                Button("ลองแสดงภาพ") { model.tryPicture() }
-                    .buttonStyle(VehicleActionStyle())
-            } else {
-                Button("ส่งผลตรวจให้ทีม") { model.check() }
-                    .buttonStyle(VehicleActionStyle(secondary: true))
-            }
+            Button(RearCamera.isOutdated ? String(localized: "อัปเดต") : String(localized: "ติดตั้ง")) { model.install() }
+                .buttonStyle(VehicleActionStyle())
             if RearCamera.isInstalled {
                 Button("ถอนกล้องหลัง") { model.remove() }
                     .buttonStyle(SetupSecondaryButtonStyle())
@@ -168,44 +151,58 @@ struct RearCameraView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.top, 8)
-        case .trying, .installing, .checking, .removing:
+        case .installing, .showing, .removing:
             Color.clear.frame(height: 52)   // keeps the words where they are
-        case let .asking(question):
+        case .asking:
             HStack(spacing: 12) {
-                Button(question == .sides ? String(localized: "ซ้าย") : String(localized: "เห็น")) { model.answer(true) }
+                Button("เห็น") { model.answer(seen: true) }
                     .buttonStyle(VehicleActionStyle())
-                Button(question == .sides ? String(localized: "ขวา") : String(localized: "ไม่เห็น")) { model.answer(false) }
+                Button("ไม่เห็น") { model.answer(seen: false) }
                     .buttonStyle(VehicleActionStyle(secondary: true))
             }
-            Button("ดูอีกครั้ง") { model.tryPicture() }
+            Button("ดูอีกครั้ง") { model.show() }
                 .buttonStyle(SetupSecondaryButtonStyle())
-        case .usable:
-            Button("ติดตั้ง") { model.install() }
+        case .installed:
+            Button("เสร็จสิ้น") { dismiss() }
                 .buttonStyle(VehicleActionStyle())
-            Button("ไม่ใช่ตอนนี้") { dismiss() }
+            Button("แสดงภาพ 8 วินาที") { model.show() }
                 .buttonStyle(SetupSecondaryButtonStyle())
-        case .notYet, .noCamera:
-            switch model.report {
-            case .idle, .kept:
-                Button("ส่งผลตรวจให้ทีม") { model.sendReport() }
-                    .buttonStyle(VehicleActionStyle())
-                Button("ดูอีกครั้ง") { model.tryPicture() }
-                    .buttonStyle(SetupSecondaryButtonStyle())
-            case .working:
-                ProgressView().frame(height: 52)
-            case .sent:
-                Button("เสร็จสิ้น") { dismiss() }
-                    .buttonStyle(VehicleActionStyle())
-            }
-        case .needsUpdate:
-            Button("อัปเดตตัวส่งบนจอ") { updating = true }
-                .buttonStyle(VehicleActionStyle())
-        case .installed, .checked, .removed:
+            ReportButton(report: model.report) { model.sendReport() }
+            Button("ถอนกล้องหลัง") { model.remove() }
+                .buttonStyle(SetupSecondaryButtonStyle())
+        case .removed:
             Button("เสร็จสิ้น") { dismiss() }
                 .buttonStyle(VehicleActionStyle())
         case .failed:
             Button("ลองอีกครั้ง") { model.tryAgain() }
                 .buttonStyle(VehicleActionStyle())
+            ReportButton(report: model.report) { model.sendReport() }
+        }
+    }
+}
+
+/// Sends what the dash said to the team, and says what became of it.
+struct ReportButton: View {
+    let report: HandlebarKeysSetup.PortCheck
+    let send: () -> Void
+
+    var body: some View {
+        switch report {
+        case .idle:
+            Button("ส่งผลตรวจให้ทีม", action: send)
+                .buttonStyle(SetupSecondaryButtonStyle())
+        case .working:
+            ProgressView().frame(height: 44)
+        case .sent:
+            Text("ส่งผลตรวจแล้ว ขอบคุณ")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44)
+        case .kept:
+            Text("ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: 44)
         }
     }
 }

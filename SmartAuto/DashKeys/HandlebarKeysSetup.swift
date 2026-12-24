@@ -517,6 +517,41 @@ final class HandlebarKeysSetup: ObservableObject {
         }
     }
 
+    // MARK: For the rear camera and CarPlay on the dash, which follow zt_keyd
+
+    /// Whether the zt_keyd this app brings runs on the dash.
+    nonisolated static func hasKeys(with shell: ClusterShell) throws -> Bool {
+        let own = ClusterShell.md5(try HandlebarKeysPayload.file("zt_keyd"))
+        let answer = try shell.run("md5sum /usr/bin/zt_keyd && pidof zt_keyd > /dev/null", timeout: 10)
+        return answer.status == 0 && answer.output.contains(own)
+    }
+
+    /// Installs or updates zt_keyd without a question of its own.
+    nonisolated static func bringKeys(with shell: ClusterShell, progress: @escaping (Double) -> Void) throws {
+        let payload = try HandlebarKeysPayload.load()
+        try upload(payload, with: shell, progress: progress)
+        func script(_ command: String) throws -> String {
+            try shell.run("sh \(DashPaths.script) \(command)", timeout: 120).output
+        }
+        let check = try script("check")
+        switch verdict(check) {
+        case "OK check": break
+        case "FAIL unsupported": throw SetupError(String(localized: "จอรุ่นนี้อ่านปุ่มไม่ได้"))
+        case "FAIL starting": throw SetupError(String(localized: "หน้าปัดยังเปิดไม่เสร็จ รอสักครู่แล้วลองอีกครั้ง"))
+        default: throw failure(check, String(localized: "ตรวจรุ่นจอไม่สำเร็จ ลองอีกครั้ง"))
+        }
+        let record = try script("backup")
+        guard verdict(record) == "OK backup" else {
+            throw failure(record, String(localized: "สำรองข้อมูลไม่สำเร็จ ลองอีกครั้ง"))
+        }
+        _ = try save(record)
+        let out = try script("install")
+        guard verdict(out) == "OK install" else {
+            throw failure(out, String(localized: "อัปเดตตัวส่งบนจอไม่สำเร็จ ลองอีกครั้ง"))
+        }
+        HandlebarKeys.isInstalled = true
+    }
+
     // MARK: Steps
 
     private func perform<T>(_ id: String, _ body: @escaping @Sendable () throws -> T) async throws -> T {

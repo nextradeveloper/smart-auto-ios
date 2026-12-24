@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "c703_hci.h"
+#include "c703_trace.h"
 #include <string.h>
 
 enum {
     RESET = 0x0c03, EVENT_MASK = 0x0c01, READ_BUFFER = 0x1005, SSP_MODE = 0x0c56,
-    SECURE_CONNECTIONS = 0x0c7a, CREATE = 0x0405, DISCONNECT = 0x0406,
+    SECURE_CONNECTIONS = 0x0c7a, LOCAL_NAME = 0x0c13, CREATE = 0x0405, DISCONNECT = 0x0406,
     AUTHENTICATE = 0x0411, ENCRYPT = 0x0413, KEY_SIZE = 0x1408,
     REPLY_LINK_KEY = 0x040b, NO_LINK_KEY = 0x040c, IO_REPLY = 0x042b, CONFIRM = 0x042c, DENY = 0x042d,
     CONNECTED = 0x03, DISCONNECTED = 0x05, AUTHENTICATED = 0x06, ENCRYPTION = 0x08,
@@ -13,6 +14,7 @@ enum {
     IO_REQUEST = 0x31, USER_CONFIRMATION = 0x33, PASSKEY_REQUEST = 0x34,
     OOB_REQUEST = 0x35, SSP_RESULT = 0x36,
     CONTROL_MS = 5000, PAGE_MS = 12000, PAIR_MS = 30000, FRAGMENT_MS = 2000,
+    NAME_SIZE = 248,
 };
 
 static uint16_t le(const uint8_t *b) {
@@ -36,7 +38,12 @@ void c703_hci_reset(c703_hci *h) {
 }
 
 static int finish(c703_hci *h, int rc) {
-    if (rc) c703_hci_reset(h);
+    if (!rc) return 0;
+    const bool connected = h->connected;
+    const uint16_t handle = h->handle;
+    c703_hci_reset(h);
+    h->connected = connected;
+    h->handle = handle;
     return rc;
 }
 
@@ -46,7 +53,7 @@ static void wait_for(c703_hci *h, c703_hci_state state, uint64_t interval) {
 }
 
 static int command(c703_hci *h, uint16_t opcode, const uint8_t *p, size_t n) {
-    uint8_t wire[3 + 6 + C703_BT_LINK_KEY_SIZE];
+    uint8_t wire[3 + NAME_SIZE];
     if (!h->command_credit || h->command || n > sizeof(wire) - 3u) return C703_HCI_FAILED;
     put(wire, opcode);
     wire[2] = (uint8_t)n;
@@ -70,7 +77,10 @@ static int clock_at(c703_hci *h, uint64_t now) {
     if (now < h->now || now > UINT64_MAX - PAIR_MS) return finish(h, C703_INVALID);
     if ((h->state_deadline && now >= h->state_deadline) ||
         (h->rx_deadline && now >= h->rx_deadline) ||
-        (h->tx_deadline && now >= h->tx_deadline)) return finish(h, C703_HCI_TIMEOUT);
+        (h->tx_deadline && now >= h->tx_deadline)) {
+        trace("HCI no answer in state %u to %04x", (unsigned)h->state, (unsigned)h->command);
+        return finish(h, C703_HCI_TIMEOUT);
+    }
     if (h->state < C703_HCI_SECURE && now >= h->config->deadline_ms)
         return finish(h, C703_BOOT_EXPIRED);
     h->now = now;
@@ -156,7 +166,8 @@ static int completed(c703_hci *h, const uint8_t *p, size_t n) {
     h->command = 0;
     const uint8_t enable = 1;
     uint8_t status = p[3];
-    if (status && (opcode != SECURE_CONNECTIONS ||
+    if (status) trace("HCI %04x status %02x", (unsigned)opcode, (unsigned)status);
+    if (status && opcode != LOCAL_NAME && (opcode != SECURE_CONNECTIONS ||
         (status != 0x01 && status != 0x11))) return C703_HCI_FAILED;
     switch (opcode) {
     case RESET: {
@@ -183,6 +194,13 @@ static int completed(c703_hci *h, const uint8_t *p, size_t n) {
     case SSP_MODE:
         return command(h, SECURE_CONNECTIONS, &enable, 1);
     case SECURE_CONNECTIONS: {
+        /* So that the phone asks its owner about this name, not about the chip's own. */
+        uint8_t name[NAME_SIZE] = {0};
+        const char *text = h->config->accessory->name;
+        for (size_t i = 0; i < sizeof(name) - 1u && text[i]; ++i) name[i] = (uint8_t)text[i];
+        return command(h, LOCAL_NAME, name, sizeof(name));
+    }
+    case LOCAL_NAME: {
         uint8_t connect[13] = {0};
         memcpy(connect, h->peer, sizeof(h->peer));
         put(connect + 6, 0xcc18);
@@ -210,6 +228,7 @@ static int pair_event(c703_hci *h, uint8_t event, const uint8_t *p, size_t n) {
     if (event == SSP_RESULT) {
         if (n != 7) return C703_INVALID;
         if (memcmp(p + 1, h->peer, 6)) return 0;
+        if (p[0]) trace("HCI pairing status %02x", (unsigned)p[0]);
         if (p[0] || !h->confirmed) return C703_HCI_DENIED;
         h->ssp_complete = true;
         return 0;
@@ -278,13 +297,16 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
         if (n != 4) return C703_INVALID;
         h->command_credit = p[1] > 0;
         if (le(p + 2) != h->command) return 0;
+        if (p[0]) trace("HCI %04x status %02x", (unsigned)h->command, (unsigned)p[0]);
         h->command = 0;
         return p[0] ? C703_HCI_FAILED : 0;
     case CONNECTED:
         if (n != 11) return C703_INVALID;
         if (h->state != C703_HCI_CONNECTING || memcmp(p + 3, h->peer, 6)) return 0;
+        if (p[0]) trace("HCI connection status %02x", (unsigned)p[0]);
         if (p[0] || p[9] != 1 || le(p + 1) > 0x0eff) return C703_HCI_FAILED;
         h->handle = le(p + 1);
+        h->connected = true;
         wait_for(h, C703_HCI_PAIRING, PAIR_MS);
         return handle_command(h, AUTHENTICATE, -1);
     case PIN_REQUEST: case LINK_KEY_REQUEST: case IO_REQUEST: case USER_CONFIRMATION:
@@ -293,6 +315,7 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
     case AUTHENTICATED:
         if (n != 3) return C703_INVALID;
         if (h->state != C703_HCI_PAIRING || le(p + 1) != h->handle) return 0;
+        if (p[0]) trace("HCI authentication status %02x, key %u", (unsigned)p[0], h->resumed_bond);
         if ((p[0] == 0x05 || p[0] == 0x06) && h->resumed_bond && h->bond->forget) /* another key, or none */
             h->bond->forget(h->bond->context, h->peer);
         if (p[0] || (!h->resumed_bond && (!h->confirmed || !h->ssp_complete || !h->authenticated_key)))
@@ -312,7 +335,9 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
     case DISCONNECTED:
         if (n != 4) return C703_INVALID;
         if (h->state < C703_HCI_PAIRING || le(p + 1) != h->handle) return 0;
+        trace("HCI disconnected, status %02x reason %02x", (unsigned)p[0], (unsigned)p[3]);
         if (p[0]) return C703_HCI_FAILED;
+        h->connected = false;
         if (h->state != C703_HCI_DISCONNECTING) return C703_LINK_STOPPED;
         c703_hci_reset(h);
         return 0;

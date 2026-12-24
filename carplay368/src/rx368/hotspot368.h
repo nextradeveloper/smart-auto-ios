@@ -15,6 +15,8 @@ struct hotspot {
 
 /* The dash's own hotspot as it runs now. NULL, or what is missing. */
 const char *hotspot_read(struct hotspot *);
+/* For the log: devices on the hotspot, and those of them the dash has spoken to. */
+void hotspot_devices(unsigned *joined, unsigned *reached);
 bool mac_parse(const char *text, uint8_t address[6]);
 void mac_format(char text[18], const uint8_t address[6]);
 

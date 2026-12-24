@@ -7,20 +7,22 @@
  *   - the Launcher is not restarted, replaced or loaded into. The picture is a
  *     layer of its own over the dashboard (worker368), only on the Connection page;
  *   - page and keys come from zt_keyd, which only reads;
- *   - the phone is chosen from the Smart Auto app, not on a terminal.
+ *   - nobody chooses the phone: with none paired, the dash looks for one whose
+ *     Bluetooth settings are open, and its owner agrees to pair on the phone;
+ *   - the page itself says what to do next, in the words the app brought.
  *
- * NO PICTURE ON A REAL BIKE YET. "probe" finds out what the dash has.
+ * On a 368G (2026-12-24) the test picture was right and an iPhone accepted the
+ * identity. It has not shown an iPhone's own picture there yet.
  *
  *   rx368 probe           what this dash has; changes nothing
  *   rx368 demo [seconds]  a moving test picture on the screen, no phone needed
  *   rx368 mfi <folder>    can the identity in this folder be used?
- *   rx368 scan            phones in Bluetooth range: "PHONE <address> <name>"
- *   rx368 use <address>   use this phone (from the last scan)
  *   rx368 run             the receiver
  *   rx368 clear           take a picture left on the screen off
  *     -c file  settings (default /etc/carplay368.conf); -w path  worker368
  *     -m path  mdnsd
- * Results are lines; the last is "OK" or "FAIL <why>".
+ * Results are lines; the last is "OK" or "FAIL <why>". Those of "run" begin with
+ * the seconds since the dash was switched on.
  */
 #define _GNU_SOURCE
 #include "c703_bonjour_client.h"
@@ -33,10 +35,13 @@
 #include "c703_info.h"
 #include "c703_mfi_v3.h"
 #include "c703_ram_log.h"
+#include "c703_sdp.h"
+#include "c703_trace.h"
 #include "c703_wireless.h"
 #include "dash368.h"
 #include "demo_sum.h"
 #include "disp368.h"
+#include "guide368.h"
 #include "hotspot368.h"
 #include "link368.h"
 
@@ -49,6 +54,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sodium.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,9 +68,9 @@
 
 #define UART "/dev/ttyS1"
 #define DATA_DIR "/data/carplay368"
-#define SCAN_FILE DATA_DIR "/scan"
-#define PHONE_FILE DATA_DIR "/phone"
+#define PHONE_FILE DATA_DIR "/phone"        /* the paired one: "<dash address> <phone address>" */
 #define PAIR_DIR DATA_DIR "/pair"
+#define GUIDE_FILE DATA_DIR "/guide"        /* the words for the page, made by the app */
 #define MFI_DIR DATA_DIR "/mfi"             /* certificate.p7b and key.pem */
 #define MDNS_SOCKET RUN_DIR "/dnssd.sock"
 
@@ -83,6 +89,11 @@ struct identity {
     c703_mfi_v3 signer;
 };
 
+enum {
+    REFUSALS = 3,               /* then the page has to be opened again */
+    SETUP_MS = 180000,          /* the phone may be asking its owner about CarPlay, and join the hotspot first */
+};
+
 struct session {
     struct settings *settings;
     struct c703_gt_status *status;
@@ -91,6 +102,19 @@ struct session {
     int stop_fd;                /* readable: the picture process and the connection are to end */
     atomic_bool screen_lost;    /* worker368 is gone, though nobody asked it to end */
     bool decoded, forgotten;    /* forgotten: the phone no longer has the pairing */
+    bool known;                 /* the phone was paired before */
+    const char *said;           /* the stage the app was told last */
+    int guide_link;             /* to the process that shows the words on the page */
+    enum guide_message guide;   /* those for the stage; with link_mutex */
+    size_t found;               /* phones in the last search */
+    uint8_t refused[REFUSALS][6];   /* phones that said no since the page was opened */
+    unsigned refusals;
+};
+
+/* One phone and what was agreed with it. "pair" comes first: the receiver's modules get this too. */
+struct pairing {
+    struct c703_gt_pair pair;
+    uint8_t local[6], phone[6]; /* as they are written; the modules want the phone's the other way round */
 };
 
 static int stop_pipe[2] = {-1, -1};
@@ -108,6 +132,91 @@ static bool pause_ms(int ms) {
     int n;
     do { n = poll(&p, 1, ms); } while (n < 0 && errno == EINTR);
     return n != 0;
+}
+
+/* ---- the log ---- */
+
+enum { LOG_MAX = 128 * 1024 };
+static bool dated;              /* "run": a line begins with the time */
+
+static time_t uptime(void) {
+    struct timespec t;
+    (void)clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec;
+}
+
+static void note_list(const char *format, va_list list) {
+    struct stat st;
+    flockfile(stdout);
+    if (!fstat(STDOUT_FILENO, &st) && S_ISREG(st.st_mode) && st.st_size > LOG_MAX) {
+        (void)fflush(stdout);       /* it is in memory: begin again */
+        (void)ftruncate(STDOUT_FILENO, 0);
+        (void)lseek(STDOUT_FILENO, 0, SEEK_SET);
+    }
+    if (dated) printf("%5ld ", (long)uptime());
+    (void)vprintf(format, list);
+    (void)putchar('\n');
+    funlockfile(stdout);
+}
+
+static void __attribute__((format(printf, 1, 2))) note(const char *format, ...) {
+    va_list list;
+    va_start(list, format);
+    note_list(format, list);
+    va_end(list);
+}
+
+/* What the receiver's modules have to say. */
+void c703_trace(const char *format, ...) {
+    va_list list;
+    va_start(list, format);
+    note_list(format, list);
+    va_end(list);
+}
+
+/* ---- what the rider is told ---- */
+
+/* On the page while it is open. Said again every second, as to worker368. */
+static void guide_order(struct session *s, bool visible) {
+    const uint8_t order = (uint8_t)(visible ? s->guide : GUIDE_NONE);
+    (void)!send(s->guide_link, &order, 1, MSG_NOSIGNAL | MSG_DONTWAIT);
+}
+
+/* The words, and CarPlay's picture too: gone within some milliseconds. If what shows them hangs,
+ * this takes them off. */
+static void layer_gone(void) {
+    for (int i = 0; i < 25 && !access(LAYER_FILE, F_OK); ++i) (void)poll(NULL, 0, 10);
+    disp_off_noted();
+}
+
+static void guide(struct session *s, enum guide_message message) {
+    pthread_mutex_lock(&s->link_mutex);
+    const bool was = s->guide != GUIDE_NONE;
+    s->guide = message;
+    guide_order(s, atomic_load(&s->settings->dash.visible));
+    pthread_mutex_unlock(&s->link_mutex);
+    if (was && message == GUIDE_NONE) layer_gone();     /* CarPlay's picture comes in its place */
+}
+
+static enum guide_message guide_for(const struct session *s, const char *stage) {
+    static const struct { const char *stage; enum guide_message message; } table[] = {
+        {"SEARCH", GUIDE_SETTINGS}, {"BLUETOOTH", GUIDE_CALLING}, {"CONFIRM", GUIDE_PAIR}, {"IAP2_READY", GUIDE_ALLOW},
+        {"AUTHENTICATED", GUIDE_ALLOW}, {"WAIT_WIFI", GUIDE_ALLOW}, {"CONTROL", GUIDE_NONE}, {"WIFI_IAP2", GUIDE_NONE},
+        {"WAIT_PAGE", GUIDE_NONE}, {"NO_KEY_READER", GUIDE_NONE}, {"HOTSPOT_OFF", GUIDE_NONE},
+    };
+    for (size_t i = 0; i < sizeof(table) / sizeof(*table); ++i)
+        if (!strcmp(table[i].stage, stage))     /* a phone that was here before does not ask again */
+            return table[i].message == GUIDE_ALLOW && s->known ? GUIDE_CALLING : table[i].message;
+    return GUIDE_APP;
+}
+
+/* The stage: for the app, for the page, and in the log when it changes. */
+static void say(struct session *s, const char *stage) {
+    if (s->said && !strcmp(s->said, stage)) return;
+    s->said = stage;
+    note("STAGE %s", stage);
+    (void)c703_gt_status_stage(s->status, stage);
+    guide(s, guide_for(s, stage));
 }
 
 /* ---- settings ---- */
@@ -244,11 +353,18 @@ static bool file_write(const char *path, const char *text) {
     return ok;
 }
 
-/* "<dash address> <phone address>" */
 static bool phone_read(uint8_t local[6], uint8_t phone[6]) {
     char text[64] = "", a[18], b[18];
     return file_read(PHONE_FILE, (uint8_t *)text, sizeof(text) - 1) > 0 && sscanf(text, "%17s %17s", a, b) == 2 &&
            mac_parse(a, local) && mac_parse(b, phone);
+}
+
+static bool phone_write(const uint8_t local[6], const uint8_t phone[6]) {
+    char text[64], a[18], b[18];
+    mac_format(a, local);
+    mac_format(b, phone);
+    (void)snprintf(text, sizeof(text), "%s %s\n", a, b);
+    return file_write(PHONE_FILE, text);
 }
 
 static int no_password(char *buf, int length, int writing, void *context) {
@@ -301,20 +417,19 @@ static bool screen_show(struct session *s, bool visible) {
 /* At once when the page changes, and every second. */
 static void page_changed(void *context, bool visible) {
     struct session *s = context;
+    pthread_mutex_lock(&s->link_mutex);
+    guide_order(s, visible);
+    pthread_mutex_unlock(&s->link_mutex);
     if (!screen_show(s, visible) && !atomic_exchange(&s->screen_lost, true)) {
         disp_off_noted();       /* the phone may not send another picture for minutes */
         (void)eventfd_write(s->stop_fd, 1);
     }
-    if (visible) return;
-    /* worker368 takes the picture off within some milliseconds. If it hangs, this does: the
-     * speed must not stay covered. */
-    for (int i = 0; i < 25 && !access(LAYER_FILE, F_OK); ++i) (void)poll(NULL, 0, 10);
-    disp_off_noted();
+    if (!visible) layer_gone();     /* the speed must not stay covered */
 }
 
 static void first_picture(void *context, int width, int height) {
     struct session *s = context;
-    if (!s->decoded) printf("PICTURE %d %d\n", width, height);
+    if (!s->decoded) note("PICTURE %d %d", width, height);
     s->decoded = true;
     if (s->status) (void)c703_gt_status_stage(s->status, "PICTURE");
 }
@@ -343,9 +458,10 @@ static void screen_close(struct session *s, struct c703_cedar *cedar) {
     pthread_mutex_lock(&s->link_mutex);
     if (s->screen_link >= 0) close(s->screen_link);
     s->screen_link = -1;
+    const bool words = s->guide != GUIDE_NONE;
     pthread_mutex_unlock(&s->link_mutex);
     c703_cedar_free(cedar);
-    disp_off_noted();          /* only if worker368 was killed */
+    if (!words) disp_off_noted();       /* only if worker368 was killed */
 }
 
 static void screen_error(void) {
@@ -353,7 +469,7 @@ static void screen_error(void) {
     if (file_read(C703_RAM_LOG_CEDAR, (uint8_t *)text, sizeof(text) - 1) > 0) printf("SCREEN %s", text);
 }
 
-/* ---- probe, demo, scan, use ---- */
+/* ---- probe, demo, mfi ---- */
 
 /* An invisible spot in the place where CarPlay would be: shows that this display takes a
  * picture there from memory of ours. */
@@ -513,74 +629,33 @@ static int cmd_mfi(const char *folder) {
     return ok ? 0 : 1;
 }
 
-static int cmd_scan(void) {
-    int fd;
-    struct termios saved;
-    const char *error = chip_open(&fd, &saved);
-    if (error) {
-        printf("FAIL %s\n", error);
-        return 1;
-    }
-    struct c703_gt_discovery found = {0};
-    const int rc = c703_gt_discover(fd, &found);
-    chip_close(fd, &saved);
-    if (rc) {
-        printf("FAIL scan %d\n", rc);
-        return 1;
-    }
-    char text[C703_GT_PHONE_MAX * 40 + 32], mac[18];
-    mac_format(mac, found.local);
-    int used = snprintf(text, sizeof(text), "%s\n", mac);
-    for (size_t i = 0; i < found.count; ++i) {
-        char *name = found.phones[i].name;
-        for (char *c = name; *c; ++c)
-            if ((unsigned char)*c < 32 || *c == 127) *c = ' ';
-        mac_format(mac, found.phones[i].address);
-        printf("PHONE %s %s\n", mac, name);
-        used += snprintf(text + used, sizeof(text) - (size_t)used, "%s\n", mac);
-    }
-    if (!file_write(SCAN_FILE, text)) {
-        puts("FAIL cannot write " DATA_DIR);
-        return 1;
-    }
-    puts("OK");
-    return 0;
-}
-
-/* Only a phone the last scan saw: a mistyped address would be tried for ever. */
-static int cmd_use(const char *address) {
-    char text[1024] = "", line[64];
-    uint8_t mac[6];
-    if (!mac_parse(address, mac) || file_read(SCAN_FILE, (uint8_t *)text, sizeof(text) - 1) <= 0 ||
-        strlen(text) < 18 || !strstr(text + 18, address)) {
-        puts("FAIL not in the last scan");
-        return 1;
-    }
-    (void)snprintf(line, sizeof(line), "%.17s %s\n", text, address);
-    const bool ok = file_write(PHONE_FILE, line);
-    puts(ok ? "OK" : "FAIL cannot write " DATA_DIR);
-    return ok ? 0 : 1;
-}
-
 /* ---- run ---- */
 
 static void on_status(void *context, c703_wireless_state state, uint32_t number) {
     static const char *const stages[] = {"BLUETOOTH", "CONFIRM", "WAIT_WIFI", "CONTROL", "WIFI_IAP2", "ENDED",
                                          "IAP2_READY", "AUTHENTICATED"};
     struct session *s = context;
-    if (state == C703_WIRELESS_CONFIRM_NUMBER) printf("CONFIRM %06u\n", (unsigned)number);
-    else printf("STAGE %s\n", stages[state]);
+    if (state == C703_WIRELESS_WAIT_WIFI && number) {
+        unsigned joined, reached;
+        hotspot_devices(&joined, &reached);
+        note("ASKED again %u, on the hotspot %u, spoken to %u", (unsigned)number, joined, reached);
+        guide(s, GUIDE_ALLOW);          /* its owner may have a question to answer after all */
+        return;
+    }
+    /* A new phone is still being looked for until it asks its owner about the number, and then it
+     * waits for them. The dash's own yes changes neither. */
+    if (state == C703_WIRELESS_BLUETOOTH && !s->known) return;
     /* The iAP2 link over Wi-Fi may come up after the first picture, and no other may follow soon. */
-    if (state != C703_WIRELESS_ENDED && !s->decoded) (void)c703_gt_status_stage(s->status, stages[state]);
+    if (state == C703_WIRELESS_ENDED || s->decoded) note("STAGE %s", stages[state]);
+    else say(s, stages[state]);
 }
 
-/* The rider chose this phone by hand, and the phone shows the number and asks
- * its owner; only the dash's side is answered for them. */
+/* The phone shows the number and asks its owner; only the dash's side is answered for them. */
 static int on_confirm(void *context, uint32_t number) { (void)context; (void)number; return 1; }
 
 static void on_session_end(void *context, enum c703_session_stop_reason reason, int result) {
     struct session *s = context;
-    printf("SESSION %s %d\n", c703_session_stop_name(reason), result);
+    note("SESSION %s %d", c703_session_stop_name(reason), result);
     (void)c703_gt_status_session(s->status, c703_session_stop_name(reason), result);
 }
 
@@ -620,45 +695,103 @@ static void uuid_for(char text[37], const uint8_t address[6]) {
     (void)snprintf(text, 37, "%.8s-%.4s-%.4s-%.4s-%.12s", hex, hex + 8, hex + 12, hex + 16, hex + 20);
 }
 
+/* ---- the phone ---- */
+
 /* A pairing belongs to one phone, one dash and one identity; for others, or if it is damaged, it
  * is of no use and a new one is begun. */
-static bool pair_open(struct c703_gt_pair *pair, const uint8_t phone[6], const uint8_t local[6],
-                      const c703_mfi_identity *id) {
-    if (c703_gt_pair_open(pair, PAIR_DIR, phone, local, id->certificate, id->size)) return true;
+static bool pairing_open(struct pairing *p, const c703_mfi_identity *id) {
+    uint8_t phone[6];
+    for (size_t i = 0; i < 6; ++i) phone[i] = p->phone[5 - i];
+    if (c703_gt_pair_open(&p->pair, PAIR_DIR, phone, p->local, id->certificate, id->size)) return true;
     DIR *dir = opendir(PAIR_DIR);
     for (struct dirent *e; dir && (e = readdir(dir));)
         if (e->d_name[0] != '.') (void)unlinkat(dirfd(dir), e->d_name, 0);
     if (dir) closedir(dir);
-    return c703_gt_pair_open(pair, PAIR_DIR, phone, local, id->certificate, id->size);
+    return c703_gt_pair_open(&p->pair, PAIR_DIR, phone, p->local, id->certificate, id->size);
+}
+
+/* As soon as the two are paired: the ignition may go off at any time after it. */
+static bool pairing_save(void *context, const uint8_t peer[6], const uint8_t key[C703_BT_LINK_KEY_SIZE]) {
+    const struct pairing *p = context;
+    if (!c703_gt_bt_save(context, peer, key)) return false;
+    if (!phone_write(p->local, p->phone)) note("PHONE cannot be written");
+    return true;
+}
+
+/* The phone that was paired before, if the pairing is still good. */
+static bool pairing_known(struct pairing *p, const c703_mfi_identity *id) {
+    if (!phone_read(p->local, p->phone) || !pairing_open(p, id)) return false;
+    if (p->pair.record.have_bond) return true;
+    c703_gt_pair_close(&p->pair);
+    return false;
+}
+
+static unsigned refusals_of(const struct session *s, const uint8_t phone[6]) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < s->refusals; ++i) n += !memcmp(s->refused[i], phone, 6);
+    return n;
+}
+
+/* A phone can be found only while its Bluetooth settings are open. Of several: the one that said no
+ * least often, then the nearest. NULL, or why there is none. */
+static const char *phone_find(struct session *s, struct pairing *p) {
+    int fd;
+    struct termios saved;
+    struct c703_gt_discovery found;
+    const char *error = chip_open(&fd, &saved);
+    if (error) return error;
+    say(s, "SEARCH");
+    const int rc = c703_gt_discover(fd, stop_pipe[0], &found);
+    chip_close(fd, &saved);
+    const struct c703_gt_phone *best = found.phones;
+    for (const struct c703_gt_phone *f = best; f < found.phones + found.count; ++f) {
+        const unsigned no = refusals_of(s, f->address), least = refusals_of(s, best->address);
+        if (no < least || (no == least && f->dbm > best->dbm)) best = f;
+    }
+    if (rc) note("SEARCH failed %d", rc);
+    else if (found.count) note("PHONES %zu, trying one at %d dBm", found.count, best->dbm);
+    else if (s->found) note("PHONES 0");
+    s->found = found.count;
+    if (!found.count) return "SEARCH";
+    memcpy(p->local, found.local, 6);
+    memcpy(p->phone, best->address, 6);
+    return NULL;
 }
 
 /* One connection, from Bluetooth to its end. Returns what is missing before it
  * can start, or NULL with the wireless result in *result. */
 static const char *connect_once(struct session *s, struct identity *id, uint8_t *screen, int *result) {
     struct settings *set = s->settings;
-    uint8_t local[6], phone[6];
     struct hotspot hotspot;
+    struct pairing p;
     if (!id->signer.key && !identity_open(id, MFI_DIR)) return "NEED_MFI";
-    if (!phone_read(local, phone)) return "NEED_PHONE";
     const char *error = hotspot_read(&hotspot);
     if (error) return error;
     if (!mdnsd_ready(set->mdnsd)) return "BONJOUR";
+    s->known = pairing_known(&p, &id->signer.identity);
+    if (!s->known) {
+        if ((error = phone_find(s, &p))) return error;
+        if (!pairing_open(&p, &id->signer.identity)) return "PAIR_FILE";
+    }
 
     char mac[18], uuid[37], name[32];
-    mac_format(mac, local);
-    uuid_for(uuid, local);
-    (void)snprintf(name, sizeof(name), "ZONTES %02X%02X", local[4], local[5]);
+    mac_format(mac, p.local);
+    uuid_for(uuid, p.local);
+    (void)snprintf(name, sizeof(name), "ZONTES %02X%02X", p.local[4], p.local[5]);
+    const struct c703_hci_bond bond = {&p, c703_gt_bt_lookup, pairing_save, c703_gt_bt_forget};
+    const struct c703_hid_source keys = {c703_hid_queue_fd(set->dash.keys), c703_hid_queue_next, set->dash.keys};
     c703_wireless_config w = {
+        .bluetooth_bond = &bond,
         .ap_peer = {DASH_WIFI, "/run/hostapd/" DASH_WIFI},
         .accessory = {.name = name, .model = "ZT368G", .manufacturer = "ZONTES", .firmware = "1.0",
                       .serial = mac, .hardware = "ZT368G", .language = "en"},
         .wifi = {hotspot.ssid, hotspot.passphrase, (uint8_t)hotspot.channel, 2, hotspot.bssid},
-        .setup_ms = 60000,
+        .setup_ms = SETUP_MS,
         .dns_sd_client = &c703_bonjour_client,
         .status = on_status, .confirmation = on_confirm, .ui = s,
     };
-    memcpy(w.accessory.bluetooth_address, local, 6);
-    for (size_t i = 0; i < 6; ++i) w.bluetooth_peer[i] = phone[5 - i];
+    memcpy(w.accessory.bluetooth_address, p.local, 6);
+    memcpy(w.bluetooth_peer, p.pair.peer, 6);
     const c703_info info = {
         .device_id = mac, .source_version = "950.7.1", .features = carplay_features, .hid_knob = true,
         .display = {{set->area.x, set->area.y, set->area.w, set->area.h}, 179,
@@ -666,21 +799,11 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     };
     uint8_t *plist = NULL;
     size_t plist_size = 0;
-    struct c703_gt_pair pair;
-    if (c703_info_build(&info, &w.accessory, &plist, &plist_size)) return "SETTINGS";
-    if (!pair_open(&pair, w.bluetooth_peer, local, &id->signer.identity)) {
-        c703_info_free(plist);
-        return "PAIR_FILE";
-    }
-    const struct c703_hci_bond bond = {&pair, c703_gt_bt_lookup, c703_gt_bt_save, c703_gt_bt_forget};
-    const bool bonded = pair.record.have_bond;
-    const struct c703_hid_source keys = {c703_hid_queue_fd(set->dash.keys), c703_hid_queue_next, set->dash.keys};
-    w.bluetooth_bond = &bond;
-
     int fd = -1;
     struct termios saved;
     struct c703_cedar *cedar = NULL;
-    error = chip_open(&fd, &saved);
+    if (c703_info_build(&info, &w.accessory, &plist, &plist_size)) error = "SETTINGS";
+    if (!error) error = chip_open(&fd, &saved);
     if (!error && !(cedar = screen_open(s))) {
         screen_error();
         chip_close(fd, &saved);
@@ -689,9 +812,9 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     if (!error) {
         (void)screen_show(s, atomic_load(&set->dash.visible));
         w.session = (struct c703_session_config){
-            .receiver_id = (const uint8_t *)pair.receiver_id, .receiver_id_size = sizeof(pair.receiver_id) - 1,
-            .signing_key = pair.signing_key, .lookup = c703_gt_air_lookup, .save = c703_gt_air_save,
-            .pair_context = &pair, .setup_pin = "3939", .info_plist = plist, .info_plist_size = plist_size,
+            .receiver_id = (const uint8_t *)p.pair.receiver_id, .receiver_id_size = sizeof(p.pair.receiver_id) - 1,
+            .signing_key = p.pair.signing_key, .lookup = c703_gt_air_lookup, .save = c703_gt_air_save,
+            .pair_context = &p, .setup_pin = "3939", .info_plist = plist, .info_plist_size = plist_size,
             .screen_buffer = screen, .screen_capacity = C703_SCREEN_MAX_BODY,
             .on_screen = c703_cedar_input, .screen_context = cedar,
             .take_keyframe_request = c703_cedar_keyframe_requested, .screen_caught_up = c703_cedar_caught_up,
@@ -699,14 +822,20 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
             .on_stop = on_session_end, .stop_context = s,
         };
         (void)inet_pton(AF_INET, DASH_IP, &w.session.local);
-        (void)c703_gt_status_stage(s->status, "CONNECTING");
+        const bool bonded = p.pair.record.have_bond;
         *result = c703_wireless_run_h4(&w, fd, s->stop_fd);
-        s->forgotten = bonded && !pair.record.have_bond;
+        s->forgotten = bonded && !p.pair.record.have_bond;
         (void)c703_gt_status_wireless(s->status, *result);
+        note("WIRELESS %d", *result);
         chip_close(fd, &saved);
         screen_close(s, cedar);
+        /* A phone without the service of CarPlay, that never had a session: no iPhone. */
+        const bool stranger = *result == C703_SDP_NO_SERVICE && !p.pair.record.airplay_size;
+        if (stranger) (void)unlink(PHONE_FILE);
+        if ((stranger || (*result == C703_HCI_DENIED && !s->forgotten)) && s->refusals < REFUSALS)
+            memcpy(s->refused[s->refusals++], p.phone, 6);
     }
-    c703_gt_pair_close(&pair);
+    c703_gt_pair_close(&p.pair);
     c703_info_free(plist);
     sodium_memzero(&hotspot, sizeof(hotspot));
     return error;
@@ -719,17 +848,36 @@ static void *read_dash(void *context) {
     return NULL;
 }
 
-/* What the phone, or its owner, said no to. NULL: nothing. */
-static const char *refused(int result) {
-    return result == C703_HCI_DENIED ? "PAIRING_REFUSED" : result == C703_MFI_DENIED ? "MFI_REFUSED" :
-           result == C703_BOOT_REJECTED ? "REFUSED" : NULL;
+/* What the phone, or its owner, said no to; asking again would only annoy. NULL: nothing. */
+static const char *refused(const struct session *s, int result) {
+    return result == C703_MFI_DENIED ? "MFI_REFUSED" : result == C703_BOOT_REJECTED ? "REFUSED" :
+           s->refusals == REFUSALS ? "PAIRING_REFUSED" : NULL;
 }
 
-static int cmd_run(struct settings *s) {
+/* Opening the page ends the wait. True when it is time to end. */
+static bool rest(const struct dash *dash, int opened, int ms) {
+    do {
+        if (pause_ms(200)) return true;
+        ms -= 200;
+    } while (ms > 0 && atomic_load(&dash->entered) == opened);
+    return false;
+}
+
+/* How long to wait after a connection that did not come up. The chip is the one of the hotspot too,
+ * so after some minutes without a phone it is left alone more. */
+static int next_wait_ms(const struct session *s, int before, time_t trying) {
+    if (s->decoded || s->forgotten) return 1000;
+    if (s->refusals) return 5000;
+    const int most = trying < 180 ? 4000 : 16000;
+    return before * 2 < 1000 ? 1000 : before * 2 < most ? before * 2 : most;
+}
+
+static int cmd_run(struct settings *s, int guide_link) {
     static struct identity id;
     struct c703_gt_status status;
-    struct session session = {.settings = s, .status = &status, .screen_link = -1,
-                              .link_mutex = PTHREAD_MUTEX_INITIALIZER, .stop_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)};
+    struct session session = {.settings = s, .status = &status, .screen_link = -1, .guide_link = guide_link,
+                              .link_mutex = PTHREAD_MUTEX_INITIALIZER,
+                              .stop_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)};
     uint8_t *screen = malloc(C703_SCREEN_MAX_BODY);
     struct dash *dash = &s->dash;
     dash->keys = c703_hid_queue_new();
@@ -741,53 +889,54 @@ static int cmd_run(struct settings *s) {
         puts("FAIL start");
         return 1;
     }
-    const char *said = NULL;
-    unsigned wait = 0;
     /* Looks for the phone only while the rider has the Connection page open;
      * once connected it stays so on the other pages, hidden. */
-    while (!pause_ms(wait ? (int)wait * 1000 : 200)) {
-        const char *stage = !atomic_load(&dash->connected) ? "NO_KEY_READER" :
-                            !atomic_load(&dash->visible) ? "WAIT_PAGE" : NULL;
-        int result = 0;
-        if (!stage) {
-            const int entered = atomic_load(&dash->entered);
-            eventfd_t end;
-            (void)eventfd_read(session.stop_fd, &end);   /* that of the connection before; */
-            if (pause_ms(0)) break;                      /* after a stop there is none */
-            session.decoded = session.forgotten = false;
-            stage = connect_once(&session, &id, screen, &result);
-            if (!stage) {
-                printf("WIRELESS %d\n", result);
-                said = NULL;
-                if (atomic_load(&session.screen_lost)) {
-                    puts("SCREEN lost");
-                    wait = 3;
-                    continue;
-                }
-                if (refused(result) && !session.forgotten) {
-                    /* Asking again would only annoy; opening the page again does. */
-                    printf("STAGE %s\n", refused(result));
-                    (void)c703_gt_status_stage(&status, refused(result));
-                    while (atomic_load(&dash->entered) == entered && !pause_ms(500)) {}
-                    wait = 0;
-                    continue;
-                }
-                wait = session.decoded || session.forgotten || !wait ? 1 : wait < 16 ? wait * 2 : 16;
-                continue;
-            }
-            wait = 3;
-        } else wait = 0;
-        if (!said || strcmp(said, stage)) {
-            printf("STAGE %s\n", stage);
-            (void)c703_gt_status_stage(&status, stage);
-            said = stage;
+    const char *no = NULL;      /* what was refused since the page was opened */
+    int opened = -1, wait = 0;
+    time_t since = 0;
+    while (!rest(dash, opened, wait)) {
+        const char *missing = !atomic_load(&dash->connected) ? "NO_KEY_READER" :
+                              !atomic_load(&dash->visible) ? "WAIT_PAGE" : NULL;
+        const int entered = atomic_load(&dash->entered);
+        if (!missing && opened != entered) {
+            opened = entered;
+            since = uptime();
+            session.refusals = 0;
+            no = NULL;
         }
+        if (missing || no) {
+            say(&session, missing ? missing : no);
+            wait = 0;
+            continue;
+        }
+        eventfd_t end;
+        (void)eventfd_read(session.stop_fd, &end);   /* that of the connection before; */
+        if (pause_ms(0)) break;                      /* after a stop there is none */
+        session.decoded = session.forgotten = false;
+        int result = 0;
+        missing = connect_once(&session, &id, screen, &result);
+        const time_t trying = uptime() - since;
+        if (missing) {
+            say(&session, missing);
+            wait = strcmp(missing, "SEARCH") ? 3000 : trying < 180 ? 1000 : 16000;
+            continue;
+        }
+        session.said = NULL;
+        if (atomic_load(&session.screen_lost)) {
+            note("SCREEN lost");
+            wait = 3000;
+            continue;
+        }
+        if (session.decoded) since = uptime();
+        no = refused(&session, result);
+        wait = next_wait_ms(&session, wait, trying);
     }
     pthread_join(reader, NULL);
     if (mdnsd_pid > 0) {
         (void)kill(mdnsd_pid, SIGTERM);
         (void)waitpid(mdnsd_pid, NULL, 0);
     }
+    guide(&session, GUIDE_NONE);
     c703_hid_queue_free(dash->keys);
     c703_mfi_v3_close(&id.signer);
     c703_gt_status_destroy(&status);
@@ -796,22 +945,49 @@ static int cmd_run(struct settings *s) {
     return 0;
 }
 
-/* The receiver as a child of a process that only waits: if it crashes, its picture goes and it
- * is started again. Both end when they are asked to, since they share stop_pipe. */
+/* The words on the page, as the receiver orders them, until it has ended. An order holds for some
+ * seconds: words must not outlive a receiver that hangs. */
+static void guide_follow(const struct settings *s, int link) {
+    struct guide g;
+    note("GUIDE %s", guide_open(&g, GUIDE_FILE, &s->area) ? "ok" : "none");
+    uint8_t order = GUIDE_NONE;
+    for (struct timespec heard = {0}, now;;) {
+        struct pollfd p = {link, POLLIN, 0};
+        const int n = poll(&p, 1, order == GUIDE_NONE ? -1 : LINK_AGAIN_MS / 2);
+        (void)clock_gettime(CLOCK_MONOTONIC, &now);
+        if (n > 0) {
+            const ssize_t got = recv(link, &order, 1, 0);
+            if (!got || (got < 0 && errno != EINTR)) break;
+            heard = now;
+        } else if (now.tv_sec - heard.tv_sec > LINK_HOLDS_MS / 1000) order = GUIDE_NONE;
+        guide_show(&g, order <= GUIDE_MESSAGES ? (enum guide_message)order : GUIDE_NONE);
+    }
+    guide_close(&g);
+}
+
+/* The receiver as a child of a process that only shows its words: if it crashes, its picture goes
+ * and it is started again. Both end when they are asked to, since they share stop_pipe. */
 static int cmd_guard(struct settings *s) {
+    dated = true;
     for (int wait = 3;; wait = wait < 60 ? wait * 2 : 60) {
         disp_off_noted();
         (void)fflush(stdout);
+        int link[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, link)) return 1;
         const pid_t child = fork();
         if (!child) {
             (void)prctl(PR_SET_PDEATHSIG, SIGTERM);
-            return cmd_run(s);
+            close(link[0]);
+            return cmd_run(s, link[1]);
         }
+        close(link[1]);
+        if (child > 0) guide_follow(s, link[0]);
+        close(link[0]);
         int status = 0;
         while (child > 0 && waitpid(child, &status, 0) < 0 && errno == EINTR) {}
         disp_off_noted();
         if (child < 0 || !WIFSIGNALED(status)) return child < 0 ? 1 : WEXITSTATUS(status);
-        printf("CRASHED signal %d\n", WTERMSIG(status));
+        note("CRASHED signal %d", WTERMSIG(status));
         if (pause_ms(wait * 1000)) return 0;
     }
 }
@@ -844,15 +1020,13 @@ int main(int argc, char **argv) {
     if (!strcmp(command, "demo")) return cmd_demo(&s, atoi(argument));
     if (!strcmp(command, "clear")) { disp_off_noted(); puts("OK"); return 0; }
     if (!strcmp(command, "mfi")) return cmd_mfi(argument);
-    if (strcmp(command, "scan") && strcmp(command, "use") && strcmp(command, "run")) {
-        fputs("usage: rx368 [-c file] [-w worker368] [-m mdnsd] probe|demo|mfi <folder>|scan|use <address>|run|clear\n", stderr);
+    if (strcmp(command, "run")) {
+        fputs("usage: rx368 [-c file] [-w worker368] [-m mdnsd] probe|demo|mfi <folder>|run|clear\n", stderr);
         return 2;
     }
     if ((mkdir(DATA_DIR, 0700) && errno != EEXIST) || (mkdir(PAIR_DIR, 0700) && errno != EEXIST)) {
         puts("FAIL cannot write " DATA_DIR);
         return 1;
     }
-    if (!strcmp(command, "scan")) return cmd_scan();
-    if (!strcmp(command, "use")) return cmd_use(argument);
     return cmd_guard(&s);
 }

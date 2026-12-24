@@ -1,13 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Settings › Handlebar buttons › CarPlay on the dash: check the dash, see a test picture, find
-/// the iPhone, and only then install. Looks like the handlebar set-up.
+/// Settings › Handlebar buttons › CarPlay on the dash: one button installs it and shows a test
+/// picture, one question; then the way to the first connection, ticked off as the dash goes it.
+/// Looks like the handlebar set-up.
 struct DashCarPlayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = DashCarPlaySetup()
-    @State private var settingKeysUp = false
+    @State private var confirmForget = false
     @State private var confirmRemove = false
 
     var body: some View {
@@ -18,11 +19,12 @@ struct DashCarPlayView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if model.phase == .connecting { more }
             }
             .frame(height: 44)
 
             Spacer(minLength: 8)
-            hero.frame(height: 180)
+            hero.frame(height: isOnTheWay ? 110 : 180)
 
             VStack(spacing: 10) {
                 Text(title)
@@ -34,14 +36,12 @@ struct DashCarPlayView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.top, 24)
+            .padding(.top, isOnTheWay ? 16 : 24)
             .padding(.horizontal, 8)
-            .id(model.phase)
+            .id(title)
 
-            if showsSteps {
-                StepList(steps: model.steps).padding(.top, 24)
-            } else if case let .choosing(phones) = model.phase {
-                phoneList(phones).padding(.top, 20)
+            if !steps.isEmpty {
+                StepList(steps: steps).padding(.top, 24)
             }
             Spacer(minLength: 16)
             VStack(spacing: 4) { buttons }
@@ -50,21 +50,23 @@ struct DashCarPlayView: View {
         .padding(.bottom, 8)
         .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.phase)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.stage)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.steps)
-        .onAppear { model.watch() }
+        .keepsScreenOn("dash carplay")
+        .onAppear { model.open() }
         .onDisappear { model.close() }
         .onChange(of: model.phase) { phase in
             switch phase {
-            case .choosing, .installed, .removed:
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            case .failed, .notYet:
-                UINotificationFeedbackGenerator().notificationOccurred(.error)
-            default:
-                break
+            case .removed: UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case .failed: UINotificationFeedbackGenerator().notificationOccurred(.error)
+            default: break
             }
         }
-        .fullScreenCover(isPresented: $settingKeysUp, onDismiss: { model.startOver() }) {
-            HandlebarSetupView(entry: .setup)
+        .onChange(of: model.stage) { stage in
+            if stage == .showing { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        }
+        .confirmationDialog("เปลี่ยน iPhone?", isPresented: $confirmForget, titleVisibility: .visible) {
+            Button("ลืม iPhone เครื่องเดิม", role: .destructive) { model.forgetPhone() }
         }
         .confirmationDialog("ถอน CarPlay ออกจากจอ?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("ถอนและคืนค่าเดิม", role: .destructive) { model.remove() }
@@ -72,28 +74,64 @@ struct DashCarPlayView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var showsSteps: Bool {
-        if case .failed = model.phase { return true }
-        return model.isWorking
+    private var more: some View {
+        Menu {
+            if model.knowsPhone {
+                Button { confirmForget = true } label: { Label("เปลี่ยน iPhone", systemImage: "iphone") }
+            }
+            Button(role: .destructive) { confirmRemove = true } label: {
+                Label("ถอน CarPlay ออกจากจอ", systemImage: "trash")
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 22))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("เพิ่มเติม")
     }
+
+    /// The dash answers, and is on its way to CarPlay: the steps are what matters.
+    private var isOnTheWay: Bool {
+        guard model.phase == .connecting else { return false }
+        switch model.stage {
+        case nil, .problem, .stopped, .showing: return false
+        default: return true
+        }
+    }
+
+    private var steps: [HandlebarKeysSetup.Step] {
+        if isOnTheWay, let stage = model.stage { return DashCarPlay.steps(at: stage, newPhone: model.isNewPhone) }
+        if case .failed = model.phase { return model.steps }
+        return model.isWorking ? model.steps : []
+    }
+
+    /// The rider's eyes belong on the dash now.
+    private var isShowing: Bool { model.phase == .installing && model.activeStep == "show" }
+
+    // MARK: The picture
 
     @ViewBuilder
     private var hero: some View {
         switch model.phase {
-        case .intro where DashCarPlay.isInstalled, .installed:
-            if model.stage == .showing { DoneMark() } else { picture("car.fill") }
         case .intro, .asking: picture("car.fill")
-        case .findPhone, .choosing: picture("iphone")
-        case .checking, .scanning, .installing, .removing:
-            WorkRing(progress: model.progress, symbol: symbol)
+        case .installing, .finishing, .forgetting, .removing: WorkRing(progress: model.progress, symbol: symbol)
+        case .connecting:
+            switch model.stage {
+            case .showing: DoneMark()
+            case .problem, .stopped: ProblemMark()
+            case nil: picture("wifi")
+            case .openPage, .starting: picture("car.fill", size: 56)
+            default: picture("iphone", size: 56)
+            }
         case .removed: DoneMark()
-        case .notYet, .needsKeys, .failed: ProblemMark()
+        case .failed: ProblemMark()
         }
     }
 
-    private func picture(_ name: String) -> some View {
+    private func picture(_ name: String, size: CGFloat = 72) -> some View {
         Image(systemName: name)
-            .font(.system(size: 72, weight: .regular))
+            .font(.system(size: size, weight: .regular))
             .foregroundStyle(AppTheme.accent)
             .accessibilityHidden(true)
     }
@@ -101,11 +139,11 @@ struct DashCarPlayView: View {
     private var symbol: String {
         switch model.activeStep {
         case "connect": "wifi"
-        case "upload": "arrow.up"
+        case "keys", "upload": "arrow.up"
         case "check": "checkmark.shield"
         case "show": "car"
-        case "scan": "magnifyingglass"
         case "install": "arrow.down.to.line"
+        case "forget": "iphone"
         case "remove": "arrow.uturn.backward"
         default: "ellipsis"
         }
@@ -115,133 +153,79 @@ struct DashCarPlayView: View {
 
     private var title: String {
         switch model.phase {
-        case .intro where DashCarPlay.isOutdated: String(localized: "CarPlay บนจอมีรุ่นใหม่")
-        case .intro where DashCarPlay.isInstalled, .installed: stageTitle
-        case .intro: String(localized: "CarPlay บนจอรถ (BETA)")
-        case .checking: String(localized: "ดูที่จอรถ")
-        case .asking(.seen): String(localized: "เห็นภาพทดสอบไหม")
-        case .asking(.speed): String(localized: "ยังเห็นความเร็วอยู่ไหม")
-        case .findPhone: String(localized: "ค้นหา iPhone เครื่องนี้")
-        case .scanning: String(localized: "กำลังค้นหา")
-        case .choosing: String(localized: "เลือก iPhone")
-        case .installing: String(localized: "กำลังติดตั้ง")
+        case .intro:
+            DashCarPlay.isInstalled ? String(localized: "CarPlay บนจอมีรุ่นใหม่") : String(localized: "CarPlay บนจอรถ (BETA)")
+        case .installing: isShowing ? String(localized: "ดูที่จอรถ") : String(localized: "กำลังติดตั้ง")
+        case .asking: String(localized: "เห็นภาพทดสอบ และยังเห็นความเร็วไหม")
+        case .finishing: String(localized: "กำลังติดตั้ง")
+        case .connecting: stageTitle
+        case .forgetting: String(localized: "กำลังเปลี่ยน iPhone")
         case .removing: String(localized: "กำลังคืนค่าเดิม")
         case .removed: String(localized: "คืนค่าเดิมแล้ว")
-        case .notYet: String(localized: "จอนี้ยังใช้ไม่ได้")
-        case .needsKeys: String(localized: "ติดตั้งตัวส่งปุ่มก่อน")
         case .failed: String(localized: "ไม่สำเร็จ")
         }
     }
 
     private var message: String {
         switch model.phase {
-        case .intro where DashCarPlay.isOutdated && model.report == .idle:
-            String(localized: "ตรวจจอและดูภาพทดสอบก่อน ยังไม่ติดตั้ง")
-        case .intro where DashCarPlay.isInstalled, .installed: stageMessage
-        case .intro: String(localized: "ตรวจจอและดูภาพทดสอบก่อน ยังไม่ติดตั้ง")
-        case .checking: String(localized: "ภาพจะขึ้นราว 8 วินาที")
+        case .intro:
+            DashCarPlay.isInstalled ? String(localized: "อัปเดตแล้วเชื่อมต่อได้เลย")
+                : String(localized: "ภาพทดสอบจะขึ้นจอ 8 วินาทีก่อน แล้วค่อยติดตั้ง")
+        case .installing: isShowing ? String(localized: "รอสักครู่ ภาพจะขึ้นกลางจอ") : String(localized: "เปิดกุญแจค้างไว้")
         case .asking: String(localized: "ไม่แน่ใจ กดดูอีกครั้ง")
-        case .findPhone: String(localized: "กดค้นหา แล้วเปิดหน้า ตั้งค่า › บลูทูธ ค้างไว้ 1 นาที")
-        case .scanning: String(localized: "เปิดหน้า ตั้งค่า › บลูทูธ ตอนนี้ แล้วค่อยกลับมา")
-        case .choosing: String(localized: "ชื่อเดียวกับใน ตั้งค่า › ทั่วไป › เกี่ยวกับ")
-        case .installing, .removing: String(localized: "เปิดกุญแจค้างไว้")
+        case .connecting: stageMessage
+        case .finishing, .forgetting, .removing: String(localized: "เปิดกุญแจค้างไว้")
         case .removed: String(localized: "จอกลับเป็นเหมือนเดิม")
-        case let .notYet(problem): reportMessage(problem)
-        case .needsKeys: String(localized: "CarPlay บนจอใช้ปุ่มแฮนด์จากตัวส่งปุ่ม")
         case let .failed(reason): reason
         }
     }
 
+    /// What to do now.
     private var stageTitle: String {
         switch model.stage {
-        case nil: String(localized: "ติดตั้งแล้ว")
+        case nil: String(localized: "กำลังเชื่อมต่อจอ")
         case .openPage: String(localized: "เปิดหน้า Connection บนจอ")
-        case .connecting: String(localized: "กำลังเชื่อมต่อ iPhone")
-        case .confirm: String(localized: "กดจับคู่บน iPhone")
+        case .openSettings: String(localized: "เปิด ตั้งค่า › บลูทูธ บน iPhone")
+        case .calling: String(localized: "กำลังเชื่อมต่อ iPhone")
+        case .pair: String(localized: "กดจับคู่บน iPhone")
+        case .allow:
+            model.isNewPhone ? String(localized: "กดใช้ CarPlay บน iPhone") : String(localized: "กำลังเชื่อมต่อ iPhone")
+        case .starting: String(localized: "กำลังเปิด CarPlay")
         case .showing: String(localized: "CarPlay ขึ้นจอแล้ว")
-        case let .problem(code) where code.hasSuffix("REFUSED"): String(localized: "iPhone ไม่ตอบรับ")
+        case let .problem(word) where word.hasSuffix("REFUSED"): String(localized: "iPhone ไม่ตอบรับ")
         case .problem, .stopped: String(localized: "ยังเชื่อมต่อไม่ได้")
         }
     }
 
     private var stageMessage: String {
-        guard model.report == .idle else { return sendingMessage }
-        return switch model.stage {
-        case nil: String(localized: "ต่อ Wi-Fi ของรถเพื่อดูสถานะ")
+        switch model.stage {
+        case nil: String(localized: "เปิดกุญแจ แล้วต่อ Wi-Fi ของรถ")
         case .openPage: String(localized: "จอจะเริ่มเชื่อมต่อเมื่ออยู่หน้านั้น")
-        case .connecting, .confirm: String(localized: "กดอนุญาตเมื่อ iPhone ถาม")
-        case .showing: String(localized: "ซ่อนเองเมื่อออกจากหน้า Connection")
-        case let .problem(code): advice(for: code)
+        case .openSettings: String(localized: "เปิดหน้านั้นค้างไว้ จน iPhone ถามให้จับคู่กับ ZONTES")
+        case .calling: String(localized: "ถ้ารอนาน ให้เปิด ตั้งค่า › บลูทูธ บน iPhone ค้างไว้")
+        case .pair: String(localized: "ไม่ต้องเทียบรหัส")
+        case .allow: String(localized: "ไม่มีคำถามขึ้น ให้เปิด ตั้งค่า › ทั่วไป › CarPlay แล้วเลือก ZONTES")
+        case .starting: String(localized: "รอสักครู่")
+        case .showing: String(localized: "ครั้งต่อไปแค่เปิดหน้า Connection")
+        case let .problem(word): advice(for: word)
         case .stopped: String(localized: "ปิดเปิดกุญแจแล้วลองใหม่")
         }
     }
 
     /// What the rider can do about it; a code for the team when it is nothing of theirs.
-    private func advice(for code: String) -> String {
-        switch code {
-        case "NO_ANSWER": String(localized: "เปิดบลูทูธบน iPhone แล้วรอสักครู่")
-        case "NO_WIFI": String(localized: "เปิด Wi-Fi บน iPhone แล้วรอสักครู่")
+    private func advice(for word: String) -> String {
+        switch word {
         case "REFUSED": String(localized: "ออกจากหน้า Connection แล้วเปิดใหม่")
-        case "PAIRING_REFUSED": String(localized: "ลืม ZONTES ในบลูทูธของ iPhone แล้วเปิดหน้า Connection ใหม่")
+        case "PAIRING_REFUSED":
+            String(localized: "เปิดหน้า Connection ใหม่ แล้วกดจับคู่บน iPhone ถ้าไม่มีคำถาม ให้ลืม ZONTES ใน ตั้งค่า › บลูทูธ ก่อน")
         case "MFI_REFUSED": String(localized: "iPhone ไม่รับใบรับรอง MFi ของแอป")
         case "NEED_MFI": String(localized: "ไฟล์ MFi บนจอใช้ไม่ได้ ถอนแล้วติดตั้งใหม่")
-        case "NEED_PHONE": String(localized: "กดเปลี่ยน iPhone แล้วเลือกเครื่องนี้")
         case "NO_KEY_READER": String(localized: "ตัวส่งปุ่มบนจอไม่ทำงาน ปิดเปิดกุญแจแล้วลองใหม่")
         case "HOTSPOT_OFF", "HOTSPOT_PASSWORD": String(localized: "Wi-Fi ของจอยังไม่พร้อม รอสักครู่แล้วลองอีกครั้ง")
         case "BLUETOOTH_BUSY", "BLUETOOTH_PORT", "BLUETOOTH_SILENT":
             String(localized: "บลูทูธบนจอไม่ตอบ ปิดเปิดกุญแจแล้วลองใหม่")
-        default: String(localized: "รหัส \(code)")
+        default: String(localized: "รหัส \(word)")
         }
-    }
-
-    private func reportMessage(_ problem: DashCarPlaySetup.Problem) -> String {
-        guard model.report == .idle else { return sendingMessage }
-        return switch problem {
-        case .bluetooth: String(localized: "บลูทูธบนจอไม่ตอบ ยังไม่ได้ติดตั้งอะไร")
-        case .screen, .notSeen: String(localized: "ภาพทดสอบไม่ขึ้น ยังไม่ได้ติดตั้งอะไร")
-        case .coversSpeed: String(localized: "ภาพบังความเร็ว ยังไม่ได้ติดตั้งอะไร")
-        }
-    }
-
-    private var sendingMessage: String {
-        switch model.report {
-        case .idle, .working: String(localized: "กำลังส่งผลตรวจ")
-        case .sent: String(localized: "ส่งผลตรวจแล้ว ขอบคุณ")
-        case .kept: String(localized: "ไม่มีอินเทอร์เน็ต จะส่งให้เองภายหลัง")
-        }
-    }
-
-    // MARK: Phones
-
-    private func phoneList(_ phones: [DashCarPlay.Phone]) -> some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                ForEach(phones) { phone in
-                    Button { model.install(for: phone) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(phone.name.isEmpty ? String(localized: "ไม่มีชื่อ") : phone.name)
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                Text(phone.id.suffix(5))
-                                    .font(.footnote.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 60)
-                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .frame(maxHeight: 280)
     }
 
     // MARK: Buttons
@@ -249,71 +233,41 @@ struct DashCarPlayView: View {
     @ViewBuilder
     private var buttons: some View {
         switch model.phase {
-        case .intro where DashCarPlay.isInstalled, .installed:
-            if DashCarPlay.isOutdated {
-                Button("อัปเดต") { model.check() }
-                    .buttonStyle(VehicleActionStyle())
-            } else {
-                Button("เสร็จสิ้น") { dismiss() }
-                    .buttonStyle(VehicleActionStyle())
-            }
-            if model.stage != nil, model.report == .idle || model.report == .kept {
-                Button("ส่งผลตรวจให้ทีม") { model.sendStatus() }
+        case .intro:
+            Button(DashCarPlay.isInstalled ? String(localized: "อัปเดต") : String(localized: "ติดตั้ง")) { model.install() }
+                .buttonStyle(VehicleActionStyle())
+            if DashCarPlay.isInstalled {
+                Button("ถอน CarPlay ออกจากจอ") { confirmRemove = true }
                     .buttonStyle(SetupSecondaryButtonStyle())
             }
-            Button("เปลี่ยน iPhone") { model.changePhone() }
-                .buttonStyle(SetupSecondaryButtonStyle())
-            Button("ถอน CarPlay ออกจากจอ") { confirmRemove = true }
-                .buttonStyle(SetupSecondaryButtonStyle())
-        case .intro:
-            Button("ตรวจจอ") { model.check() }
-                .buttonStyle(VehicleActionStyle())
-            Text("จอดรถ ต่อ Wi-Fi รถ และเปิดหน้า Connection บนจอก่อน")
+            Text("จอดรถ เปิดกุญแจ และต่อ Wi-Fi รถก่อน")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
                 .padding(.top, 8)
-        case .checking, .scanning, .installing, .removing:
+        case .installing, .finishing, .forgetting, .removing:
             Color.clear.frame(height: 52)   // keeps the words where they are
-        case let .asking(question):
+        case .asking:
             HStack(spacing: 12) {
-                Button("เห็น") { model.answer(question, true) }
+                Button("เห็นทั้งสองอย่าง") { model.answer(seen: true) }
                     .buttonStyle(VehicleActionStyle())
-                Button("ไม่เห็น") { model.answer(question, false) }
+                Button("ไม่เห็น") { model.answer(seen: false) }
                     .buttonStyle(VehicleActionStyle(secondary: true))
             }
             Button("ดูอีกครั้ง") { model.showAgain() }
                 .buttonStyle(SetupSecondaryButtonStyle())
-        case .findPhone:
-            Button("ค้นหา") { model.findPhone() }
-                .buttonStyle(VehicleActionStyle())
-            Button("ไม่ใช่ตอนนี้") { dismiss() }
-                .buttonStyle(SetupSecondaryButtonStyle())
-        case .choosing:
-            Button("ค้นหาอีกครั้ง") { model.findPhone() }
-                .buttonStyle(SetupSecondaryButtonStyle())
-        case .removed:
-            Button("เสร็จสิ้น") { dismiss() }
-                .buttonStyle(VehicleActionStyle())
-        case .notYet:
-            switch model.report {
-            case .idle, .kept:
-                Button("ส่งผลตรวจให้ทีม") { model.sendReport() }
-                    .buttonStyle(VehicleActionStyle())
-                Button("ตรวจอีกครั้ง") { model.check() }
-                    .buttonStyle(SetupSecondaryButtonStyle())
-            case .working:
-                ProgressView().frame(height: 52)
-            case .sent:
+        case .connecting:
+            if model.stage == .showing {
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             }
-        case .needsKeys:
-            Button("ติดตั้งตัวส่งปุ่ม") { settingKeysUp = true }
+            ReportButton(report: model.report) { model.sendReport() }
+        case .removed:
+            Button("เสร็จสิ้น") { dismiss() }
                 .buttonStyle(VehicleActionStyle())
         case .failed:
             Button("ลองอีกครั้ง") { model.tryAgain() }
                 .buttonStyle(VehicleActionStyle())
+            ReportButton(report: model.report) { model.sendReport() }
         }
     }
 }

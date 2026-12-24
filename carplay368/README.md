@@ -5,9 +5,12 @@ to the 368G. A program on the dash talks to the iPhone over Bluetooth and the da
 decodes the picture with the dash's decoder, turns it into RGB, and shows it in a display layer of
 its own over the Connection page. The iPhone needs no app running for this.
 
-**It has not shown a picture on a real bike yet.** Build 1 was tried on a 368G on 2026-12-23. The
-check found the hotspot, the Bluetooth chip and the decoder, and stopped there: build 1 wanted a
-second video channel, and this dash has only one. Build 2 does not need it.
+**It has not shown an iPhone's own picture on a real bike yet.** On 2026-12-24 build 2 was on a 368G:
+the test picture was right, with 32 ms for each picture, and an iPhone paired and accepted the
+identity, but it did not come over to the dash's Wi-Fi in time. It was projecting onto the dash by
+itself meanwhile, which most likely kept it busy
+([how that is seen](docs/ABI_368G.md#whether-the-launcher-mirrors-a-phone)). Build 3 is made from what
+that report said, and has only run in the test machine.
 [What was checked, and what was not](#what-was-checked).
 
 **License:** AGPL-3.0, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The Smart Auto app brings
@@ -17,13 +20,21 @@ one build, a folder of [payload/](payload/), and installs it on the dash when th
 
 | Program | What it does |
 |---|---|
-| `rx368` | Bluetooth, pairing, iAP2, AirPlay, the page and the handlebar keys. Static. |
+| `rx368` | Bluetooth, pairing, iAP2, AirPlay, the page, the words on it, and the handlebar keys. Static. |
 | `worker368` | The decoder and the screen, in a process of its own: if it hangs or dies, it is ended and its layer taken off. Uses the dash's own libraries. |
 | `mdnsd368` | Apple's mDNSResponder, for finding the receiver on the Wi-Fi. Static. |
 
 - The picture shows only while the Connection page is open (`MODE 4` from
   [zt_keyd](https://github.com/nextradeveloper/smart-auto-ios/blob/main/docs/dash-button-compatibility.md),
   which is needed). On any other page, or without zt_keyd, it is hidden.
+- Nobody chooses an iPhone. With none paired, the dash looks for one whose Bluetooth settings are open
+  while the Connection page is; its owner agrees to pair on the iPhone. From then on the dash calls it
+  by itself whenever the page is open.
+- Until CarPlay is there, the page says what to do next, in the rider's language. The words are five
+  small pictures that the app draws and sends (`/data/carplay368/guide`, see
+  [guide368.h](src/rx368/guide368.h)); without them the page stays as it is. While the dash itself
+  mirrors a phone there, they stay away
+  ([how that is told](docs/ABI_368G.md#whether-the-launcher-mirrors-a-phone)).
 - It covers y 66–589 of the 1280 × 720 screen, the area the stock Launcher leaves for projection.
   `area=` in `/etc/carplay368.conf` changes that.
 - It takes a UI channel of the display that nobody uses, right over the dashboard. Whatever else is
@@ -40,10 +51,10 @@ one build, a folder of [payload/](payload/), and installs it on the dash when th
 ```
 check            is everything there that it needs? Installs nothing.
 demo [seconds]   a moving test picture. Installs nothing.
-scan             phones in Bluetooth range
-use <address>    the phone to use, from the last scan
-install          needs the two above, and mfi/certificate.p7b and mfi/key.pem (PKCS#8);
-                 again with newer files is an update, and keeps the phone and the identity
+install          needs check, and mfi/certificate.p7b and mfi/key.pem (PKCS#8); takes guide368.gz
+                 and carplay368.conf if they are there. Again with newer files is an update, and
+                 keeps the pairing
+forget           the iPhone it is paired with, so that it looks for another one
 status
 remove           deletes everything it added
 ```
@@ -72,25 +83,29 @@ Never change a payload folder that is out. The app that brings a new one names i
 
 ## What was checked
 
-On an ARM64 virtual machine, with the files of `payload/2`, the dash's own C library, and stand-ins
+On an ARM64 virtual machine, with the files of `payload/3`, the dash's own C library, and stand-ins
 for its hardware: a kernel module with the display's rules as read from the dash's kernel, a decoder
 with the interface of the dash's, a Bluetooth chip on a serial port, and a test phone that does the
 real protocols from Bluetooth pairing to the screen session, with an identity made for the test.
 
 - `tests/test_install368.py`: what the app does from the check to the removal, over telnet, with
-  sessions of two phones, an update, and the key turned off and on. Nothing is left afterwards.
-- `tests/test_session368.py`: whole sessions, the picture compared pixel by pixel, the keys, a phone
-  that leaves, comes back, forgets or refuses, a program that crashes or hangs, the camera box on top.
+  sessions of two phones, an update, also from `payload/2`, and the key turned off and on. Nothing is
+  left afterwards.
+- `tests/test_session368.py`: whole sessions, the picture compared pixel by pixel, the keys, several
+  phones at once, a phone that is slow, leaves, comes back, forgets or refuses, a program that crashes
+  or hangs, the words on the page, the camera box on top.
 - `tests/test_picture368.py`: the place on the display, other layers coming and going, the check.
-- `tests/test_rx368.py`: the search, the identity, the settings, starting and ending.
+- `tests/test_rx368.py`: the check, the identity, the settings, starting and ending.
 - `tests/test_setup368.sh`: the script with damaged or missing files and a program that does not start.
 - `tests/test_pixels368.c`, `tests/test_dash368.c`: the colours against the standards; page and keys.
 - Upstream's own unit tests, on the files as they are here.
 
+Run them one after the other: they share one dash, and the script stops `rx368` by its name.
+
 `worker368` also loads the 368G's own decoder libraries there and registers the H.264 decoder. There
 was no video engine to decode with, and BusyBox 1.35 stood in for the dash's 1.29.
 
-**Only a bike can show**, in the order the rider meets it: the picture of the real decoder and its
-colours, how long a picture takes, whether an iPhone accepts the identity and stays
-connected, the sound staying on the phone, which joystick way is which, and what the dash itself does
-with the same keys. The app checks the first two before it installs anything.
+**Only a bike can show** what is still open, in the order the rider meets it: the words on the page,
+whether an iPhone comes over to the Wi-Fi and stays connected, the sound staying on the phone, which
+joystick way is which, and what the dash itself does with the same keys. The real decoder and its
+colours were seen on 2026-12-24.

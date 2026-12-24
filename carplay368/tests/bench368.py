@@ -3,13 +3,13 @@
 
 The programs run as they are shipped, in a folder that holds the dash's own C library (from your
 own backup of a 368G) and in a network of their own. The dash's hardware is stood in for by
-dash_kernel (display and picture memory) and fake_cedar.c (decoder).
+dash_kernel (display, its memory, the page) and fake_cedar.c (decoder).
 
   DASH_ROOT   that folder, with /lib and /usr/lib of the dash (default /opt/dash)
   BUILD       the folder with rx368, worker368 and bonjour/mdnsd (default ../build)
   WORK        where the stand-ins are built (default /root/bench368)
 """
-import fcntl, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, tty
+import fcntl, mmap, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, tty
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get('DASH_ROOT', '/opt/dash')
@@ -71,8 +71,12 @@ def prepare():
     k = HERE + '/dash_kernel/dash368_kernel.c'
     if not newer(WORK + '/k/dash368_kernel.ko', k):
         shutil.copytree(HERE + '/dash_kernel', WORK + '/k', dirs_exist_ok=True)
-        subprocess.run(['rmmod', 'dash368_kernel'], stderr=subprocess.DEVNULL)
         sh(f'make -C {WORK}/k')
+        if os.path.exists(PROC):
+            kill(signal.SIGKILL, 'rx368', 'worker368', 'mdnsd368')
+            for n in range(16): paint_off(n // 4, n % 4)         # a picture that is on keeps the module
+            time.sleep(.2)
+            sh('rmmod dash368_kernel')
     if not os.path.exists(PROC): sh(f'insmod {WORK}/k/dash368_kernel.ko')
     jobs = [
         (WORK + '/libvdecoder.so', [HERE + '/fake_cedar.c', HERE + '/fake_cedar.h'], ['-shared', '-fPIC', '-O1', '-Wall', '-Wextra']),
@@ -93,9 +97,10 @@ def prepare():
             sh(f'mknod -m 666 {ROOT}/dev/{name} c 1 {minor}')
     for line in open('/proc/misc'):
         minor, name = line.split()
-        if name in ('disp', 'ion'):
-            subprocess.run(['rm', '-f', f'{ROOT}/dev/{name}'])
-            sh(f'mknod -m 666 {ROOT}/dev/{name} c 10 {minor}')
+        if name in ('disp', 'ion', 'dash368-fb0'):
+            at = f'{ROOT}/dev/' + name.replace('dash368-', '')
+            subprocess.run(['rm', '-f', at])
+            sh(f'mknod -m 666 {at} c 10 {minor}')
     for a, b in ((BUILD + '/rx368', 'usr/bin/rx368'), (BUILD + '/worker368', 'usr/bin/worker368'),
                  (BUILD + '/bonjour/mdnsd', 'usr/bin/mdnsd368'), (WORK + '/paint368', 'usr/bin/paint368'),
                  (WORK + '/libvdecoder.so', 'usr/lib/cedarx/libvdecoder.so'), (WORK + '/libvdecoder.so', 'usr/lib/cedarx/libawh264.so')):
@@ -164,15 +169,56 @@ def errors(): return read(PROC + 'errors')
 def memory(): return int(re.search(r'memory (\d+)', read(PROC + 'numbers'))[1])
 
 
+class Page:
+    """The Launcher's Connection page in /dev/fb0. While it mirrors a phone the middle is see-through."""
+    LINE = 1280 * 4
+    MIDDLE = 65 * LINE, 590 * LINE
+
+    def __init__(self):
+        self.file = open('/dev/dash368-fb0', 'r+b', buffering=0)
+        self.memory = mmap.mmap(self.file.fileno(), self.LINE * 1440)
+
+    def draw(self, half, phone):
+        at, to = (n + half * 720 * self.LINE for n in self.MIDDLE)
+        self.memory[at:to] = (b'\0\0\0\0' if phone else b'\0\0\0\xff') * ((to - at) // 4)
+
+    def show(self, half):
+        view = bytearray(160)                    # struct fb_var_screeninfo, with yoffset at 20
+        fcntl.ioctl(self.file, 0x4600, view)
+        struct.pack_into('I', view, 20, half * 720)
+        fcntl.ioctl(self.file, 0x4606, view)
+
+    def set(self, phone, half=0):
+        """Shown is this one; the half that is not shown holds the opposite."""
+        self.draw(half, phone)
+        self.draw(1 - half, not phone)
+        self.show(half)
+
+    def play(self, seconds, phone=False):
+        """As the Launcher draws, picture after picture: it clears the half that is not shown, and paints it."""
+        end, half = time.time() + seconds, 0
+        while time.time() < end:
+            half = 1 - half
+            self.draw(half, True)
+            time.sleep(.003)
+            self.draw(half, phone)
+            self.show(half)
+            time.sleep(.012)
+
+
+def page(phone, half=0): Page().set(phone, half)
+
+
 def clean_screen(mirror=True):
-    """Only what the dash showed in the report of the owner's bike: the dashboard, and the Launcher's
-    layer for a mirrored phone, on and almost transparent."""
+    """Only what the dash had on in the report of the owner's bike: the dashboard, and under it the
+    layer for a mirrored phone, fully opaque. On the page there is no phone."""
     kill(signal.SIGKILL, 'rx368', 'worker368', 'mdnsd368')
     open(PROC + 'refuse', 'w').write('0')
     for c in range(4):
         for n in range(4): paint_off(c, n)
     paint(*DASHBOARD)
-    if mirror: paint(0, 0, 0, (0, 65, 1280, 535), 'ff000000', 1, 1)
+    if mirror: paint(0, 0, 0, (0, 65, 1280, 535), 'ff000000', 1, 255)
+    page(False)
     time.sleep(.05)
     open(PROC + 'errors', 'w').write('clear')
     shutil.rmtree(RUN, ignore_errors=True)
@@ -271,18 +317,31 @@ HOSTAPD_CLI = r"""
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
-int main(int c, char **v) {   /* hostapd_cli -p <folder> -i <interface> status */
+static char text[8192];
+static ssize_t ask(int s, const char *what) {
+    if (send(s, what, strlen(what), 0) < 0) return -1;
+    ssize_t n = recv(s, text, sizeof text - 1, 0);
+    text[n > 0 ? n : 0] = 0;
+    return n;
+}
+int main(int c, char **v) {   /* hostapd_cli -p <folder> -i <interface> status|all_sta */
     struct sockaddr_un a = {.sun_family = AF_UNIX}, me = {.sun_family = AF_UNIX};
-    char text[8192];
-    if (c != 6 || strcmp(v[1], "-p") || strcmp(v[3], "-i") || strcmp(v[5], "status")) return 255;
+    if (c != 6 || strcmp(v[1], "-p") || strcmp(v[3], "-i") || (strcmp(v[5], "status") && strcmp(v[5], "all_sta"))) return 255;
     snprintf(a.sun_path, sizeof a.sun_path, "%s/%s", v[2], v[4]);
     int s = socket(AF_UNIX, SOCK_DGRAM, 0);
-    if (bind(s, (void *)&me, offsetof(struct sockaddr_un, sun_path)) || connect(s, (void *)&a, sizeof a) || send(s, "STATUS", 6, 0) < 0) {
+    ssize_t n = -1;
+    if (!bind(s, (void *)&me, offsetof(struct sockaddr_un, sun_path)) && !connect(s, (void *)&a, sizeof a))
+        n = ask(s, *v[5] == 's' ? "STATUS" : "STA-FIRST");
+    if (n < 0) {
         printf("Failed to connect to hostapd - wpa_ctrl_open: %s\n", "No such file or directory");
         return 255;
     }
-    ssize_t n = recv(s, text, sizeof text, 0);
-    return n <= 0 || write(1, text, (size_t)n) < 0;
+    if (*v[5] == 's') return !n || write(1, text, (size_t)n) < 0;
+    for (char next[32]; n > 0 && strncmp(text, "FAIL", 4) && strncmp(text, "UNKNOWN", 7); n = ask(s, next)) {
+        if (write(1, text, (size_t)n) < 0) return 1;
+        snprintf(next, sizeof next, "STA-NEXT %.17s", text);
+    }
+    return 0;
 }
 """
 
@@ -321,7 +380,7 @@ wmm_enabled=1
            f'ip -n {NET} route replace 224.0.0.0/4 dev wlan0')
         put('/usr/sbin/hostapd', ROOT + '/usr/bin/hostapd')
         cli = WORK + '/hostapd_cli'
-        if not os.path.exists(cli):
+        if read(cli + '.c') != HOSTAPD_CLI or not os.path.exists(cli):
             open(cli + '.c', 'w').write(HOSTAPD_CLI)
             sh(f'cc -static -D_GNU_SOURCE -o {cli} {cli}.c')
         put(cli, ROOT + '/usr/bin/hostapd_cli')

@@ -157,6 +157,23 @@ static bool read_passphrase(struct hotspot *hotspot) {
     return found;
 }
 
+void hotspot_devices(unsigned *joined, unsigned *reached) {
+    *joined = *reached = 0;
+    char text[8192], line[256], device[16];
+    uint8_t address[6];
+    unsigned flags;
+    if (hostapd_query("all_sta", text, sizeof(text)))
+        for (char *at = text, *end; *at; at = end + (*end != 0)) {   /* an address, then its "key=value" lines */
+            end = at + strcspn(at, "\n");
+            (void)snprintf(line, sizeof(line), "%.*s", (int)(end - at), at);
+            *joined += mac_parse(line, address);
+        }
+    FILE *arp = fopen("/proc/net/arp", "re");
+    while (arp && fgets(line, sizeof(line), arp))
+        *reached += sscanf(line, "%*s %*s %x %*s %*s %15s", &flags, device) == 2 && (flags & 2u) && !strcmp(device, interface);
+    if (arp) fclose(arp);
+}
+
 const char *hotspot_read(struct hotspot *hotspot) {
     memset(hotspot, 0, sizeof(*hotspot));
     if (!read_status(hotspot)) return "HOTSPOT_OFF";

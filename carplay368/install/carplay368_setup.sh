@@ -5,11 +5,14 @@
 #
 #   check            is everything there that it needs? Changes nothing.
 #   demo [seconds]   a moving test picture on the dash. Installs nothing.
-#   scan             phones in Bluetooth range, for up to a minute: "PHONE <address> <name>"
-#   use <address>    the phone to use, from the last scan
-#   install          needs check, use, and the owner's identity in $SRC/mfi
+#   install          needs check, and the owner's identity in $SRC/mfi
+#   forget           the iPhone it is paired with: the dash will look for another one
 #   status
-#   remove           deletes everything install, scan and use added
+#   remove           deletes everything install added
+#
+# Nobody has to choose an iPhone: while the Connection page is open, the dash asks one whose
+# Bluetooth settings are open to pair, and calls it by itself from then on. What the page says
+# meanwhile is in $SRC/guide368.gz, if the app sent it: words in the rider's language.
 #
 # Everything it adds: $FILES, $CONF and $DATA. It changes no file that was there before, and
 # never touches the Launcher, which is also the theme. The last line is "OK <command>" or
@@ -102,36 +105,12 @@ demo)
     once demo "${2:-8}"
     ;;
 
-scan)
-    find_programs
-    # an iPhone answers only while its Bluetooth settings are open: give the rider time
-    was=; running && was=1
-    stop
-    for _ in 1 2 3 4 5; do
-        out=$(rx scan)
-        echo "$out" | grep -q '^PHONE' && break
-        echo "$out" | grep -q '^FAIL' && break
-    done
-    [ -z "$was" ] || start
-    echo "$out" | sed '$d'
-    last=$(echo "$out" | tail -n 1)
-    [ "$last" = OK ] || fail "${last#FAIL }"
-    echo "$out" | grep -q '^PHONE' || fail nophones
-    echo "OK scan"
-    ;;
-
-use)
-    find_programs
-    once use "$2"
-    ;;
-
 install)
     [ -s $SRC/md5.txt ] || fail "nothing sent"
     find_programs
     mfi=$SRC/mfi; [ -s $mfi/key.pem ] || mfi=$DATA/mfi
     [ -s $mfi/certificate.p7b ] && [ -s $mfi/key.pem ] || fail nomfi
     [ "$(rx mfi $mfi)" = OK ] || fail badmfi
-    [ -s $DATA/phone ] || fail nophone
     pidof zt_keyd > /dev/null || fail nokeyd
     need=0; for f in $PROGRAMS; do need=$((need + $(wc -c < $place/$f) / 1024 + 64)); done
     free=$(df -k /usr/bin | awk 'NR > 1 { n = $(NF - 2) } END { print n }')
@@ -153,6 +132,10 @@ install)
     for f in $PROGRAMS; do mv -f /usr/bin/$f.new /usr/bin/$f || { undo; fail "cannot write /usr/bin/$f"; }; done
     [ ! -e $CONF.new ] || mv -f $CONF.new $CONF
     mv -f $INIT.new $INIT || { undo; fail "cannot write $INIT"; }
+    rm -f $DATA/scan $DATA/guide           # of an earlier version
+    if [ -s $SRC/guide368.gz ]; then       # CarPlay works without it too
+        mkdir -p $DATA && gzip -dc $SRC/guide368.gz > $DATA/guide || rm -f $DATA/guide
+    fi
     sync
     $INIT start
     sleep 3
@@ -160,17 +143,35 @@ install)
     echo "OK install"
     ;;
 
+forget)
+    installed || fail notinstalled
+    stop
+    rm -rf $DATA/phone $DATA/pair
+    start
+    echo "OK forget"
+    ;;
+
 status)            # also what the app sends the team when CarPlay does not come up
+    echo "uptime $(cut -d. -f1 /proc/uptime)"
     installed && echo "installed $(md5 /usr/bin/rx368)" || echo "installed no"
     echo "launcher $(md5 /usr/bin/Launcher)"
     echo "running $(pidof rx368 || echo no)"
     for p in worker368 mdnsd368 zt_keyd hostapd; do echo "$p $(pidof $p || echo no)"; done
-    [ -s $DATA/phone ] && echo "phone chosen" || echo "phone none"
+    [ -s $DATA/phone ] && echo "phone known" || echo "phone none"
     [ -s $RUN/status ] && cat $RUN/status
     [ -s $RUN/cedar-error ] && echo "screen $(cat $RUN/cedar-error)"
     [ -s $RUN/video-stats ] && echo "video $(cat $RUN/video-stats)"
-    tail -n 60 $RUN/log 2> /dev/null | sed 's/^/log /'
-    dmesg 2> /dev/null | grep -iE 'disp|cedar|ion_|\bve\b' | tail -n 12 | sed 's/^/kernel /'
+    grep BUF /sys/class/disp/disp/attr/sys 2> /dev/null | sed 's/^ */display /'
+    # no name, address or password of the hotspot or of a phone in any of it
+    hidden() { grep -vi ssid | sed -E 's/([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}/(address)/g'; }
+    hostapd_cli -p /run/hostapd -i wlan0 status 2> /dev/null |
+        grep -E '^(state|freq|channel|secondary_channel|ieee80211[a-z]+|num_sta\[0\])=' | sed 's/^/hotspot /'
+    echo "hotspot spoken to $(grep -c '0x2 .* wlan0$' /proc/net/arp)"
+    netstat -lnup 2> /dev/null | awk '/:5353 / { print "bonjour " $NF }'
+    iptables -S 2> /dev/null | head -n 40 | hidden | sed 's/^/firewall /'
+    tail -n 200 $RUN/log 2> /dev/null | hidden | sed 's/^/log /'
+    dmesg 2> /dev/null | grep -iE 'disp|cedar|ion_|\bve\b' | tail -n 12 | hidden | sed 's/^/kernel /'
+    dmesg 2> /dev/null | grep -iE 'rwnx|aic|wlan0' | tail -n 30 | hidden | sed 's/^/radio /'
     echo "OK status"
     ;;
 
@@ -185,7 +186,7 @@ remove)
     ;;
 
 *)
-    echo "usage: sh $0 check|demo|scan|use|install|status|remove"
+    echo "usage: sh $0 check|demo|install|forget|status|remove"
     exit 2
     ;;
 esac

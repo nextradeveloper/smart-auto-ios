@@ -3,6 +3,7 @@
  * This implements CSM framing, not the iAP2 link layer or a CarPlay receiver.
  */
 #include "c703_iap2.h"
+#include "c703_trace.h"
 #include <string.h>
 
 static uint16_t read16(const uint8_t *p) {
@@ -400,17 +401,31 @@ static int unique_tlv(const uint8_t *data, size_t size, uint16_t id, c703_tlv *v
     return rc < 0 ? rc : found;
 }
 
+/* Once the start was sent, the listener is closed as soon as this phone has come: what it still asks
+ * over Bluetooth then needs no answer, and is no reason to end its session. */
+static int endpoint_lost(const c703_bootstrap *b) {
+    return b->start_count ? C703_OK : C703_BOOT_ENDPOINT_LOST;
+}
+
 static int bootstrap_wifi(c703_bootstrap *b, uint8_t *out, size_t cap, size_t *written) {
     uint8_t *count = b->transport_seen ? &b->wifi_after : &b->wifi_before;
     if (*count >= (b->transport_seen ? 2 : 5)) return C703_OK;
-    if (!b->endpoint_ready(b->context, b->endpoint)) return C703_BOOT_ENDPOINT_LOST;
+    if (!b->endpoint_ready(b->context, b->endpoint)) return endpoint_lost(b);
     int rc = c703_wifi_message(&b->endpoint->wifi, out, cap, written);
     if (!rc) ++*count;
     return rc;
 }
 
+/* The phone's word for one way to CarPlay in 0x4300: 0 no, 1 yes, 255 it does not say. For the log. */
+static unsigned offered(const uint8_t *body, size_t size, uint16_t way) {
+    c703_tlv group, flag;
+    return unique_tlv(body, size, way, &group) == 1 && unique_tlv(group.data, group.size, 0, &flag) == 1 &&
+           flag.size == 1 ? flag.data[0] : 255u;
+}
+
 static int bootstrap_start(c703_bootstrap *b, const uint8_t *body, size_t size,
                            uint8_t *out, size_t cap, size_t *written) {
+    trace("PHONE offers CarPlay wired %u wireless %u", offered(body, size, 0), offered(body, size, 1));
     c703_tlv wireless, flag;
     int present = unique_tlv(body, size, 1, &wireless);
     if (present < 0) return present;
@@ -422,8 +437,8 @@ static int bootstrap_start(c703_bootstrap *b, const uint8_t *body, size_t size,
     }
     /* As in DiPlay, a 0x4300 without an explicit availability flag can
      * trigger startup. Do not start when the phone explicitly says no. */
-    if (b->start_count >= 2) return C703_OK;
-    if (!b->endpoint_ready(b->context, b->endpoint)) return C703_BOOT_ENDPOINT_LOST;
+    if (b->start_count >= 8) return C703_OK;
+    if (!b->endpoint_ready(b->context, b->endpoint)) return endpoint_lost(b);
     int rc = c703_start_message(b->endpoint, out, cap, written);
     if (!rc) {
         ++b->start_count;
@@ -467,6 +482,7 @@ static int bootstrap_handle(c703_bootstrap *b, uint16_t id, const uint8_t *body,
                 case 0x4e0d: {
                     c703_tlv flag;
                     int rc = unique_tlv(body, size, 0, &flag);
+                    if (rc == 1 && flag.size == 1) trace("PHONE wireless CarPlay %u", flag.data[0]);
                     return rc == 1 && flag.size == 1 && flag.data[0] <= 1
                                ? C703_OK : C703_INVALID;
                 }
@@ -481,10 +497,20 @@ static int bootstrap_handle(c703_bootstrap *b, uint16_t id, const uint8_t *body,
     }
 }
 
+int c703_bootstrap_start_again(c703_bootstrap *b, uint64_t now_ms, uint8_t *out,
+                               size_t cap, size_t *written) {
+    if (written) *written = 0;
+    if (!b || !written || b->stage != C703_BOOT_START_SENT) return C703_INVALID;
+    if (now_ms >= b->deadline_ms) return C703_BOOT_EXPIRED;
+    if (!b->endpoint_ready(b->context, b->endpoint)) return C703_BOOT_ENDPOINT_LOST;
+    return c703_start_message(b->endpoint, out, cap, written);
+}
+
 int c703_bootstrap_handle(c703_bootstrap *b, uint16_t id, const uint8_t *body,
                           size_t size, uint64_t now_ms, uint8_t *out, size_t cap,
                           size_t *written) {
     if (written) *written = 0;
+    trace("IAP2 %04x size %u", (unsigned)id, (unsigned)size);
     if (!b || b->stage == C703_BOOT_FAILED) return C703_INVALID;
     int rc = C703_INVALID;
     if (!b->accessory || !b->endpoint || !b->auth.sign || !b->auth.certificate) {

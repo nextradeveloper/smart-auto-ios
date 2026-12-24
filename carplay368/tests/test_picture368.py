@@ -50,7 +50,7 @@ def part_demo():
     check('demo: the picture on the screen is the decoded one', matches() <= 1, matches())
     s = screen368.screen()
     check('demo: nothing outside the area', is_colour(s[:AREA[1]], DASHBOARD[4]) and is_colour(s[AREA[1] + H:], DASHBOARD[4]))
-    check('demo: the layer of the mirrored phone is as it was', layers[0, 0]['alpha'] == (1, 1) and layers[0, 0]['at'] == (0, 65, 1280, 535), layers)
+    check('demo: the layer of the mirrored phone is as it was', layers[0, 0]['alpha'] == (1, 255) and layers[0, 0]['at'] == (0, 65, 1280, 535), layers)
     text = p.communicate()[0].decode()
     check('demo: ends OK', p.returncode == 0 and text.endswith('OK\n') and f'PICTURE {W} {H}' in text, text)
     check('demo: layer off, note gone, memory back', gone(1) is not None and not os.path.exists(RUN + '/layer') and

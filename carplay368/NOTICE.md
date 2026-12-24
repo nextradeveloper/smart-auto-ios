@@ -32,6 +32,14 @@ legally — their license requires it, and we honour it.
   longer has is forgotten.
 - `session.c` (2026-12-23): a phone that finds its AirPlay pairing out of date may pair again on the
   same connection.
+- 2026-12-24, after the first tries on a 368G:
+  - `iap2.c`, `radio.c`, `l2cap.c`, `hci.c`, `classic.c`, `ap_peer.c`, `wireless.c`: say in the log what
+    they are at (`c703_trace.h`, new), without names, addresses or keys;
+  - `hci.c`, `c703_hci.h`: the dash has a name in Bluetooth; a connection is ended, not only dropped;
+  - `l2cap.c`, `classic.c`: a channel that a phone just paired refuses is asked for again;
+  - `ap_peer.c`: a phone that is on the hotspot already counts as come over;
+  - `wireless.c`: more time, and the phone is asked again to start CarPlay while it does not come;
+  - `gt_discovery.c`, `c703_gt_discovery.h`: one search, which lists the phones with how near they are.
 - `control_link` (a part of the 703T's theme module) is left out.
 - `src/rx368`, `install`, `tests` and `tools` are new (2026-12-23).
 

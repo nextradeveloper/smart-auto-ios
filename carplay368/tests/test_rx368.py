@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""rx368's own commands, without a session: finding the phone, what the check says about each thing
-that can be missing, the identity, the settings file, starting and ending. The machine is that of
-bench368.py; with the hotspot, as test_session368.py needs it.
+"""rx368's own commands, without a session: what the check says about each thing that can be missing,
+the identity, the settings file, starting and ending. The machine is that of bench368.py; with the
+hotspot, as test_session368.py needs it.
     python3 tests/test_rx368.py
 """
 import os, shutil, signal, socket, subprocess, sys, time
@@ -10,7 +10,7 @@ import bench368 as b
 import phone368 as ph
 from bench368 import DATA, ROOT, check, read, rx, stage, wait
 
-PHONE, OTHER, LOCAL = 'A4:55:66:77:88:99', 'A4:01:02:03:04:05', ph.DASH_MAC
+PHONE, LOCAL = 'A4:55:66:77:88:99', ph.DASH_MAC
 
 b.prepare()
 b.clean_screen()
@@ -18,29 +18,8 @@ shutil.rmtree(DATA, ignore_errors=True)
 if os.path.exists(ROOT + '/etc/carplay368.conf'): os.remove(ROOT + '/etc/carplay368.conf')
 hotspot = b.Hotspot()
 end, port = b.serial_port()
-phone, other = ph.Phone('iPhone ของแม่', PHONE), ph.Phone('Other', OTHER)
-phone.discoverable = other.discoverable = True
-chip = ph.Bluetooth(end, [phone, other])
-
-# ---- the phone ----
-code, text = rx('scan')
-check('scan: lists phones with names', code == 0 and f'PHONE {PHONE} iPhone ของแม่\n' in text and f'PHONE {OTHER} Other\n' in text, text)
-check('use: refuses an address the scan did not see', rx('use', 'A4:09:09:09:09:09')[0] == 1)
-check('use: refuses the dash\'s own address', rx('use', LOCAL)[0] == 1)
-check('use: refuses rubbish', rx('use', 'x')[0] == rx('use')[0] == 1)
-check('use: takes a phone from the scan', rx('use', PHONE)[0] == 0 and read(DATA + '/phone') == f'{LOCAL} {PHONE}\n')
-phone.discoverable = other.discoverable = False
-code, text = rx('scan')
-check('scan: nobody there', code == 0 and 'PHONE' not in text, text)
-chip.speak = False
-code, text = rx('scan')
-check('scan: a silent chip is reported', code == 1 and 'BLUETOOTH_SILENT' in text, text)
-chip.speak = True
-holder = subprocess.Popen(b.on_dash('/usr/bin/paint368', 'hold', '/dev/ttyS1'))
-time.sleep(.3)
-code, text = rx('scan')
-check('scan: another program has the port: said, nothing sent', code == 1 and 'BLUETOOTH_BUSY' in text and 'held by paint368' in text, text)
-holder.kill(); holder.wait()
+phone = ph.Phone('iPhone ของแม่', PHONE)
+chip = ph.Bluetooth(end, [phone])
 
 # ---- the check ----
 code, text = rx('probe')
@@ -54,6 +33,16 @@ hotspot.stop()
 code, text = rx('probe')
 check('probe: no hotspot is said', 'HOTSPOT HOTSPOT_OFF' in text and code == 1, text)
 hotspot.start()
+chip.speak = False
+code, text = rx('probe')
+check('probe: a silent chip is said, the rest is as good', code == 1 and 'BLUETOOTH BLUETOOTH_SILENT\n' in text and 'PICTURE ok' in text, text)
+chip.speak = True
+holder = subprocess.Popen(b.on_dash('/usr/bin/paint368', 'hold', '/dev/ttyS1'))
+time.sleep(.3)
+del chip.seen[:]
+code, text = rx('probe')
+check('probe: another program has the port: said, nothing sent', code == 1 and 'BLUETOOTH BLUETOOTH_BUSY\n' in text and 'held by paint368' in text and not chip.seen, (text, chip.seen))
+holder.kill(); holder.wait()
 
 # ---- the identity ----
 inside = lambda p: p[len(ROOT):]
@@ -98,7 +87,8 @@ hotspot.stop()
 check('run: no hotspot: says so', wait(lambda: stage() == 'HOTSPOT_OFF', 8), stage())
 check('run: and still nothing sent', not chip.seen, chip.seen)
 hotspot.start()
-check('run: with all of it, it calls the phone', wait(lambda: 0x0405 in chip.seen, 12), (stage(), chip.seen))
+phone.discoverable = True
+check('run: with all of it, it finds the phone and calls it', wait(lambda: 0x0405 in chip.seen, 12) and 0x0401 in chip.seen, (stage(), chip.seen))
 keyd.mode(1)
 os.kill(min(b.pids('rx368')), signal.SIGTERM)        # only the one that waits, as "service stop" of some systems
 code = p.wait(20)
@@ -119,7 +109,7 @@ for name, words, good in (('good', '# c\narea=0,66,1280,496\npage=4\nkey=J1 SHOR
     with open(ROOT + '/tmp/conf', 'w') as f: f.write(words)
     check('settings: ' + name, (rx('-c', '/tmp/conf', 'clear')[0] == 0) == good)
 check('settings: a file that is not there', rx('-c', '/tmp/none', 'clear')[0] == 1)
-check('no command: how to use it', rx()[0] == 2)
+check('no command, or none it has: how to use it', rx()[0] == rx('scan')[0] == 2)
 
 hotspot.stop()
 b.clean_screen(mirror=False)

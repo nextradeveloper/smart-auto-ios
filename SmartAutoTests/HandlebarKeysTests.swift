@@ -337,31 +337,12 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertFalse(RearCamera.isOutdated)
     }
 
-    /// Only a picture that was seen and has its sides right may be installed.
-    func testRearCameraNeedsEveryAnswerGood() {
-        var good = RearCameraAnswers()
-        XCTAssertEqual(good.asking, .seen)
-        XCTAssertFalse(good.isGood)
-        good.answer(true)
-        XCTAssertEqual(good.asking, .sides)
-        XCTAssertFalse(good.isGood)
-        good.answer(true)
-        XCTAssertNil(good.asking)
-        XCTAssertTrue(good.isGood)
-
-        var unseen = RearCameraAnswers()
-        unseen.answer(false)
-        XCTAssertNil(unseen.asking)
-        XCTAssertFalse(unseen.isGood)
-        XCTAssertEqual(unseen.text, "seen no\nsides -\n")
-
-        // left and right the wrong way round
-        var swapped = RearCameraAnswers()
-        swapped.answer(true)
-        swapped.answer(false)
-        XCTAssertNil(swapped.asking)
-        XCTAssertFalse(swapped.isGood)
-        XCTAssertEqual(swapped.text, "seen yes\nsides no\n")
+    /// The rider is told what they can do about it, in words of their own.
+    func testRearCameraAdvice() {
+        let causes = ["nocamera", "nopicture", "nodraw", "nostart"].map { RearCamera.advice(for: "FAIL \($0)") }
+        let other = RearCamera.advice(for: "FAIL no room: 3 kB free")
+        XCTAssertEqual(Set(causes + [other]).count, 5)
+        XCTAssertEqual(RearCamera.advice(for: ""), other)
     }
 
     /// Every model shows a picture of its own switch, in the app, with its buttons inside it.
@@ -458,39 +439,82 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertNotNil(files[0].data.range(of: key.publicKey.x963Representation))
     }
 
-    func testDashCarPlayReadsTheSearch() {
-        let phones = DashCarPlay.phones(in: """
-        PHONE A4:55:66:77:88:01
-        PHONE A4:55:66:77:88:02 iPhone ของเอ
-        PHONE short name
-        OK scan
-        """)
-        XCTAssertEqual(phones.map(\.id), ["A4:55:66:77:88:02", "A4:55:66:77:88:01"])
-        XCTAssertEqual(phones.map(\.name), ["iPhone ของเอ", ""])
+    func testDashCarPlayReportHasNoAddresses() {
         XCTAssertEqual(DashCarPlay.withoutAddresses("BLUETOOTH ok address A4:55:66:77:88:02 maker 1"),
                        "BLUETOOTH ok address - maker 1")
     }
 
     func testDashCarPlayStage() {
-        func stage(_ name: String) -> DashCarPlay.Stage { .init(status: "{\"stage\":\"\(name)\",\"last\":null}") }
+        func stage(_ name: String) -> DashCarPlay.Stage {
+            .init(status: "phone known\n{\"stage\":\"\(name)\",\"last_wireless_result\":-17}")
+        }
         XCTAssertEqual(stage("WAIT_PAGE"), .openPage)
-        XCTAssertEqual(stage("CONNECTING"), .connecting)
+        XCTAssertEqual(stage("SEARCH"), .openSettings)
+        XCTAssertEqual(stage("BLUETOOTH"), .calling)
+        XCTAssertEqual(stage("CONFIRM"), .pair)
+        for name in ["IAP2_READY", "AUTHENTICATED", "WAIT_WIFI"] { XCTAssertEqual(stage(name), .allow) }
+        for name in ["CONTROL", "WIFI_IAP2"] { XCTAssertEqual(stage(name), .starting) }
         XCTAssertEqual(stage("PICTURE"), .showing)
-        XCTAssertEqual(stage("MFI_REFUSED"), .problem("MFI_REFUSED"))
+        XCTAssertEqual(stage("PAIRING_REFUSED"), .problem("PAIRING_REFUSED"))
         XCTAssertEqual(stage("NO_KEY_READER"), .problem("NO_KEY_READER"))
         XCTAssertEqual(DashCarPlay.Stage(status: ""), .stopped)
         XCTAssertEqual(DashCarPlay.Stage(status: "running no\n{\"stage\":\"PICTURE\"}"), .stopped)
 
-        // trying again: what the rider is told depends on where the attempt before it ended
-        func again(_ name: String, after last: String) -> DashCarPlay.Stage {
-            .init(status: "{\"stage\":\"\(name)\",\"last_wireless_result\":-17,\"last_wireless_stage\":\"\(last)\"}")
+        XCTAssertTrue(DashCarPlay.knowsPhone("phone known\n{\"stage\":\"BLUETOOTH\"}"))
+        XCTAssertFalse(DashCarPlay.knowsPhone("{\"stage\":\"SEARCH\"}"))
+    }
+
+    /// The step the dash is at is the one that runs; all before it are ticked off.
+    func testDashCarPlaySteps() {
+        func way(_ stage: DashCarPlay.Stage, newPhone: Bool) -> String {
+            let marks: [HandlebarKeysSetup.StepState: String] = [.done: "+", .running: "?"]
+            return DashCarPlay.steps(at: stage, newPhone: newPhone).map { $0.id + (marks[$0.state] ?? "") }.joined(separator: " ")
         }
-        XCTAssertEqual(again("CONNECTING", after: "BLUETOOTH"), .problem("NO_ANSWER"))
-        XCTAssertEqual(again("BLUETOOTH", after: "WAIT_WIFI"), .problem("NO_WIFI"))
-        XCTAssertEqual(again("WAIT_WIFI", after: "WAIT_WIFI"), .problem("NO_WIFI"))
-        XCTAssertEqual(again("WAIT_WIFI", after: "BLUETOOTH"), .connecting)
-        XCTAssertEqual(again("BLUETOOTH", after: "PICTURE"), .connecting)
-        XCTAssertEqual(again("IAP2_READY", after: "BLUETOOTH"), .connecting)
+        XCTAssertEqual(way(.openPage, newPhone: true), "page? settings pair allow show")
+        XCTAssertEqual(way(.openSettings, newPhone: true), "page+ settings? pair allow show")
+        XCTAssertEqual(way(.pair, newPhone: true), "page+ settings+ pair? allow show")
+        XCTAssertEqual(way(.allow, newPhone: true), "page+ settings+ pair+ allow? show")
+        XCTAssertEqual(way(.starting, newPhone: true), "page+ settings+ pair+ allow+ show?")
+        XCTAssertEqual(way(.showing, newPhone: true), "page+ settings+ pair+ allow+ show+")
+        // an iPhone the dash knows is not asked again
+        XCTAssertEqual(way(.openPage, newPhone: false), "page? call show")
+        XCTAssertEqual(way(.calling, newPhone: false), "page+ call? show")
+        XCTAssertEqual(way(.allow, newPhone: false), "page+ call+ show?")
+        XCTAssertEqual(way(.showing, newPhone: false), "page+ call+ show+")
+    }
+
+    /// The file rx368 checks before it shows anything (guide368.c): a line, then one picture a message.
+    func testDashCarPlayGuide() throws {
+        let place = DashCarPlayGuide.place
+        let packed = try DashCarPlayGuide.file()
+        XCTAssertEqual(Array(packed.prefix(3)), [0x1F, 0x8B, 8])
+        let inside = Data(packed.dropFirst(10).dropLast(8)) as NSData
+        let data = try inside.decompressed(using: .zlib) as Data
+        let line = Data("G368 \(place.x) \(place.y) \(place.width) \(place.height) 5\n".utf8)
+        XCTAssertEqual(data.prefix(line.count), line)
+        let size = place.width * place.height
+        XCTAssertEqual(data.count, line.count + 5 * size)
+        let pictures = (0 ..< 5).map { Data(data.dropFirst(line.count + $0 * size).prefix(size)) }
+        XCTAssertEqual(Set(pictures).count, 5)
+        for picture in pictures {
+            XCTAssertEqual(picture.first, 0)            // black around
+            XCTAssertEqual(picture.max(), 255)          // white letters
+            // the message is in the lower half, and nothing touches the edges
+            let rows = (0 ..< place.height).filter { row in picture.dropFirst(row * place.width).prefix(place.width).contains { $0 > 0 } }
+            XCTAssertGreaterThan(try XCTUnwrap(rows.first), 4)
+            XCTAssertLessThan(try XCTUnwrap(rows.last), place.height - 4)
+            XCTAssertGreaterThan(try XCTUnwrap(rows.last), place.height / 2)
+        }
+        // inside CarPlay's part of the screen
+        XCTAssertGreaterThanOrEqual(place.y, 66)
+        XCTAssertLessThanOrEqual(place.y + place.height, 66 + 524)
+        XCTAssertLessThanOrEqual(place.x + place.width, 1280)
+    }
+
+    func testDashCarPlayGzip() throws {
+        // the well-known check value of CRC-32
+        let packed = try DashCarPlayGuide.gzip(Data("123456789".utf8))
+        XCTAssertEqual(Array(packed.suffix(8)), [0x26, 0x39, 0xF4, 0xCB, 9, 0, 0, 0])
     }
 
     func testDashCarPlaySettings() {

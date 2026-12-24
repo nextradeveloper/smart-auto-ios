@@ -3,6 +3,7 @@
 #include "c703_wireless.h"
 #include "c703_discovery.h"
 #include "c703_h4.h"
+#include "c703_trace.h"
 #include "c703_usb_hci.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -44,6 +45,10 @@ struct bluetooth {
 };
 
 enum bluetooth_transport { BT_USB, BT_H4, BT_RFCOMM };
+
+/* A phone that is asked to start CarPlay may first have to ask its owner, or to change its Wi-Fi.
+ * What it was asked before that it may have dropped by then. */
+enum { SETUP_MAX_MS = 180000, START_AGAIN_MS = 10000, HANG_UP_MS = 1000 };
 
 struct hci_receive {
     c703_hci *hci;
@@ -207,7 +212,30 @@ static int bluetooth_dispatch(struct bluetooth *bt, short revents, uint64_t now)
     return bt->usb ? dispatch_usb(bt->usb, bt->hci, revents, now) : 0;
 }
 
+static int hung_up(void *context, uint8_t kind, const uint8_t *p, size_t size) {
+    c703_hci *hci = context;
+    if (kind == C703_HCI_EVENT && size == 6 && p[0] == 0x05 && (p[3] | p[4] << 8) == hci->handle)
+        hci->connected = false;
+    return 0;
+}
+
+/* A phone that is not told waits for the dash for up to 20 s more, and until then does not answer
+ * when it calls again. */
+static void hang_up(c703_h4 *h4, c703_hci *hci) {
+    const uint8_t command[] = {0x06, 0x04, 3, (uint8_t)hci->handle, (uint8_t)(hci->handle >> 8), 0x13};
+    const uint64_t end = now_ms() + HANG_UP_MS;
+    int rc = c703_h4_write(h4, C703_HCI_COMMAND, command, sizeof(command));
+    for (uint64_t now; !rc && hci->connected && (now = now_ms()) < end;) {
+        struct pollfd p = c703_h4_poll(h4);
+        const int events = poll(&p, 1, wait_time(end, now));
+        if (events > 0) rc = c703_h4_dispatch(h4, p.revents, hung_up, hci);
+        else if (events < 0 && errno != EINTR) break;
+    }
+    trace("HCI hung up %u", !hci->connected);
+}
+
 static void bluetooth_close(struct bluetooth *bt) {
+    if (bt->h4 && bt->h4->fd >= 0 && bt->hci && bt->hci->connected) hang_up(bt->h4, bt->hci);
     if (bt->stream && bt->stream->fd >= 0) {
         (void)shutdown(bt->stream->fd, SHUT_RDWR);
         bt->stream->fd = -1;
@@ -237,6 +265,8 @@ static int connect_phone(const c703_wireless_config *cfg, struct bluetooth *bt,
     }
     if (rc) return rc;
     bool number_visible = false, linked = false, authenticated = false, handed_off = false;
+    uint64_t next_start = 0;
+    uint32_t starts = 0;
     notify(cfg, C703_WIRELESS_BLUETOOTH, 0);
     for (;;) {
         if (is_canceled(stop_fd)) return C703_WIRELESS_STOPPED;
@@ -256,7 +286,7 @@ static int connect_phone(const c703_wireless_config *cfg, struct bluetooth *bt,
                 if (!rc) notify(cfg, C703_WIRELESS_BLUETOOTH, 0);
             }
         }
-        const c703_radio *radio = bt->stream ? &bt->stream->radio : &hci->classic.stream.radio;
+        c703_radio *radio = bt->stream ? &bt->stream->radio : &hci->classic.stream.radio;
         if (!linked && radio->live && radio->link.state == C703_LINK_READY) {
             notify(cfg, C703_WIRELESS_IAP2_READY, 0);
             linked = true;
@@ -270,9 +300,18 @@ static int connect_phone(const c703_wireless_config *cfg, struct bluetooth *bt,
             if (!handed_off) {
                 notify(cfg, C703_WIRELESS_WAIT_WIFI, 0);
                 handed_off = true;
+                next_start = now + START_AGAIN_MS;
             }
             int fd = c703_receiver_try_accept(r, radio);
             if (fd != C703_RECEIVER_AGAIN) return fd;
+            if (now >= next_start) {
+                next_start = now + START_AGAIN_MS;
+                rc = c703_radio_start_again(radio, now);
+                if (!rc) rc = bluetooth_dispatch(bt, 0, now_ms());
+                if (rc) return rc;
+                notify(cfg, C703_WIRELESS_WAIT_WIFI, ++starts);
+                continue;
+            }
         }
         struct pollfd fds[] = {
             bluetooth_poll(bt),
@@ -382,7 +421,7 @@ static int run_media(const c703_wireless_config *cfg, struct bluetooth *bt,
 
 static int run_wireless(const c703_wireless_config *cfg, enum bluetooth_transport transport,
                         int stream_fd, int stop_fd) {
-    if (!cfg || (transport != BT_RFCOMM && !cfg->confirmation) || !cfg->setup_ms || cfg->setup_ms > 60000 ||
+    if (!cfg || (transport != BT_RFCOMM && !cfg->confirmation) || !cfg->setup_ms || cfg->setup_ms > SETUP_MAX_MS ||
         !cfg->ap_peer.interface_name || !cfg->ap_peer.hostapd_socket ||
         ((cfg->dns_sd_library == NULL) == (cfg->dns_sd_client == NULL)) ||
         !cfg->session.signing_key || !cfg->session.mfi || sodium_init() < 0)

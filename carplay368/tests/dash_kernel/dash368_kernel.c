@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* /dev/disp and /dev/ion as on the 368G, for a Linux 6.1 ARM64 machine without that hardware,
- * so that rx368 and worker368 run in tests exactly as they are shipped.
+/* /dev/disp, /dev/ion and /dev/fb0 as on the 368G, for a Linux 6.1 ARM64 machine without that
+ * hardware, so that rx368 and worker368 run in tests exactly as they are shipped.
  *
  * It copies what the dash's own kernel (4.9.170, read from its image) does, the unkind parts too:
  *   - screen 0 has channels 0 to 3 with four layers each; 0 takes video, 1 to 3 only RGB;
@@ -15,6 +15,7 @@
  * /proc/dash368/refuse      write 1: buffers cannot be mapped from now on; 0: they can */
 #include <linux/delay.h>
 #include <linux/dma-buf.h>
+#include <linux/fb.h>
 #include <linux/fs.h>
 #include <linux/idr.h>
 #include <linux/miscdevice.h>
@@ -325,6 +326,50 @@ static struct miscdevice disp_device = {
 	.minor = MISC_DYNAMIC_MINOR, .name = "disp", .fops = &disp_fops, .mode = 0666,
 };
 
+/* ---- /dev/fb0 ---- */
+
+/* The memory of the Launcher's own picture: it shows one half and draws in the other. What a test
+ * writes here does not reach a layer; the dashboard in /proc/dash368 is one of its own. The machine
+ * may have an fb0 too, so only the dash's /dev gives it that name. */
+enum { PAGE_WIDTH = 1280, PAGE_HEIGHT = 720, PAGE_LINE = PAGE_WIDTH * 4, PAGE_BYTES = PAGE_LINE * PAGE_HEIGHT * 2 };
+static void *page_memory;
+static struct fb_var_screeninfo page_view = {
+	.xres = PAGE_WIDTH, .yres = PAGE_HEIGHT, .xres_virtual = PAGE_WIDTH, .yres_virtual = PAGE_HEIGHT * 2,
+	.bits_per_pixel = 32, .blue = { 0, 8 }, .green = { 8, 8 }, .red = { 16, 8 }, .transp = { 24, 8 },
+};
+
+static long page_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
+{
+	static const struct fb_fix_screeninfo fix = { .smem_len = PAGE_BYTES, .line_length = PAGE_LINE };
+	struct fb_var_screeninfo v;
+
+	if (cmd == FBIOGET_FSCREENINFO)
+		return copy_to_user((void __user *)arg, &fix, sizeof(fix)) ? -EFAULT : 0;
+	if (cmd == FBIOGET_VSCREENINFO)
+		return copy_to_user((void __user *)arg, &page_view, sizeof(page_view)) ? -EFAULT : 0;
+	if (cmd != FBIOPAN_DISPLAY)
+		return -ENOTTY;
+	if (copy_from_user(&v, (void __user *)arg, sizeof(v)))
+		return -EFAULT;
+	if (v.yoffset > PAGE_HEIGHT)
+		return -EINVAL;
+	WRITE_ONCE(page_view.yoffset, v.yoffset);
+	return 0;
+}
+
+static int page_mmap(struct file *f, struct vm_area_struct *vma)
+{
+	vma->vm_page_prot = pgprot_writecombine(vma->vm_page_prot);
+	return remap_vmalloc_range(vma, page_memory, vma->vm_pgoff);
+}
+
+static const struct file_operations page_fops = {
+	.owner = THIS_MODULE, .unlocked_ioctl = page_ioctl, .mmap = page_mmap,
+};
+static struct miscdevice page_device = {
+	.minor = MISC_DYNAMIC_MINOR, .name = "dash368-fb0", .fops = &page_fops, .mode = 0666,
+};
+
 /* ---- /proc/dash368 ---- */
 
 static int layers_show(struct seq_file *q, void *v)
@@ -418,6 +463,10 @@ static int __init dash_init(void)
 	rc = misc_register(&disp_device);
 	if (rc)
 		goto ion;
+	page_memory = vmalloc_user(PAGE_BYTES);
+	rc = page_memory ? misc_register(&page_device) : -ENOMEM;
+	if (rc)
+		goto disp;
 	dir = proc_mkdir("dash368", NULL);
 	proc_create_single("layers", 0444, dir, layers_show);
 	proc_create_single("numbers", 0444, dir, numbers_show);
@@ -430,6 +479,9 @@ static int __init dash_init(void)
 			proc_create_data(name, 0444, dir, &picture_ops, &shown[c][n]);
 		}
 	return 0;
+disp:
+	vfree(page_memory);
+	misc_deregister(&disp_device);
 ion:
 	misc_deregister(&ion_device);
 queue:
@@ -442,6 +494,8 @@ static void __exit dash_exit(void)
 	unsigned int c, n;
 
 	remove_proc_subtree("dash368", NULL);
+	misc_deregister(&page_device);
+	vfree(page_memory);
 	misc_deregister(&disp_device);
 	for (c = 0; c < CHANNELS; ++c)
 		for (n = 0; n < LAYERS; ++n)

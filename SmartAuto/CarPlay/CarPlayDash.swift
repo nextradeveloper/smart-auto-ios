@@ -110,10 +110,12 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// The rider pressed Stop: a Wi-Fi change alone does not start CarPlay again until they press
     /// Start or the app next comes to the front (which auto-starts, as before).
     private var riderStopped = false
+    private static weak var current: CarPlayDash?
 
     init(identityProvider: MFiIdentityProvider = RemoteMFiIdentityProvider()) {
         self.identityProvider = identityProvider
         super.init()
+        Self.current = self
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         locationManager.distanceFilter = kCLDistanceFilterNone
@@ -364,6 +366,8 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
     /// Automatically starts the CarPlay receiver once MFi identity and vehicle Wi-Fi are both ready.
     func attemptAutoStart() {
         guard !isRunning, !isJoiningWiFi, !riderStopped, startCheck == nil, identity != nil else { return }
+        // CarPlay is on the dash itself: started here, it would take the iPhone from it
+        guard !DashCarPlay.isInstalled else { return }
         let trimmedSSID = ssid.trimmingCharacters(in: .whitespaces)
         guard !trimmedSSID.isEmpty else {
             EventLog.record("CARPLAY", "MFi identity ready; waiting for vehicle Wi-Fi before auto-starting receiver.")
@@ -500,7 +504,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         keepAlive.start()
         startLocation()
         trips.begin()
-        UIApplication.shared.isIdleTimerDisabled = true
+        ScreenAwake.hold("carplay")
         startReceiver(config, identity: identity)
         applyAppearance(systemDark: UITraitCollection.current.userInterfaceStyle == .dark)
         statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -538,6 +542,15 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         default: night = systemDark
         }
         receiver.setNightMode(night)
+    }
+
+    /// An iPhone shows CarPlay in one place only: this one ends for CarPlay on the dash itself
+    /// (DashCarPlay). True when there was something to end.
+    static func makeWay() -> Bool {
+        guard let current, current.isRunning || current.isJoiningWiFi || current.startCheck != nil else { return false }
+        EventLog.record("CARPLAY", "Making way for CarPlay on the dash itself.")
+        current.stop()
+        return true
     }
 
     func stop() {
@@ -598,7 +611,7 @@ final class CarPlayDash: NSObject, ObservableObject, CLLocationManagerDelegate {
         locationManager.allowsBackgroundLocationUpdates = false
         trips.end()
         surface.reset()
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.hold("carplay", false)
         dashState = .idle
         dashMessage = ""
         framesSent = 0

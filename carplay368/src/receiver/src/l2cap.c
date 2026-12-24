@@ -2,6 +2,7 @@
 #include "c703_l2cap.h"
 #include "c703_rfcomm.h"
 #include "c703_sdp.h"
+#include "c703_trace.h"
 #include <string.h>
 
 enum {
@@ -100,7 +101,10 @@ static int connection_result(c703_l2cap *c, uint8_t id, const uint8_t *p, size_t
     if (n != 8 || le(p + 2) != c->local_cid) return C703_INVALID;
     uint16_t result = le(p + 4), status = le(p + 6);
     if (result == 1 && status <= 2) return 0;
-    if (result) return C703_L2CAP_REFUSED;
+    if (result) {
+        trace("L2CAP channel refused %u", (unsigned)result);
+        return C703_L2CAP_REFUSED;
+    }
     if (status || le(p) < C703_L2CAP_FIRST_CID) return C703_INVALID;
     c->peer_cid = le(p);
     c->state = C703_L2CAP_CONFIGURING;
@@ -243,7 +247,9 @@ static int command(c703_l2cap *c, uint8_t code, uint8_t id, const uint8_t *p, si
         }
         return 0;
     case REJECT:
-        return c->expected_id && id == c->expected_id ? C703_L2CAP_REFUSED : 0;
+        if (!c->expected_id || id != c->expected_id) return 0;
+        trace("L2CAP request rejected %u", n >= 2 ? (unsigned)le(p) : 255u);
+        return C703_L2CAP_REFUSED;
     case ECHO_RSP: case INFO_RSP:
         return 0;
     case ECHO_REQ:

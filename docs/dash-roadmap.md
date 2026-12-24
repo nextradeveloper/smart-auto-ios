@@ -10,9 +10,9 @@ is released until all validated features ship together in one build.
 
 | Phase | What | State |
 |---|---|---|
-| A | zt_keyd 8 + profile set 3, joystick directions, rear camera on turn signal (try first) | code done, **CI compile of the camera page + bike tests pending** |
+| A | zt_keyd 9 + profile set 3, joystick directions, rear camera on turn signal | in the app; **the camera has not been seen on a bike yet** |
 | B | reach dashes with telnet closed (150X/350) via the factory OTA port | **finding + detection done; installer design pending a real-bike port scan** |
-| C | CarPlay drawn on the dash screen | **368G port and app page done; no picture on a real bike yet** |
+| C | CarPlay drawn on the dash screen | **368G: test picture right on a bike, iPhone accepts the identity; no iPhone picture there yet** |
 | D | day/night, media, diagnostics, reconnection, plugins | backlog, folded in below |
 
 ## Phase A — OBD and vehicle controls
@@ -25,13 +25,15 @@ Done this round (not yet compiled — no local Swift toolchain, CI is the only c
 - **Joystick directions**: `JoystickWays` / `JoystickLesson` — the button test asks the rider for
   up/down/left/right in turn and remembers which signal is which; the mapping drives CarPlay and
   rides in the keys report (`ASK`/`ASKED` lines) so the team can tell directions apart.
-- `DashKeyClient.currentVersion = 8`; joystick models are asked to update to 8.
+- **zt_keyd 9** (`DashKeyClient.currentVersion`): 8 listeners instead of 4, drops who does not answer,
+  and always keeps the dash's own programs. The camera and CarPlay pages bring it by themselves.
 - **Rear camera while signalling** (`RearCameraSetup`, `RearCameraView`; `zt_cam`, `zt_dvr.so`,
-  `S98ztcam`, `ztcam_setup.sh` in `ztkeyd/`): shows the camera for 8 s from memory, asks what the
-  rider saw, and installs only a picture that was seen and has its sides right. Otherwise the rider
-  can send `<model>-cam-<id>.zip`. Two tries on a 368G on 2026-12-23: full screen in one theme with
-  the sides swapped, then nothing (the Launcher keeps telling DVR to stop showing). Now a mirrored
-  box in a layer of its own over any theme; **that has not been seen on a bike yet.**
+  `S98ztcam`, `ztcam_setup.sh` in `ztkeyd/`): one press installs it and shows the camera for 8 s, one
+  question, and what was not seen is taken off again. The rider can send `<model>-cam-<id>.zip` from
+  every state. Three tries on a 368G: full screen in one theme with the sides swapped (2026-12-23),
+  nothing (the Launcher keeps telling DVR to stop showing), and nothing again on 2026-12-24 with the
+  mirrored box in a layer of its own, without a report. The way through the app is new since;
+  **the box has not been seen on a bike yet.**
 - **Reports from beside the bike**: its Wi-Fi has no internet, so `DashReports` sends over mobile
   data there (`MobileData`), and what still waits goes out when the app is next opened.
 - The turn-signal-left-on chime was dropped at the owner's wish.
@@ -78,18 +80,26 @@ the owner of this app chose to port that code). The app brings one build of it, 
 `carplay368/payload/` (`DashCarPlay.build`), and installs it when the rider asks.
 
 - App: `DashCarPlaySetup`, `DashCarPlayView` (Settings › Handlebar buttons › CarPlay on the dash).
-  Check, an 8 s test picture, two questions, find the iPhone, install;
-  update and remove at any time. Removing zt_keyd removes it too. A dash that fails the check, or
-  a CarPlay that does not come up, can be sent: `<model>-carplay-<id>.zip`.
+  One press installs it: check, an 8 s test picture, one question. Then the page ticks off the way to
+  the first connection as the dash goes it. Nobody chooses an iPhone. Update, another iPhone and
+  removal at any time; removing zt_keyd removes it too. A report can be sent from every state:
+  `<model>-carplay-<id>.zip`.
+- The dash's own Connection page says what to do next, in the rider's language: the app draws the
+  words, rx368 shows them.
 - The app sends its own MFi identity (`EmbeddedMFiIdentity`) with the install; without one no iPhone
-  opens CarPlay. Whether an iPhone accepts this one is not known yet.
-- Build 1 was checked on a 368G on 2026-12-23: hotspot, Bluetooth chip and decoder answered, but it
-  wanted a second video channel, which this dash does not have. Build 2 draws in a free UI channel,
-  under the rear camera box.
+  opens CarPlay. An iPhone accepted it on 2026-12-24.
+- An iPhone shows CarPlay in one place only. The app's own (`CarPlayDash`) started by itself whenever
+  the app came to the front, and most likely kept the iPhone from the dash: the reports of build 2
+  show a phone projecting onto it again and again meanwhile. It no longer starts by itself once
+  CarPlay is on the dash, and stops when this page opens.
+- Build 1 wanted a second video channel, which this dash does not have. Build 2 draws in a free UI
+  channel, under the rear camera box: test picture right on a 368G on 2026-12-24, 32 ms a picture; the
+  iPhone paired and accepted the identity, and then did not come over to the dash's Wi-Fi in time.
+  Build 3 gives it more time, asks again, ends connections properly and finds the iPhone by itself.
 - Checked in the VM with stand-ins for the hardware and a test phone that does the real protocols,
-  from the check to the removal: see "What was checked" in its README. Open, on a bike only: the
-  real decoder's picture and speed, an iPhone that accepts the identity and stays connected, the
-  sound staying on the phone, joystick directions, other models.
+  from the check to the removal: see "What was checked" in its README. Open, on a bike only: an
+  iPhone that comes over and stays connected, the sound staying on the phone, joystick directions,
+  other models.
 - A new build: a new folder `payload/<n+1>` with `carplay368/tools/build_payload.py`; then its number
   in `project.yml` and as `DashCarPlay.build`. Never change a folder that is out.
 
@@ -104,18 +114,18 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
 
 1. **No local Swift compiler.** Phase A code is written but unverified until a CI build (~20 min).
    Pushing is gated on the user's go (we ship one unified release).
-2. **Rear camera**: the box in a layer of its own has only been seen in the VM; needs the app's try
-   on a real 368G.
+2. **Rear camera**: the box has only been seen in the VM; needs another try on a real 368G, and its
+   report if nothing shows.
 3. **Phase B installer** needs a real 150X/350 port scan to confirm 8081, then bench testing before
    any OTA write.
-4. **Phase C** needs a try on a real 368G, with an iPhone that accepts the app's MFi identity.
-5. Signing key `C:\Users\PC\.smartauto\ztprof_ed25519.key` is local-only; the user uploads the
+4. **Phase C**, build 3, needs a try on a real 368G.
+5. Signing key `~/.smartauto/ztprof_ed25519.key` is local-only; the user uploads the
    signed `zt_keyd.prof` to Supabase `dash-config`.
 
 ## Unreleased changelog
 
-- Dash: zt_keyd 8 + profile set 3 (joystick directions, BACK, TURN, SD).
-- App: guided joystick-direction setup; rear camera while signalling, tried before it is installed;
-  CarPlay on the 368G's own screen (build 2); reports over mobile data beside the bike;
-  dash port scan now probes the factory OTA port (8081/8082); `currentVersion`/`requiredVersion` 8.
-- Docs: this roadmap; compatibility doc updated for zt_keyd 8 and the camera experiment.
+- Dash: zt_keyd 9 + profile set 3 (joystick directions, BACK, TURN, SD, 8 listeners).
+- App: guided joystick-direction setup; rear camera while signalling, installed and shown in one step;
+  CarPlay on the 368G's own screen (build 3), with what to do next on the dash itself; reports over
+  mobile data beside the bike; dash port scan now probes the factory OTA port (8081/8082).
+- Docs: this roadmap; compatibility doc updated for zt_keyd 9 and the camera.

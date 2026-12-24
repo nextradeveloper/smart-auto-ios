@@ -370,6 +370,8 @@ struct CarPlayTabView: View {
         switch carPlay.phase {
         case .idle:
             if carPlay.isInitializingIdentity { return String(localized: "กำลังเตรียมการ…") }
+            // it does not start by itself then (CarPlayDash.attemptAutoStart)
+            if DashCarPlay.isInstalled { return String(localized: "อยู่บนจอรถแล้ว แค่เปิดหน้า Connection") }
             return carPlay.hasIdentity ? String(localized: "พร้อมเริ่ม") : String(localized: "ยังไม่พร้อมใช้งาน")
         case let .starting(text): return text
         case .running: return String(localized: "CarPlay ทำงานอยู่")

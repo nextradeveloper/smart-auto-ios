@@ -17,7 +17,7 @@ $(OUT)/%.o: $(R)/src/%.c $(wildcard $(R)/include/*.h)
 	$(CC) $(WARN) -O2 -I$(R)/include -c $< -o $@
 $(OUT)/bonjour_client.o: $(R)/bonjour/client.c $(OUT)/bonjour/libdns_sd.a $(wildcard $(R)/include/*.h)
 	$(CC) $(WARN) -O2 -I$(R)/include -I$(OUT)/bonjour/include -c $< -o $@
-$(OUT)/rx368: rx368.c hotspot368.c dash368.c disp368.c $(wildcard *.h $(R)/include/*.h) demo.h264 $(OBJECTS) $(OUT)/bonjour_client.o
+$(OUT)/rx368: rx368.c hotspot368.c dash368.c disp368.c guide368.c $(wildcard *.h $(R)/include/*.h) demo.h264 $(OBJECTS) $(OUT)/bonjour_client.o
 	$(CC) $(WARN) -O2 -static -s -I$(R)/include -DDEMO_FILE='"demo.h264"' $(filter %.c %.o,$^) \
 		$(OUT)/bonjour/libdns_sd.a -lplist-2.0 -lsodium -lcrypto -lpthread -o $@
 

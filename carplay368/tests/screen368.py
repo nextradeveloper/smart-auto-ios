@@ -22,16 +22,27 @@ def layers():
     return out
 
 
+class Changed(Exception):
+    """A layer went while the screen was read."""
+
+
 def pixels(c, n, l):
     """The picture of one layer as B, G, R, A."""
     w, h = l['size']
     data = open(PROC + f'{c}.{n}', 'rb').read()
+    if len(data) < w * h * 4: raise Changed
     a = np.frombuffer(data[:w * h * 4], np.uint8).reshape(h, w, 4)
     x, y, cw, ch = l['crop']
     return a[y:y + ch, x:x + cw]
 
 
-def screen(width=1280, height=720):
+def screen():
+    while True:
+        try: return put_together()
+        except Changed: pass
+
+
+def put_together(width=1280, height=720):
     """Lowest zorder first; of two the same, the lower channel first (de_rtmx_layer_apply)."""
     out = np.zeros((height, width, 3), np.float64)
     for (c, n), l in sorted(layers().items(), key=lambda i: (i[1]['z'], i[0])):

@@ -60,6 +60,7 @@ struct HandlebarSetupView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.phase)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.steps)
         .interactiveDismissDisabled(model.isWorking)
+        .keepsScreenOn("keys")
         .onAppear { model.start() }
         .onDisappear { model.close() }
         .onChange(of: model.phase) { phase in
