@@ -12,9 +12,14 @@ on:
         options: [inspect, distribute]
         default: inspect
       previous:
-        description: "Prior build whose external group to use if more than one exists"
+        description: "Prior build whose external groups to use"
         type: string
         required: false
+      group_count:
+        description: "Expected number of external groups (two requires a prior build)"
+        type: choice
+        options: ["1", "2"]
+        default: "1"
 
 permissions:
   contents: read
@@ -38,5 +43,6 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUILD: ${{ inputs.build }}
           PREVIOUS: ${{ inputs.previous }}
+          GROUP_COUNT: ${{ inputs.group_count }}
           ACTION: ${{ inputs.action }}
         run: node tools/testflight/external.mjs

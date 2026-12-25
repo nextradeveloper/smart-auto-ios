@@ -40,10 +40,13 @@ function one(items, label) {
   return items[0]
 }
 
-export async function release({ BUILD, PREVIOUS, ACTION }, call = api) {
+export async function release({ BUILD, PREVIOUS, ACTION, GROUP_COUNT = '1' }, call = api) {
   const valid = n => /^[1-9][0-9]{0,9}$/.test(n)
   if (!valid(BUILD) || (PREVIOUS && !valid(PREVIOUS))) throw new Error('Invalid build number')
   if (!['inspect', 'distribute'].includes(ACTION)) throw new Error('Invalid action')
+  if (!['1', '2'].includes(GROUP_COUNT) || (GROUP_COUNT === '2' && (!PREVIOUS || PREVIOUS === BUILD))) {
+    throw new Error('Two groups require a distinct prior build')
+  }
   const app = one(await call('apps?filter[bundleId]=' + bundle), 'Smart Auto app')
   const findBuild = n => call('builds?filter[app]=' + app.id + '&filter[preReleaseVersion.platform]=IOS&filter[version]=' + n)
   const groups = await call('betaGroups?filter[app]=' + app.id + '&filter[isInternalGroup]=false' +
@@ -85,13 +88,15 @@ export async function release({ BUILD, PREVIOUS, ACTION }, call = api) {
     throw new Error('Build is not eligible for external testing')
   }
   let targets = groups
-  if (groups.length > 1 && PREVIOUS) {
+  if (PREVIOUS) {
     const prior = one(await findBuild(PREVIOUS), 'prior build')
     const previousGroups = await external(prior.id)
     targets = groups.filter(g => previousGroups.some(old => old.id === g.id))
   }
-  const group = one(targets, 'existing external group')
-  if (group.attributes.isInternalGroup !== false || assigned.some(g => g.id !== group.id)) {
+  const targetIDs = new Set(targets.map(g => g.id))
+  if (targets.length !== Number(GROUP_COUNT) || targetIDs.size !== targets.length ||
+      targets.some(g => !g.id || g.attributes.isInternalGroup !== false) ||
+      assigned.some(g => !targetIDs.has(g.id))) {
     throw new Error('Unexpected group membership')
   }
   const relationships = { build: { data: { type: 'builds', id } } }
@@ -125,8 +130,9 @@ export async function release({ BUILD, PREVIOUS, ACTION }, call = api) {
       type: 'buildBetaDetails', id: detail.id, attributes: { autoNotifyEnabled: true }
     })
   }
-  if (!assigned.length) {
-    await call(path + '/relationships/betaGroups', 'POST', [{ type: 'betaGroups', id: group.id }])
+  const missing = targets.filter(g => !assigned.some(a => a.id === g.id))
+  if (missing.length) {
+    await call(path + '/relationships/betaGroups', 'POST', missing.map(({ id }) => ({ type: 'betaGroups', id })))
     status = await state()
   }
   if (status === 'READY_FOR_BETA_SUBMISSION') {
@@ -136,8 +142,8 @@ export async function release({ BUILD, PREVIOUS, ACTION }, call = api) {
   for (let i = 0; i < 6; i++) {
     if (i) await wait(5000)
     const confirmed = await external(id)
-    if (confirmed.length === 1 && confirmed[0].id === group.id) {
-      console.log('Confirmed external group assignment')
+    if (confirmed.length === targetIDs.size && confirmed.every(g => targetIDs.has(g.id))) {
+      console.log('Confirmed external group assignment', confirmed.length)
       await state()
       return
     }
