@@ -1,29 +1,60 @@
 import SwiftUI
 
-/// The round button in the middle of the tab bar, over the shop's own tab.
+/// The shop's button in the middle of the tab bar, over the shop's own tab: a round one that
+/// stands a little above the bar, as long as another tab is open.
+///
+/// iOS 26 lights the open tab with a capsule of glass. The button then settles into the bar and
+/// widens to that capsule, so it is the light itself instead of lying on top of it.
 struct ShopTabButton: View {
-    static let diameter: CGFloat = 56
-    /// How far it stands above the bar. The bar of iOS 26 is taller, so the button sits deeper in it.
-    static var raise: CGFloat {
-        if #available(iOS 26, *) { return 6 }
-        return 12
+    var isSelected: Bool
+    /// The bar's top edge above the bottom of the screen.
+    var barTop: CGFloat
+    var action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let diameter: CGFloat = 56
+    private static let isGlass: Bool = {
+        if #available(iOS 26, *) { return true }
+        return false
+    }()
+
+    private var isWide: Bool { isSelected && Self.isGlass }
+
+    private var size: CGSize {
+        // a little more than the system's own capsule, 54 high and at most 84 wide
+        isWide ? CGSize(width: 90, height: 58) : CGSize(width: Self.diameter, height: Self.diameter)
     }
 
-    var isSelected: Bool
-    var action: () -> Void
+    private var bottom: CGFloat {
+        guard Self.isGlass else { return barTop + 12 - Self.diameter }
+        return isWide ? barTop - 31 - size.height / 2 : barTop + 6 - Self.diameter   // the bar is 62 high
+    }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "bag.fill")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: Self.diameter, height: Self.diameter)
-                .background(AppTheme.accent, in: Circle())
-                // the whole middle of the bar, so a touch beside the circle opens the shop too
-                .padding(.horizontal, 8)
-                .contentShape(Rectangle())
+            VStack(spacing: 3) {
+                Image(systemName: "bag.fill")
+                    .font(.system(size: isWide ? 18 : 22, weight: .semibold))
+                if isWide {
+                    Text("ร้านค้า")
+                        .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity)
+                }
+            }
+            .foregroundStyle(.black)
+            .frame(width: size.width, height: size.height)
+            .background(AppTheme.accent, in: Capsule())
+            .shadow(color: .black.opacity(isSelected ? 0 : 0.35), radius: 8, y: 3)
+            // the whole middle of the bar, so a touch beside the circle opens the shop too
+            .frame(minWidth: 72)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VehiclePressStyle())
+        .padding(.bottom, bottom)
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.8), value: isSelected)
         .accessibilityLabel("ร้านค้า")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
