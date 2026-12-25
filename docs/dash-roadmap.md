@@ -10,7 +10,7 @@ is released until all validated features ship together in one build.
 
 | Phase | What | State |
 |---|---|---|
-| A | zt_keyd 9 + profile set 3, joystick directions, rear camera on turn signal | **camera confirmed on the 368G (build 173, 2026-12-24)** |
+| A | zt_keyd 10 + profile set 4, joystick directions, rear camera on turn signal | **camera confirmed on the 368G (build 173, 2026-12-24)** |
 | B | reach dashes with telnet closed (150X/350) via the factory OTA port | **finding + detection done; installer design pending a real-bike port scan** |
 | C | CarPlay drawn on the dash screen | **368G confirmed on the bike (build 173/payload 4, 2026-12-24): auto connect, keys, no black. The app's only CarPlay now** |
 | D | day/night, media, diagnostics, reconnection, plugins | backlog, folded in below |
@@ -27,9 +27,10 @@ Done this round (not yet compiled — no local Swift toolchain, CI is the only c
   rides in the keys report (`ASK`/`ASKED` lines) so the team can tell directions apart.
 - **zt_keyd 9** (`DashKeyClient.currentVersion`): 8 listeners instead of 4, drops who does not answer,
   and always keeps the dash's own programs. The camera and CarPlay pages bring it by themselves.
+- **zt_keyd 10 and set 4**: tyres, service distance, altitude and byte 89 on the ETC dashes too.
 - **Rear camera while signalling** (`RearCameraSetup`, `RearCameraView`; `zt_cam`, `zt_dvr.so`,
-  `S98ztcam`, `ztcam_setup.sh` in `ztkeyd/`): one press installs it and shows the camera for 8 s, one
-  question, and what was not seen is taken off again. The rider can send `<model>-cam-<id>.zip` from
+  `S98ztcam`, `ztcam_setup.sh` in `ztkeyd/`): one press installs it, the rider turns the key once
+  (the camera program may hang when it is ended while it runs), the camera shows for 8 s, one question, and what was not seen is taken off again. The rider can send `<model>-cam-<id>.zip` from
   every state. Three tries on a 368G: full screen in one theme with the sides swapped (2026-12-23),
   nothing (the Launcher keeps telling DVR to stop showing), and nothing again on 2026-12-24 with the
   mirrored box in a layer of its own. The fourth, later that day, sent a report: DVR ended at the
@@ -115,6 +116,10 @@ the owner of this app chose to port that code). The app brings one build of it, 
 - Checked in the VM with stand-ins for the hardware and a test phone that does the real protocols,
   from the check to the removal: see "What was checked" in its README. Open, on a bike only: build 4,
   a connection that lasts a ride, the sound staying on the phone, joystick directions, other models.
+- Build 6 leaves room for the rear ABS graphic on 368G (1280 × 496 at y 94) and on 368K/D
+  (1024 × 396 at y 84, with the exposed QR strip masked). ETC uses 1088 × 504 at (96,76)
+  between the lamps. The receiver calls back sooner when the iPhone hangs up. Check the new
+  rectangles on real bikes and confirm that the selected Bluetooth intercom keeps playing.
 - A new build: a new folder `payload/<n+1>` with `carplay368/tools/build_payload.py`; then its number
   in `project.yml` and as `DashCarPlay.build`. Never change a folder that is out.
 
@@ -133,12 +138,16 @@ auto-captured clip on hard braking/fall (needs the camera path), a configurable 
    report if nothing shows.
 3. **Phase B installer** needs a real 150X/350 port scan to confirm 8081, then bench testing before
    any OTA write.
-4. **Phase C**, build 4, needs a try on a real 368G, and a report from a 368G ETC 2026, 368D and 368K.
+4. **Phase C**, build 6, needs a try on a real 368K, 368D and 368G ETC 2026.
 5. Signing key `~/.smartauto/ztprof_ed25519.key` is local-only; the user uploads the
    signed `zt_keyd.prof` to Supabase `dash-config`.
 
 ## Unreleased changelog
 
+- Dash: zt_keyd 10 + profile set 4 (tyres, service distance and altitude on the ETC dashes); CarPlay build 6
+  (368K, 368D); the rear camera no longer restarts the dash's camera program: the rider turns the key once.
+- App: the service distance is what is left, as on the dash; Wi-Fi joins say when the copy of the app has no
+  permission for it.
 - Dash: zt_keyd 9 + profile set 3 (joystick directions, BACK, TURN, SD, 8 listeners).
 - App: guided joystick-direction setup; rear camera while signalling, installed and shown in one step;
   CarPlay on the 368G's own screen (build 4), with what to do next on the dash itself; reports over

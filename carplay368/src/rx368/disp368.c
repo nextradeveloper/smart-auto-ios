@@ -1,12 +1,37 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 #include "disp368.h"
 #include "link368.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+/* ---- one at a time ---- */
+
+/* The dash's kernel copies what a program says of a layer into one place of its own, for all
+ * programs, and takes no lock before it reads it there (disp_ioctl). Two programs at once spoil
+ * each other's requests: the camera box (tools/zt_cam) and this one switched each other's layers
+ * off, and with a wrong answer even the dashboard's. So both hold this lock around theirs. It is
+ * gone with the program that has it; if one hangs with it, go on without, as before. */
+#define LOCK_FILE "/tmp/zt_disp.lock"
+enum { LOCK_TRIES = 500, LOCK_PAUSE_US = 200 };
+
+static int hold(void) {
+    const int fd = open(LOCK_FILE, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    for (int i = 0; fd >= 0 && flock(fd, LOCK_EX | LOCK_NB); ++i) {
+        if ((errno != EWOULDBLOCK && errno != EINTR) || i == LOCK_TRIES) break;
+        usleep(LOCK_PAUSE_US);
+    }
+    return fd;
+}
+
+static void let_go(int lock) {
+    if (lock >= 0) close(lock);
+}
 
 /* ---- layers ---- */
 
@@ -17,7 +42,7 @@ static int one(int fd, int request, struct disp_layer *l) {
     return ioctl(fd, request, arg) < 0 ? -1 : 0;
 }
 
-int disp_get(int fd, unsigned channel, unsigned layer, struct disp_layer *l) {
+static int get(int fd, unsigned channel, unsigned layer, struct disp_layer *l) {
     memset(l, 0, sizeof(*l));
     l->channel = channel;
     l->layer = layer;
@@ -28,6 +53,12 @@ int disp_get(int fd, unsigned channel, unsigned layer, struct disp_layer *l) {
     return l->enable != ABSENT;
 }
 
+int disp_get(int fd, unsigned channel, unsigned layer, struct disp_layer *l) {
+    const int lock = hold(), there = get(fd, channel, layer, l);
+    let_go(lock);
+    return there;
+}
+
 bool disp_same(const struct disp_layer *a, const struct disp_layer *b) {
     return a->enable && b->enable && a->channel == b->channel && a->layer == b->layer && a->format == b->format &&
            !memcmp(a->win, b->win, sizeof(a->win)) && !memcmp(a->size[0], b->size[0], sizeof(a->size[0]));
@@ -35,12 +66,17 @@ bool disp_same(const struct disp_layer *a, const struct disp_layer *b) {
 
 bool disp_put(int fd, struct disp_layer *l) {
     struct disp_layer now;
-    return !one(fd, DISP_SET_CONFIG2, l) && disp_get(fd, l->channel, l->layer, &now) == 1 && disp_same(&now, l);
+    const int lock = hold();
+    const bool on = !one(fd, DISP_SET_CONFIG2, l) && get(fd, l->channel, l->layer, &now) == 1 && disp_same(&now, l);
+    let_go(lock);
+    return on;
 }
 
 void disp_off(int fd, const struct disp_layer *l) {
     struct disp_layer now, off = {.metadata_fd = -1, .channel = l->channel, .layer = l->layer};
-    if (disp_get(fd, l->channel, l->layer, &now) == 1 && disp_same(&now, l)) (void)one(fd, DISP_SET_CONFIG2, &off);
+    const int lock = hold();
+    if (get(fd, l->channel, l->layer, &now) == 1 && disp_same(&now, l)) (void)one(fd, DISP_SET_CONFIG2, &off);
+    let_go(lock);
     (void)unlink(LAYER_FILE);
 }
 
@@ -77,8 +113,8 @@ static bool is_dashboard(const struct disp_layer *l, const struct disp_rect *are
            l->win[0] + l->win[2] >= area->x + area->w && l->win[1] + l->win[3] >= area->y + area->h;
 }
 
-enum disp_answer disp_find_place(int fd, const struct disp_rect *area, const struct disp_layer *mine,
-                                 struct disp_place *place) {
+static enum disp_answer find_place(int fd, const struct disp_rect *area, const struct disp_layer *mine,
+                                   struct disp_place *place) {
     struct disp_layer dashboard = {0};
     bool free_channel[DISP_CHANNELS] = {false};
     uint64_t taken = 0;                /* the zorders of the other layers */
@@ -86,11 +122,11 @@ enum disp_answer disp_find_place(int fd, const struct disp_rect *area, const str
     for (unsigned c = 0; c < DISP_CHANNELS; ++c)
         for (unsigned n = 0; n < DISP_LAYERS; ++n) {
             struct disp_layer l;
-            const int there = disp_get(fd, c, n, &l);
+            const int there = get(fd, c, n, &l);
             if (there < 0) return DISP_SILENT;
             if (!there) continue;
             ++found;
-            if (!n) free_channel[c] = c >= DISP_FIRST_UI;
+            if (!n) free_channel[c] = c > DISP_FIRST_UI;   /* that one is the Launcher's, also when it is off */
             if (!l.enable || (mine && disp_same(&l, mine))) continue;
             free_channel[c] = false;
             taken |= UINT64_C(1) << (l.zorder & 63);
@@ -108,6 +144,14 @@ enum disp_answer disp_find_place(int fd, const struct disp_rect *area, const str
     if (taken >> (zorder & 63) & 1 && channel > dashboard.channel) zorder = dashboard.zorder;
     *place = (struct disp_place){channel, 0, zorder, dashboard.color_space};
     return DISP_OK;
+}
+
+enum disp_answer disp_find_place(int fd, const struct disp_rect *area, const struct disp_layer *mine,
+                                 struct disp_place *place) {
+    const int lock = hold();
+    const enum disp_answer answer = find_place(fd, area, mine, place);
+    let_go(lock);
+    return answer;
 }
 
 /* ---- memory ---- */

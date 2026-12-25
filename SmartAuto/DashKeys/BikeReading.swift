@@ -14,7 +14,7 @@ struct BikeReading: Codable, Equatable {
     var batteryVolts: Double?
     /// The dash shows miles (the values here stay in km).
     var dashInMiles: Bool?
-    /// The dash's "distance before maintenance".
+    /// The dash's "distance before maintenance"; below 0 once it is overdue.
     var serviceKm: Int?
     var altitude: Int?
     /// The tyre sensors report only after the bike has passed 30 km/h; until then these are nil.
@@ -43,7 +43,11 @@ struct BikeReading: Codable, Equatable {
         if let temp = int("temp"), (1 ... Self.coolantBarCount).contains(temp) { coolantBars = temp }
         if let volt = int("volt"), volt > 0 { batteryVolts = Double(volt) / 10 }
         dashInMiles = int("miles").map { $0 != 0 }
-        if let service = int("svc"), service > 0 { serviceKm = service }
+        // the dash gives the odometer at which maintenance is due (0 and 0xFFFE: none) and shows
+        // what is left until then, as here; below 0 is overdue
+        if let due = int("svc"), due > 0, due != 0xFFFE, let odo = int("odo"), odo > 0 {
+            serviceKm = min(max(due - odo / 10, -99_999), 99_999)
+        }
         altitude = int("alt")
         lights = int("lt")
         status89 = int("s89")

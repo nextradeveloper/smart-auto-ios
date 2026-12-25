@@ -274,6 +274,7 @@ static int command(c703_l2cap *c, uint8_t code, uint8_t id, const uint8_t *p, si
         if (n != 4) return C703_INVALID;
         {
             const uint8_t refused[] = {0, 0, p[2], p[3], 2, 0, 0, 0};
+            trace("L2CAP phone wants channel %u, refused", (unsigned)le(p));
             return signal(c, CONNECT_RSP, id, refused, sizeof(refused));
         }
     default:

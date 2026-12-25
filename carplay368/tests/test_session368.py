@@ -3,7 +3,7 @@
 pairing, the identity, the Wi-Fi hand-over, AirPlay, the picture on the screen, the keys.
 Needs what bench368.py needs, and hostapd, wpa_supplicant, busybox (udhcpc), udhcpd, iw, wireless-regdb,
 ffmpeg and mac80211_hwsim. As root:
-    python3 tests/test_session368.py [part ...]
+    [SMALL=1] python3 tests/test_session368.py [part ...]
 """
 import os, re, shutil, signal, sys, threading, time
 
@@ -19,7 +19,8 @@ SCALE = float(os.environ.get('SLOW', '1'))   # a slow test machine: more time fo
 REST = b'\0\0\0\0'
 CONF = b.ROOT + '/etc/carplay368.conf'
 GUIDE = b.DATA + '/guide'
-WORDS = (210, 396, 860, 128)                 # where the app puts the words
+PLACES = (210, 384, 860, 140), (82, 380, 860, 86)   # where the app puts the words, on the two screens
+WORDS = PLACES[b.SMALL]
 SETTINGS, CALLING, PAIR, ALLOW, APP, OPENING, RESTART = range(7)   # guide368.h
 
 
@@ -94,9 +95,9 @@ class Dash:
     def told(self): return self.text()[-700:] + '\n' + '\n'.join(map(str, self.phone.log[-16:]))
 
 
-def right_picture(clip, whole=False):
+def right_picture(clip, whole=False, to=AREA[2:]):
     """What the screen must show of a film's last picture."""
-    return screen368.colours(clip.final_whole if whole else clip.final, clip.width, clip.height, clip.color == 'bt709', False)
+    return screen368.colours(clip.final_whole if whole else clip.final, clip.width, clip.height, clip.color == 'bt709', False, to)
 
 
 def area_of(screen, area=AREA): return screen[area[1]:area[1] + area[3], area[0]:area[0] + area[2]]
@@ -105,13 +106,13 @@ def area_of(screen, area=AREA): return screen[area[1]:area[1] + area[3], area[0]
 def shown(clip, area=AREA, whole=False):
     """How far the screen is from the right picture; 1 is rounding."""
     s = area_of(screen368.screen(), area)
-    want = right_picture(clip, whole)
+    want = right_picture(clip, whole, area[2:])
     return screen368.difference(s, want) if s.shape == want.shape else 999
 
 
 def becomes(clip, seconds=20, whole=False, area=AREA):
     """`whole`: the last picture as the phone sends it again when the dash asks for a whole one."""
-    return wait(lambda: b.carplay() and shown(clip, area, whole) <= 1, seconds * SCALE, .1)
+    return wait(lambda: b.carplay() and shown(clip, area, whole) <= b.CLOSE, seconds * SCALE, .1)
 
 
 def dashboard_only():
@@ -125,15 +126,15 @@ def gone(seconds):
     return time.time() - t if wait(lambda: not {(2, 0), (3, 0)} & set(screen368.layers()), seconds, .005) else None
 
 
-def words(n):
+def words(n, place=WORDS):
     """In place of message n: no two rows, columns or messages alike."""
-    y, x = np.mgrid[0:WORDS[3], 0:WORDS[2]]
+    y, x = np.mgrid[0:place[3], 0:place[2]]
     return ((x * (n + 3) + y * 5 + n * 40) & 255).astype(np.uint8)
 
 
-def guide_file(place=WORDS, count=7, cut=0):
-    """What the app sends, unpacked."""
-    data = b'G368 %d %d %d %d %d\n' % (*place, count) + b''.join(words(n).tobytes() for n in range(count))
+def guide_file(places=PLACES, count=7, cut=0):
+    """What the app sends, unpacked: the words for each of the screens."""
+    data = b''.join(b'G368 %d %d %d %d %d\n' % (*p, count) + b''.join(words(n, p).tobytes() for n in range(count)) for p in places)
     return data[:len(data) - cut]
 
 
@@ -174,14 +175,14 @@ def part_first(d):
     check('in the order an iPhone wants', wait(lambda: [s for s in d.stages() if s != 'WAIT_PAGE'] ==
           ['SEARCH', 'CONFIRM', 'IAP2_READY', 'AUTHENTICATED', 'WAIT_WIFI', 'CONTROL', 'WIFI_IAP2'], 5), d.stages())
     check('the phone was asked to pair, once; the other not at all', d.asked() == 1 and len(d.phone.said('carplay paired')) == 1 and not d.other.log, d.told())
-    check('the screen offered is the space between the dash\'s strips', d.phone.air.size == (AREA[2], AREA[3]), d.phone.air.size)
+    check('the screen offered is the space between the dash\'s strips', d.phone.air.size == b.PICTURE, d.phone.air.size)
     check('nothing covers the dashboard before the phone sends a picture', dashboard_only(), screen368.layers())
     clip = ph.Clip(b.WORK, 'first')
     d.phone.air.show(clip)
     check('the film ends on the right picture, pixel by pixel', becomes(clip), (shown(clip), d.told()))
     check('every picture was decoded', len(b.decoded(clip.width, clip.height)) == len(clip.pictures), (len(b.decoded(clip.width, clip.height)), len(clip.pictures)))
     s = screen368.screen()
-    check('nothing outside the area', bool((s[:AREA[1]] == colour(DASHBOARD[4])).all() and (s[AREA[1] + AREA[3]:] == colour(DASHBOARD[4])).all()))
+    check('only the phone and QR covered, rear ABS clear', b.outside_picture(s))
     check('the state says so', stage() == 'PICTURE' and f'PICTURE {clip.width} {clip.height}' in d.text(), (stage(), d.text()))
     check('Bluetooth is left to rest', wait(lambda: d.phone.said('bluetooth closed') == ['dash left'], 5), d.told())
     check('the log: how strong the phone was, and that it came from the hotspot', 'PHONES 2, trying one at -55 dBm\n' in d.text() and
@@ -195,7 +196,7 @@ def part_first(d):
     check('page left: the session stays, keys do not reach the phone', not d.phone.air.over and not d.phone.air.reports, d.told())
     d.keyd.mode(PAGE)
     t = time.time()
-    check('page back: the picture is back without waiting for the phone', wait(lambda: b.carplay(), 1) and shown(clip) <= 1 and
+    check('page back: the picture is back without waiting for the phone', wait(lambda: b.carplay(), 1) and shown(clip) <= b.CLOSE and
           len(b.decoded(clip.width, clip.height)) == whole, (time.time() - t, shown(clip)))
     check('nothing the display would mind', b.errors() == '', b.errors())
     text = d.text()
@@ -238,6 +239,20 @@ def part_shy(d):
     check('a session all the same', d.another(air), d.told())
     d.phone.discoverable = False
     check('in the same call, asked once', d.calls() == calls + 1 and len(d.phone.said('bluetooth channel refused')) >= 2, d.told())
+
+
+def part_busy(d):
+    """What the owner's iPhone did on 2026-12-25: known to the dash, it answers every call, refuses the channel and hangs up."""
+    d.open()
+    d.stop()
+    d.phone.shy = d.phone.busy = 6
+    calls, air, t = d.calls(), d.phone.air, time.time()
+    d.start()
+    d.keyd.mode(PAGE)
+    check('a session once the phone is ready', d.another(air), d.told())
+    print(f'       {time.time() - t:.1f} s and {d.calls() - calls} calls')
+    check('it was called again soon each time', d.calls() == calls + 7 and time.time() - t < 25 * SCALE, (d.calls() - calls, time.time() - t, d.told()))
+    check('what the phone asked for is in the log', 'L2CAP phone wants channel 1, refused' in d.text() or 'L2CAP phone wants channel 112, refused' in d.text(), d.told())
 
 
 def part_slow(d):
@@ -344,7 +359,7 @@ def part_auto(d):
     t = time.time()
     there = wait(b.carplay, 5, .01)
     print(f'       {time.time() - t:.2f} s')
-    check('page opened: it is there at once', there and time.time() - t < 1.5 and shown(clip) <= 1, (shown(clip), d.told()))
+    check('page opened: it is there at once', there and time.time() - t < 1.5 and shown(clip) <= b.CLOSE, (shown(clip), d.told()))
     d.forget()
     d.keyd.mode(1)
     n = len(d.chip.seen)
@@ -404,6 +419,8 @@ def part_habits(d):
         d.phone.discoverable = False
         if ok: d.phone.air.show(clip)
         check(f'{habit}: a session with the right picture', ok and becomes(clip), d.told())
+        if habit == 'offers sound':
+            check('helmet audio: all six stream offers declined', ok and bool(d.phone.said('all audio declined')), d.told())
     d.phone.habits = set()
     air = d.phone.air
     air.anew.set()
@@ -585,11 +602,11 @@ def part_box(d):
 def part_area(d):
     """Another place on the screen, as the settings file may say."""
     d.stop()
-    area = (0, 66, 1280, 496)
+    area = (0, 60, 1024, 400) if b.SMALL else (0, 66, 1280, 524)
     with open(CONF, 'w') as f: f.write('area=%d,%d,%d,%d\n' % area)
     air = d.open()
     check('the phone is offered that size', air.size == area[2:], air.size)
-    clip = ph.Clip(b.WORK, 'area', height=area[3], frames=8)
+    clip = ph.Clip(b.WORK, 'area', width=area[2], height=area[3], frames=8)
     air.show(clip)
     check('and its picture is right there', becomes(clip, area=area), d.told())
     os.remove(CONF)
@@ -602,6 +619,7 @@ def part_guide(d):
     d.keyd.mode(1)
     write_words()
     memory, clip = b.memory(), ph.Clip(b.WORK, 'first')
+    black = ph.Clip(b.WORK, 'black', source='color')     # made before: the dash waits 14 s for a picture
     d.start()
     check('page closed: no words', wait(lambda: stage() == 'WAIT_PAGE', 10) and wait(lambda: 'GUIDE ok' in d.text(), 2) and dashboard_only(), d.told())
     d.keyd.mode(PAGE)
@@ -640,7 +658,7 @@ def part_guide(d):
     d.phone.discoverable, d.phone.owner_takes = False, .2
     check('the phone has come: its picture is next', d.another(air) and wait(lambda: reads(OPENING), 2), (stage(), screen368.layers(), d.told()))
     air = d.phone.air
-    air.show(ph.Clip(b.WORK, 'black', source='color'))
+    air.show(black)
     time.sleep(2)
     check('a phone begins with black ones: the words stay', reads(OPENING) and wait(lambda: '"black":10,' in read(RUN + '/video-stats'), 8), (screen368.layers(), read(RUN + '/video-stats')))
     air.show(clip)
@@ -664,7 +682,7 @@ def part_guide(d):
     d.start()
     check('refused: the app knows what to do', wait(lambda: reads(APP), 60 * SCALE) and stage() == 'PAIRING_REFUSED', (stage(), d.told()))
     d.phone.discoverable, d.phone.owner_agrees = False, True
-    for what, how in (('half a file', dict(cut=9)), ('one message too few', dict(count=4)), ('a place outside CarPlay\'s', dict(place=(210, 40, 860, 128)))):
+    for what, how in (('half a file', dict(cut=9, places=[WORDS])), ('one message too few', dict(count=4)), ('a place outside CarPlay\'s', dict(places=[(82, 40, 860, 86)]))):
         d.stop()
         write_words(**how)
         d.start()

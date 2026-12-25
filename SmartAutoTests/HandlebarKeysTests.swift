@@ -228,10 +228,20 @@ final class HandlebarKeysTests: XCTestCase {
                        files[0 ... 2].map { "\(ClusterShell.md5($0.data))  \($0.name)\n" }.joined())
     }
 
+    /// The blind-spot program is sold: it comes from the shop, never with the app.
+    func testBlindSpotFiles() throws {
+        XCTAssertThrowsError(try HandlebarKeysPayload.file("zt_blind", in: .main))
+        let goods = BlindSpotShop.Goods(licence: Data("ZTLIC\n".utf8), program: Data([0x7F, 0x45, 0x4C, 0x46]))
+        let files = try RearCamera.blindSpotFiles(goods)
+        XCTAssertEqual(files.map(\.name), ["zt_blind", "zt_blind.lic", "ztcam_setup.sh", "md5.txt"])
+        XCTAssertEqual(String(decoding: files[3].data, as: UTF8.self),
+                       files[0 ... 1].map { "\(ClusterShell.md5($0.data))  \($0.name)\n" }.joined())
+    }
+
     /// An installed camera is offered again when the app brings other files than it put on the dash.
     func testRearCameraKnowsWhatItInstalled() {
         let defaults = UserDefaults.standard
-        let kept = ["rearCameraInstalled", "rearCameraSums"].map { ($0, defaults.object(forKey: $0)) }
+        let kept = ["rearCameraInstalled", "rearCameraSums", "rearCameraWaitsForKey"].map { ($0, defaults.object(forKey: $0)) }
         defer { for (key, value) in kept { defaults.set(value, forKey: key) } }
 
         RearCamera.note(installed: true)
@@ -241,16 +251,19 @@ final class HandlebarKeysTests: XCTestCase {
         defaults.removeObject(forKey: "rearCameraSums")
         XCTAssertTrue(RearCamera.isInstalled)
         XCTAssertTrue(RearCamera.isOutdated)
+        // removed before the rider has turned the key
+        RearCamera.waitsForKey = true
         RearCamera.note(installed: false)
         XCTAssertFalse(RearCamera.isInstalled)
         XCTAssertFalse(RearCamera.isOutdated)
+        XCTAssertFalse(RearCamera.waitsForKey)
     }
 
     /// The rider is told what they can do about it, in words of their own.
     func testRearCameraAdvice() {
-        let causes = ["nocamera", "nopicture", "nodraw", "nostart"].map { RearCamera.advice(for: "FAIL \($0)") }
+        let causes = ["nocamera", "nopicture", "nodraw", "noroom", "nolicence", "nostart"].map { RearCamera.advice(for: "FAIL \($0)") }
         let other = RearCamera.advice(for: "FAIL no room: 3 kB free")
-        XCTAssertEqual(Set(causes + [other]).count, 5)
+        XCTAssertEqual(Set(causes + [other]).count, 7)
         XCTAssertEqual(RearCamera.advice(for: ""), other)
     }
 
@@ -392,32 +405,38 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(way(.showing, newPhone: false), "call+ show+")
     }
 
-    /// The file rx368 checks before it shows anything (guide368.c): a line, then one picture a message.
+    /// The file rx368 checks before it shows anything (guide368.c): for each screen a line, then one picture a message.
     func testDashCarPlayGuide() throws {
-        let place = DashCarPlayGuide.place
         let packed = try DashCarPlayGuide.file()
         XCTAssertEqual(Array(packed.prefix(3)), [0x1F, 0x8B, 8])
         let inside = Data(packed.dropFirst(10).dropLast(8)) as NSData
-        let data = try inside.decompressed(using: .zlib) as Data
-        let line = Data("G368 \(place.x) \(place.y) \(place.width) \(place.height) 7\n".utf8)
-        XCTAssertEqual(data.prefix(line.count), line)
-        let size = place.width * place.height
-        XCTAssertEqual(data.count, line.count + 7 * size)
-        let pictures = (0 ..< 7).map { Data(data.dropFirst(line.count + $0 * size).prefix(size)) }
-        XCTAssertEqual(Set(pictures).count, 7)
-        for picture in pictures {
-            XCTAssertEqual(picture.first, 0)            // black around
-            XCTAssertEqual(picture.max(), 255)          // white letters
-            // the message is in the lower half, and nothing touches the edges
-            let rows = (0 ..< place.height).filter { row in picture.dropFirst(row * place.width).prefix(place.width).contains { $0 > 0 } }
-            XCTAssertGreaterThan(try XCTUnwrap(rows.first), 4)
-            XCTAssertLessThan(try XCTUnwrap(rows.last), place.height - 4)
-            XCTAssertGreaterThan(try XCTUnwrap(rows.last), place.height / 2)
+        var data = Data(try inside.decompressed(using: .zlib) as Data)
+        // CarPlay's part of the screen of a 368G and of a 368K, as rx368 has them
+        let areas = [CGRect(x: 0, y: 66, width: 1280, height: 524), CGRect(x: 0, y: 60, width: 1024, height: 420)]
+        XCTAssertEqual(DashCarPlayGuide.places.count, areas.count)
+        for (place, area) in zip(DashCarPlayGuide.places, areas) {
+            let line = Data("G368 \(place.x) \(place.y) \(place.width) \(place.height) 7\n".utf8)
+            XCTAssertEqual(data.prefix(line.count), line)
+            let size = place.width * place.height
+            let pictures = (0 ..< 7).map { Data(data.dropFirst(line.count + $0 * size).prefix(size)) }
+            data = Data(data.dropFirst(line.count + 7 * size))
+            XCTAssertEqual(Set(pictures).count, 7)
+            for picture in pictures {
+                XCTAssertEqual(picture.count, size)
+                XCTAssertEqual(picture.first, 0)            // black around
+                XCTAssertEqual(picture.max(), 255)          // white letters
+                // the message is in the lower half, and nothing touches the edges
+                let rows = (0 ..< place.height).filter { row in picture.dropFirst(row * place.width).prefix(place.width).contains { $0 > 0 } }
+                XCTAssertGreaterThan(try XCTUnwrap(rows.first), 2)
+                XCTAssertLessThan(try XCTUnwrap(rows.last), place.height - 2)
+                XCTAssertGreaterThan(try XCTUnwrap(rows.last), place.height / 2)
+            }
+            XCTAssertTrue(area.contains(CGRect(x: place.x, y: place.y, width: place.width, height: place.height)))
         }
-        // inside CarPlay's part of the screen
-        XCTAssertGreaterThanOrEqual(place.y, 66)
-        XCTAssertLessThanOrEqual(place.y + place.height, 66 + 524)
-        XCTAssertLessThanOrEqual(place.x + place.width, 1280)
+        XCTAssertTrue(data.isEmpty)
+        // the first that fits is taken: a 368K must not get the 368G's
+        let large = DashCarPlayGuide.places[0]
+        XCTAssertFalse(areas[1].contains(CGRect(x: large.x, y: large.y, width: large.width, height: large.height)))
     }
 
     func testDashCarPlayGzip() throws {

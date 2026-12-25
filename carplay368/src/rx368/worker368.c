@@ -66,9 +66,11 @@ struct worker {
 
     int disp;
     struct disp_rect area;
+    int top;                      /* transparent rows above the picture, except over the QR code */
     struct disp_memory memory[BUFFERS];
-    uint64_t left_ms[BUFFERS + 1];/* when the display was told to show another */
-    int newest, on_screen;        /* buffers, or -1; BUFFERS: one freed here, of a former size */
+    uint8_t *resized;             /* room for a picture that is not as large as the area */
+    uint64_t left_ms[BUFFERS];    /* when the display was told to show another */
+    int newest, on_screen;        /* buffers, or -1 */
     struct disp_layer layer;      /* on the screen, if on_screen is not -1 */
     bool wanted;
     uint64_t wanted_ms;           /* when rx368 last said SHOW */
@@ -165,6 +167,7 @@ static int layer_update(struct worker *w) {
     if (w->on_screen >= 0 && w->layer.channel != place.channel) layer_off(w);
     if (w->on_screen == w->newest && w->layer.zorder == place.zorder) return 0;
     struct disp_layer next = disp_picture(&w->memory[w->newest], &place, &w->area);
+    if (w->top) next.alpha_mode = 0;    /* use the alpha byte of each pixel */
     if (w->on_screen < 0 && !disp_note(&next)) return failed(w, "layer-file", 0);
     __asm__ volatile("dsb st" ::: "memory");   /* the picture is in memory before the display is told */
     const bool on = disp_put(w->disp, &next);
@@ -182,19 +185,23 @@ static int layer_update(struct worker *w) {
 
 /* ---- a picture ---- */
 
-static bool memory_for(struct worker *w, int width, int height) {
-    const struct disp_memory *last = &w->memory[BUFFERS - 1];
-    if (last->pixels && last->width == width && last->height == height) return true;
-    w->width = width;
-    w->height = height;
-    w->newest = -1;
-    if (w->on_screen >= 0) w->on_screen = BUFFERS;  /* the kernel keeps the one it shows */
+/* As large as the area, whatever the size of the picture: nothing says that this display can make a
+ * picture on a UI channel fit by itself. */
+static bool memory_there(struct worker *w) {
     for (unsigned i = 0; i < BUFFERS; ++i) {
-        disp_memory_free(&w->memory[i]);
-        w->left_ms[i] = 0;
-        if (!disp_memory_new(&w->memory[i], width, height)) return false;
+        struct disp_memory *m = &w->memory[i];
+        if (m->pixels) continue;
+        if (!disp_memory_new(m, w->area.w, w->area.h)) return false;
+        /* 368K/D only. The QR code begins at (355,64), the phone at y 84.
+         * Initialise the strip once per buffer. No other dashboard pixels change. */
+        for (int row = 0; row < w->top; ++row) {
+            uint8_t *p = m->pixels + row * m->stride;
+            memset(p, 0, (size_t)m->stride);
+            if (row >= 4) for (int x = 355; x < 670; ++x) p[4 * x + 3] = 255;
+        }
     }
-    return true;
+    if (!w->resized) w->resized = malloc(pixels_room(w->area.w, w->area.h - w->top));
+    return w->resized;
 }
 
 static unsigned sum(unsigned hash, const uint8_t *row, int stride, int step, int width, int height) {
@@ -231,13 +238,15 @@ static int convert(struct worker *w, const VideoPicture *p) {
     const uint64_t decoded_us = now_us();
     const int left = p->nLeftOffset, top = p->nTopOffset, stride = p->nLineStride, rows = (p->nHeight + 1) / 2;
     const int width = p->nRightOffset - left, height = p->nBottomOffset - top;
-    if (left < 0 || top < 0 || width <= 0 || height <= 0 || width > 1920 || height > 1088 ||
+    if (left < 0 || top < 0 || width <= 0 || height <= 0 || width > PIXELS_WIDEST || height > 1088 ||
         p->nRightOffset > p->nWidth || p->nBottomOffset > p->nHeight || stride < p->nWidth || !p->pData0 ||
         !p->pData1 || p->b10BitPicFlag || p->bEnableAfbcFlag) return failed(w, "picture", p->ePixelFormat);
     const bool planar = p->ePixelFormat == FORMAT_YUV420P || p->ePixelFormat == FORMAT_YV12;
     if ((!planar && p->ePixelFormat != FORMAT_NV21 && p->ePixelFormat != FORMAT_NV12) || (planar && !p->pData2))
         return failed(w, "pixel-format", p->ePixelFormat);
-    if (!memory_for(w, width, height)) return failed(w, "memory", 0);
+    if (!memory_there(w)) return failed(w, "memory", 0);
+    w->width = width;
+    w->height = height;
 
     /* The decoder's memory is cached, and what the video engine wrote is not in the cache. */
     const struct c703_cedar_memops *memops = w->config.memops;
@@ -262,7 +271,11 @@ static int convert(struct worker *w, const VideoPicture *p) {
     const int next = (w->newest + 1) % BUFFERS;
     const uint64_t now = now_ms(), free_ms = w->left_ms[next] + REFRESH_MS;
     if (w->left_ms[next] && now < free_ms) (void)poll(NULL, 0, (int)(free_ms - now));
-    pixels_bgra(w->memory[next].pixels, w->memory[next].stride, &yuv);
+    const int rows_out = w->area.h - w->top;
+    const bool fits = width == w->area.w && height == rows_out;
+    const struct yuv_picture shown = fits ? yuv : pixels_resized(w->resized, w->area.w, rows_out, &yuv);
+    struct disp_memory *m = &w->memory[next];
+    pixels_bgra(m->pixels + w->top * m->stride, m->stride, &shown);
     w->newest = next;
     w->took_us[0] = (uint32_t)(decoded_us - w->started_us);
     w->took_us[1] = (uint32_t)(now_us() - decoded_us);
@@ -343,8 +356,9 @@ static int load(struct worker *w) {
     struct disp_layer probe;
     if (w->disp < 0 || disp_get(w->disp, DISP_FIRST_UI, 0, &probe) != 1) return failed(w, "display", w->disp);
     const char *area = getenv(AREA_ENV);
-    if (!area || sscanf(area, "%d,%d,%d,%d", &w->area.x, &w->area.y, &w->area.w, &w->area.h) != 4 ||
-        w->area.x < 0 || w->area.y < 0 || w->area.w <= 0 || w->area.h <= 0) return failed(w, "area", 0);
+    if (!area || sscanf(area, "%d,%d,%d,%d,%d", &w->area.x, &w->area.y, &w->area.w, &w->area.h, &w->top) < 4 ||
+        (w->top && (w->top != 24 || w->area.x || w->area.y != 60 || w->area.w != 1024 || w->area.h != 420)) ||
+        w->area.x < 0 || w->area.y < 0 || w->area.w <= 0 || w->area.h <= 0 || w->area.w > PIXELS_WIDEST) return failed(w, "area", 0);
     return 0;
 }
 
@@ -458,6 +472,7 @@ done:
     close_decoder(&w);
     for (unsigned i = 0; i < BUFFERS; ++i) disp_memory_free(&w.memory[i]);
     if (w.disp >= 0) close(w.disp);
+    free(w.resized);
     free(w.input);
     return result ? 1 : 0;
 }

@@ -108,7 +108,8 @@ void dash_line(struct dash *d, const char *line) {
         const int fd = d->others_file ? open(d->others_file, O_WRONLY | O_CREAT | O_CLOEXEC, 0600) : -1;
         if (fd >= 0) close(fd);
     }
-    if (sscanf(line, "MODE %d", &mode) == 1) show(d, mode == d->page);
+    if (!strncmp(line, "JOY ", 4)) atomic_store(&d->joystick, true);
+    else if (sscanf(line, "MODE %d", &mode) == 1) show(d, mode == d->page);
     else if (!strncmp(line, "STATUS ", 7) && strcmp(line, "STATUS ready")) show(d, false);
     else if (sscanf(line, "KEY %7s %7s", key, length) == 2 && atomic_load(&d->visible) && d->keys) {
         const enum c703_hid_action *action = find(d, key, length);

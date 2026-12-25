@@ -57,6 +57,31 @@ The two reports of build 2 with an iPhone that did not come over have this 395 a
 start of the dash, and the end of another one at 347 s. No decoder started after that, so the test
 picture came before: a phone was projecting again and again while CarPlay was being connected.
 
+### The screen of 1024 × 600
+
+The Launcher `e2c80c3f`, which 368K and 368D have, draws on one layer of 1024 × 600 (`LAYER 1.0 … 1024x600`
+in the reports of 21 checks). Its `UIECView::Drawbg` fills y 0–59 and y 480–599 on every way through, and
+in between only when no phone is mirrored: with 1280 × 720 the same calls have 0–64 and 590–719. So the
+area is y 60–479. The page's QR code is on white, x 355–669, y 64–378; the lines under it begin at y 441
+and end at y 491. `rx368` tells the two screens apart by the width `/dev/fb0` gives.
+
+The rear ABS graphic extends beyond the bar. In `UIECView::Icon_ec` its image starts at (164,11)
+on 368G and (137,11) on 368K/D. The 67 × 80 and 54 × 72 images end at y 90 and 82. Build 6 requests
+1280 × 496 and places the picture at y 94 on 368G. On 368K/D the picture is scaled to 1024 × 396
+at y 84. The layer still begins at y 60. Per-pixel alpha leaves its first 24 rows transparent except
+for a black rectangle at x 355–669, y 64–83, which conceals the exposed strip of the QR code.
+The strip is prepared once per display buffer. A custom `area=` uses the exact rectangle supplied.
+
+The five known Launchers of the ETC dash (368G ETC 2026, 368E ETC) are for 1280 × 720 as well, but paint
+their bar at the bottom from y 600 on, and three of them the one at the top down to y 77. Down
+both sides of the page are lamps: TCS, ABS and the camera at x 9–83, high beam and fog at x 1201–1271; the
+gauges begin at y 581. The Launcher draws them over a mirrored phone, but CarPlay's layer is in front of the
+Launcher's, so CarPlay goes to x 96–1183, y 76–579 and the iPhone is asked for 1088 × 504 (not yet seen on
+a bike; 1280 × 524 at y 66 was). Only the cruise sign at 598,545 is still under it. `rx368` knows them by the joystick that zt_keyd tells of (`JOY`).
+
+That a UI channel can make a picture smaller by itself was never seen, so `worker368` does it: every
+sample is mixed from the four around its place, then turned into RGB as before.
+
 ### What it costs
 
 Every picture is turned from YUV into RGB on one core, with NEON, by

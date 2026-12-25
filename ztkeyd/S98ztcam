@@ -2,16 +2,47 @@
 # Rear camera while a turn signal is on, for Smart Auto (zt_cam). Installed and
 # removed by ztcam_setup.sh (the Smart Auto app runs it). Returns at once, so it
 # never holds up the boot. zt_cam waits by itself for zt_keyd, which tells it
-# when a signal is on; see the top of zt_cam.c.
+# when a signal is on; see the top of zt_cam.c. If the rider also has the blind-spot
+# warning (zt_blind), that is started too, and again should it ever crash.
+#
+# DVR has our library for the first time at the first start after an install. If it does not run
+# then, the library is taken out of its start again, so that the dash records at the next one.
 BIN=/usr/bin/zt_cam
+BLIND=/usr/bin/zt_blind
+STOP=/tmp/zt_blind.stop
+FIRST=/etc/zt_cam.first
+START=/etc/start_dvr.sh
+
+works() { [ -S /tmp/DVR_Server ] && $BIN ready > /dev/null 2>&1; }
+first_start() {
+    sleep 60
+    for _ in 1 2 3; do
+        [ -e $FIRST ] && ! works || return
+        sleep 10
+    done
+    rm -f $START.zt
+    cp -p $START $START.zt && sed 's|^LD_PRELOAD=/usr/lib/zt_dvr.so ||' $START > $START.zt && [ -s $START.zt ] && mv -f $START.zt $START
+    sync
+}
 
 case "$1" in
     start)
         [ -x $BIN ] || exit 0
+        [ ! -e $FIRST ] || (trap '' HUP; first_start) > /dev/null 2>&1 < /dev/null &
         $BIN auto > /dev/null 2>&1 < /dev/null &
+        [ -x $BLIND ] || exit 0
+        rm -f $STOP
+        (
+            trap '' HUP
+            while [ -x $BLIND ] && [ ! -e $STOP ]; do
+                $BLIND auto && break
+                sleep 5
+            done
+        ) > /dev/null 2>&1 < /dev/null &
         ;;
     stop)
-        for p in $(pidof zt_cam); do kill $p; done
+        : > $STOP
+        for p in $(pidof zt_cam zt_blind); do kill $p; done
         ;;
 esac
 exit 0

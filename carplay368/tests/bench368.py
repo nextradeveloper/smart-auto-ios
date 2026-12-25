@@ -10,6 +10,7 @@ dash_kernel (display, its memory, the page) and fake_cedar.c (decoder).
   WORK        where the stand-ins are built (default /root/bench368)
 """
 import fcntl, mmap, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, tty
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get('DASH_ROOT', '/opt/dash')
@@ -20,12 +21,23 @@ DECODED = WORK + '/decoded.i420'
 RUN = ROOT + '/tmp/carplay368-run'
 DATA = ROOT + '/data/carplay368'
 NET = 'dash'
-DASHBOARD = (1, 0, 5, (0, 0, 1280, 720), 'ff203040')
-AREA = (0, 66, 1280, 524)
 
 sys.path.insert(0, HERE)
 import screen368                                             # noqa: E402
 
+# SMALL=1: the screen of a 368K. The iPhone's picture is the same, and is made to fit.
+SMALL = screen368.SIZE[0] == 1024
+# ETC=1: a dash with a joystick, whose bars are elsewhere on the same screen as a 368G's, and lamps at the sides.
+ETC = os.environ.get('ETC') == '1' and not SMALL
+DASHBOARD = (1, 0, 5, (0, 0) + screen368.SIZE, 'ff203040')
+AREA = (0, 84, 1024, 396) if SMALL else (96, 76, 1088, 504) if ETC else (0, 94, 1280, 496)
+WINDOW = (0, 60, 1024, 420) if SMALL else AREA
+MIRROR = (0, 60, 1024, 420) if SMALL else (0, 65, 1280, 535)     # the layer of a phone the dash mirrors
+PICTURE = AREA[2:] if ETC else (1280, 496)     # phone368.PICTURE
+CLOSE = 6 if SMALL else 1                                    # rounding; places between samples are 128ths (test_pixels368.c)
+with open('/sys/module/dash368_kernel/parameters/small', 'w') as f: f.write(str(int(SMALL)))
+
+JOY = 'JOY 00\n' if ETC else ''                                 # zt_keyd's hello
 failures = []
 
 
@@ -171,21 +183,21 @@ def memory(): return int(re.search(r'memory (\d+)', read(PROC + 'numbers'))[1])
 
 class Page:
     """The Launcher's Connection page in /dev/fb0. While it mirrors a phone the middle is see-through."""
-    LINE = 1280 * 4
-    MIDDLE = 65 * LINE, 590 * LINE
+    LINE, ROWS = screen368.SIZE[0] * 4, screen368.SIZE[1]
+    MIDDLE = AREA[1] * LINE, (AREA[1] + AREA[3]) * LINE
 
     def __init__(self):
         self.file = open('/dev/dash368-fb0', 'r+b', buffering=0)
-        self.memory = mmap.mmap(self.file.fileno(), self.LINE * 1440)
+        self.memory = mmap.mmap(self.file.fileno(), self.LINE * self.ROWS * 2)
 
     def draw(self, half, phone):
-        at, to = (n + half * 720 * self.LINE for n in self.MIDDLE)
+        at, to = (n + half * self.ROWS * self.LINE for n in self.MIDDLE)
         self.memory[at:to] = (b'\0\0\0\0' if phone else b'\0\0\0\xff') * ((to - at) // 4)
 
     def show(self, half):
         view = bytearray(160)                    # struct fb_var_screeninfo, with yoffset at 20
         fcntl.ioctl(self.file, 0x4600, view)
-        struct.pack_into('I', view, 20, half * 720)
+        struct.pack_into('I', view, 20, half * self.ROWS)
         fcntl.ioctl(self.file, 0x4606, view)
 
     def set(self, phone, half=0):
@@ -217,12 +229,22 @@ def clean_screen(mirror=True):
     for c in range(4):
         for n in range(4): paint_off(c, n)
     paint(*DASHBOARD)
-    if mirror: paint(0, 0, 0, (0, 65, 1280, 535), 'ff000000', 1, 255)
+    if mirror: paint(0, 0, 0, MIRROR, 'ff000000', 1, 255)
     page(False)
     time.sleep(.05)
     open(PROC + 'errors', 'w').write('clear')
     shutil.rmtree(RUN, ignore_errors=True)
     open(DECODED, 'w').close()
+
+
+def outside_picture(screen):
+    """Every dashboard pixel outside the phone survives, including rear ABS. Only hide the QR strip."""
+    x, y, w, h = AREA
+    expected = np.empty_like(screen)
+    expected[:] = colour(DASHBOARD[4])
+    if SMALL: expected[64:84, 355:670] = 0
+    expected[y:y+h, x:x+w] = screen[y:y+h, x:x+w]
+    return bool((expected == screen).all())
 
 
 def carplay():
@@ -237,14 +259,14 @@ def decoded(width, height):
     return [d[i * n:(i + 1) * n] for i in range(len(d) // n)]
 
 
-def newest(width, height, bt709=False, full=False):
+def newest(width, height, bt709=False, full=False, to=None):
     """The last picture the decoder gave, in the display's colours."""
     n = width * height * 3 // 2
     with open(DECODED, 'rb') as f:
         f.seek(0, 2)
         if f.tell() < n: return None
         f.seek(f.tell() // n * n - n)
-        return screen368.colours(f.read(n), width, height, bt709, full)
+        return screen368.colours(f.read(n), width, height, bt709, full, to)
 
 
 # ---- the other devices and programs of the dash ----
@@ -279,7 +301,7 @@ class Keyd:
             while True:
                 try: c = self.server.accept()[0]
                 except OSError: return
-                c.sendall(f'ZTKEYD 8\nPROFILES 3\nSTATUS ready\nMODE {self.now}\nJOY 00\nTURN off\nDATA odo=1234 spd=0\n'.encode())
+                c.sendall(f'ZTKEYD 8\nPROFILES 3\nSTATUS ready\nMODE {self.now}\n{JOY}TURN off\nDATA odo=1234 spd=0\n'.encode())
                 self.clients.append(c)
 
         def alive():

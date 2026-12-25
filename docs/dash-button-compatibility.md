@@ -5,7 +5,7 @@ One way in: **zt_keyd**, a small read-only program the app installs on the dash 
 dashboard program's memory and serves them on TCP 7790. Source, profiles and tests live in the
 Zontes project, `tools/zt_keyd`.
 
-zt_keyd 9 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
+zt_keyd 10 knows every dashboard-program (Launcher) build seen in the riders' reports. All of them
 are built on the same parser framework, linked at different addresses; `gen_profiles.py` finds
 each build's addresses from its report and checks them through the build's own vtables and
 relocations. On the bike zt_keyd compares the running Launcher's code with each profile and reads
@@ -17,15 +17,21 @@ nothing unless one matches in full.
 | bfe15f82, f25364be | 368G (later firmware), one 368D | yes | yes |
 | 81a3b48c, e2c80c3f | 368D, 368K | yes | yes |
 | 58674363 | 368K | yes | yes |
-| e0a133c4 | 368G ETC 2026 = 368E ETC (same dash, OK joystick) | yes | no (its decoder differs) |
+| e0a133c4 | 368G ETC 2026 = 368E ETC (same dash, OK joystick) | yes | yes, from zt_keyd 10 and set 4 |
 | 9d873090 | 368G | yes | yes |
-| 42f3ce36 | 368G, 368G ETC 2026 | yes | no (its decoder differs) |
-| 40099261 | 368G ETC 2026 | yes | no (its decoder differs) |
-| 7919846a, d9773964 | 368G ETC 2026 = 368E ETC | yes, from set 3 | no (its decoder differs) |
+| 42f3ce36 | 368G, 368G ETC 2026 | yes | yes, from zt_keyd 10 and set 4 |
+| 40099261 | 368G ETC 2026 | yes | yes, from zt_keyd 10 and set 4 |
+| 7919846a, d9773964 | 368G ETC 2026 = 368E ETC | yes, from set 3 | yes, from zt_keyd 10 and set 4 |
 
 Profile set 2 (2026-12-16): the first 9 builds. Set 3 (2026-12-22): 11, and where the joystick byte
 is on the 5 ETC builds (`#J` lines, which zt_keyd 6 and 7 skip). On the ETC builds the odometer, trip, range, fuel
-and battery come through (a rider's screen confirms it); tyres, service and altitude do not.
+and battery come through (a rider's screen confirms it). Set 4 (2026-12-25) adds their tyres, service
+distance, altitude and byte 89, found in the full program of an ETC dash (e0a133c4): the same bytes of the
+frame, kept further apart than zt_keyd 9 reads, so both the new set and zt_keyd 10 are needed. Not yet
+seen on an ETC bike.
+
+The service value is the odometer reading at which maintenance is due (0 and 0xFFFE: none). The dash
+shows it minus the odometer, and so does the app; until build 183 the app showed the reading itself.
 
 Tested: every profile against a stand-in at that build's addresses (`test_profiles.py`), and the
 real V1 Launcher in the emulator (`test_zt_keyd.py`). Not yet seen on a bike: which bits the
@@ -71,7 +77,7 @@ program, `/usr/bin/DVR`; the Launcher tells it over the local socket `DVR_Server
 
 **Now DVR is not asked for anything.** What runs on the dash (`tools/zt_cam` in the Zontes project):
 
-- **`zt_dvr.so`** is loaded into DVR (`LD_PRELOAD` on the line of `/etc/start_dvr.sh` that starts it).
+- **`zt_dvr.so`** is loaded into DVR (`LD_PRELOAD` on the line of `/etc/start_dvr.sh` that starts it). A copy of that file is kept in `/data/bootbak/ztcam` first; removal compares the two and puts the copy back if the file is gone, empty or cannot be changed back.
   Each time DVR takes a picture from the rear camera, the library makes its own copy of it: 800x450
   in the middle of the 1280x720 screen, mirrored, with a light border and round corners. It shows
   the copy in a layer of its own, in a display channel nothing else uses, one zorder above the
@@ -81,8 +87,10 @@ program, `/usr/bin/DVR`; the Launcher tells it over the local socket `DVR_Server
   box with the hazard lights, on the settings pages, or longer than 3 minutes. If zt_cam ends the
   library takes the box away; if DVR ends zt_cam does; if the camera stops the box goes within a
   second, so no picture stands still.
-- **In the app** (Handlebar buttons › Rear camera): one press brings zt_keyd 9 if the dash has none or
-  an older one, installs the camera, starts DVR again with the library and shows the picture for 8 s.
+- **In the app** (Handlebar buttons › Rear camera): one press brings zt_keyd 10 if the dash has none or
+  an older one and installs the camera. When the library changes, the app waits for the rider to turn
+  the key off and on. DVR starts with the library, then the app shows the picture for 8 s.
+  Closing the camera checks the display's layer list and retries a lost request on older CarPlay builds.
   A step that fails puts everything back. Then one question; a picture that was not seen is taken off
   again. The page of an installed camera says which signal the dash hears. From every state the rider
   can send `<model>-cam-<id>.zip` (`camera.txt`: layers, what the library did, what happened on the

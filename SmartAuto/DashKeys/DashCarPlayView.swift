@@ -1,5 +1,35 @@
+import AVKit
 import SwiftUI
 import UIKit
+
+/// The bike receives video only. Leave the active audio session and the choice of
+/// helmet to iOS, even when another app is playing music or giving directions.
+struct DashAudioOutput: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("ต่อหูฟังหรืออินเตอร์คอมกับ iPhone แล้วแตะไอคอนเพื่อเลือก")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            AudioPicker()
+                .frame(width: 48, height: 48)
+                .accessibilityLabel("เลือกอุปกรณ์เสียง")
+        }
+    }
+
+    private struct AudioPicker: UIViewRepresentable {
+        func makeUIView(context: Context) -> AVRoutePickerView {
+            let picker = AVRoutePickerView()
+            picker.prioritizesVideoDevices = false
+            picker.tintColor = .label
+            picker.activeTintColor = .systemBlue
+            return picker
+        }
+
+        func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+    }
+}
 
 /// Settings › Handlebar buttons › CarPlay on the dash: one button installs it and shows a test
 /// picture, one question; then the way to the first connection, ticked off as the dash goes it.
@@ -261,6 +291,7 @@ struct DashCarPlayView: View {
                 .buttonStyle(SetupSecondaryButtonStyle())
         case .connecting:
             if model.stage == .showing {
+                DashAudioOutput()
                 Button("เสร็จสิ้น") { dismiss() }
                     .buttonStyle(VehicleActionStyle())
             }

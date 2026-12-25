@@ -1,0 +1,16 @@
+Smart Auto 184 • CarPlay on the dash (BETA)
+
+Park, switch the ignition on and join the bike’s Wi-Fi. Open Dash → CarPlay on the dash → Install or Update. After pairing, cycle the ignition and check whether the Connection page reconnects automatically.
+
+What to test
+• 368G, 368K and 368D — Check picture fit and MOD / SET controls. If the rear ABS-off indicator is already showing, check that both the letters and the motorcycle symbol remain visible.
+• 368G ETC (2026) and 368E ETC — Teach each joystick direction, check the side indicators and compare tyre pressures and distance to service with the dash. Update the dash reader if prompted. Tyre readings appear once the sensors report.
+• Service distance — The app now shows the kilometres left until the next service.
+• Audio — Pair the helmet intercom directly with your iPhone. Use the audio icon in Dash to select it. Test music and navigation prompts before and after CarPlay reconnects.
+• Rear camera — Install or update, then cycle the ignition once when prompted. Report whether you see the eight-second preview. Try both turn signals and the hazard lights while parked. Check the full dash returns when you switch them off.
+
+Test only while parked. In simulation, the camera could cover speed or warning lights on some themes, and the ETC layout may obscure the cruise indicator. Check the screen and disable any feature that covers these indicators before riding.
+
+Earlier on-bike confirmation for CarPlay and the camera covers the 368G only. Other models and this build’s changes still need on-bike feedback.
+
+Use Send report where available or send TestFlight feedback with the bike model and year, iPhone model, iOS version and steps to reproduce. For audio, include your headset model.

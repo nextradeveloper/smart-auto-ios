@@ -4,6 +4,9 @@ import UIKit
 /// Settings › Handlebar buttons › Rear camera: one button installs it and shows the picture on the
 /// dash, one question, done. Looks like the handlebar set-up.
 struct RearCameraView: View {
+    /// Goes on to the blind-spot warning as soon as the camera is there.
+    var wantsBlindSpot = false
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = RearCameraSetup()
@@ -48,8 +51,14 @@ struct RearCameraView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.phase)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.steps)
         .keepsScreenOn("rear camera")
-        .onAppear { model.open() }
+        .onAppear { model.open(wantsBlindSpot: wantsBlindSpot) }
         .onDisappear { model.close() }
+        .fullScreenCover(isPresented: $model.asksShop) { BlindSpotFilmView { model.addBlindSpot() } }
+        .sheet(isPresented: Binding(get: { model.buyingFor != nil }, set: { if !$0 { model.buyingFor = nil } })) {
+            if let dash = model.buyingFor {
+                BlindSpotShopView(dash: dash) { model.addBlindSpot() }
+            }
+        }
         .onChange(of: model.phase) { phase in
             switch phase {
             case .installed, .removed:
@@ -65,11 +74,11 @@ struct RearCameraView: View {
 
     private var showsSteps: Bool {
         if case .failed = model.phase { return true }
-        return model.isWorking
+        return model.isWorking || model.phase == .turningKey
     }
 
     /// The rider's eyes belong on the dash now.
-    private var isShowing: Bool { model.activeStep == "show" }
+    private var isShowing: Bool { ["show", "tabs"].contains(model.activeStep) }
 
     @ViewBuilder
     private var hero: some View {
@@ -79,7 +88,17 @@ struct RearCameraView: View {
                 .font(.system(size: 72, weight: .regular))
                 .foregroundStyle(AppTheme.accent)
                 .accessibilityHidden(true)
-        case .installing, .showing, .removing:
+        case .turningKey:
+            Image(systemName: "key.fill")
+                .font(.system(size: 72, weight: .regular))
+                .foregroundStyle(AppTheme.accent)
+                .accessibilityHidden(true)
+        case .askingBlindSpot:
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 72, weight: .regular))
+                .foregroundStyle(AppTheme.accent)
+                .accessibilityHidden(true)
+        case .installing, .showing, .removing, .addingBlindSpot, .removingBlindSpot:
             WorkRing(progress: model.progress, symbol: symbol)
         case .installed, .removed:
             DoneMark()
@@ -92,7 +111,9 @@ struct RearCameraView: View {
         switch model.activeStep {
         case "connect": "wifi"
         case "keys", "upload": "arrow.up"
+        case "licence": "arrow.down"
         case "show": "video"
+        case "tabs": "exclamationmark.triangle.fill"
         case "remove": "arrow.uturn.backward"
         default: "ellipsis"
         }
@@ -103,10 +124,13 @@ struct RearCameraView: View {
     private var title: String {
         switch model.phase {
         case .intro: String(localized: "กล้องหลังบนจอ (BETA)")
-        case .installing: isShowing ? String(localized: "ดูที่จอรถ") : String(localized: "กำลังติดตั้ง")
+        case .installing, .addingBlindSpot: isShowing ? String(localized: "ดูที่จอรถ") : String(localized: "กำลังติดตั้ง")
+        case .turningKey: String(localized: "ปิดแล้วเปิดกุญแจ")
         case .showing: String(localized: "ดูที่จอรถ")
         case .asking: String(localized: "เห็นภาพกล้องหลังไหม")
+        case .askingBlindSpot: String(localized: "เห็นแถบข้างจอไหม")
         case .installed: String(localized: "ติดตั้งแล้ว")
+        case .removingBlindSpot: String(localized: "กำลังปิด")
         case .removing: String(localized: "กำลังคืนค่าเดิม")
         case .removed: String(localized: "คืนค่าเดิมแล้ว")
         case .failed: String(localized: "ไม่สำเร็จ")
@@ -116,11 +140,15 @@ struct RearCameraView: View {
     private var message: String {
         switch model.phase {
         case .intro: String(localized: "ภาพขึ้นตอนเปิดไฟเลี้ยวหรือไฟฉุกเฉิน ติดตั้งแล้วจะขึ้นให้ดู 8 วินาที")
+        case .addingBlindSpot:
+            isShowing ? String(localized: "แถบเหลืองและแดงจะขึ้นซ้ายและขวา") : String(localized: "เปิดกุญแจค้างไว้")
+        case .askingBlindSpot: String(localized: "เหลือง มีรถข้าง แดง รถมาเร็ว ช่วยเตือนเท่านั้น มองกระจกทุกครั้ง")
         case .installing, .showing:
             isShowing ? String(localized: "รอสักครู่ ภาพจะขึ้นกลางจอ") : String(localized: "เปิดกุญแจค้างไว้")
+        case .turningKey: model.wifiHint.isEmpty ? String(localized: "จอติดใหม่แล้วแอปทำต่อให้เอง") : model.wifiHint
         case .asking: String(localized: "ไม่แน่ใจ กดดูอีกครั้ง")
         case .installed: signal
-        case .removing: String(localized: "เปิดกุญแจค้างไว้")
+        case .removing, .removingBlindSpot: String(localized: "เปิดกุญแจค้างไว้")
         case .removed: String(localized: "จอกลับเป็นเหมือนเดิม")
         case let .failed(reason): reason
         }
@@ -151,8 +179,11 @@ struct RearCameraView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .padding(.top, 8)
-        case .installing, .showing, .removing:
+        case .installing, .showing, .removing, .addingBlindSpot, .removingBlindSpot:
             Color.clear.frame(height: 52)   // keeps the words where they are
+        case .turningKey:
+            Button("ถอนกล้องหลัง") { model.remove() }
+                .buttonStyle(SetupSecondaryButtonStyle())
         case .asking:
             HStack(spacing: 12) {
                 Button("เห็น") { model.answer(seen: true) }
@@ -162,9 +193,25 @@ struct RearCameraView: View {
             }
             Button("ดูอีกครั้ง") { model.show() }
                 .buttonStyle(SetupSecondaryButtonStyle())
+        case .askingBlindSpot:
+            HStack(spacing: 12) {
+                Button("เห็น") { model.answerBlindSpot(seen: true) }
+                    .buttonStyle(VehicleActionStyle())
+                Button("ไม่เห็น") { model.answerBlindSpot(seen: false) }
+                    .buttonStyle(VehicleActionStyle(secondary: true))
+            }
+            Button("ดูอีกครั้ง") { model.addBlindSpot() }
+                .buttonStyle(SetupSecondaryButtonStyle())
         case .installed:
             Button("เสร็จสิ้น") { dismiss() }
                 .buttonStyle(VehicleActionStyle())
+            if model.hasBlindSpot {
+                Button("ปิดเตือนมุมอับ") { model.removeBlindSpot() }
+                    .buttonStyle(SetupSecondaryButtonStyle())
+            } else {
+                Button("เปิดเตือนมุมอับ (BETA)") { model.wantBlindSpot() }
+                    .buttonStyle(SetupSecondaryButtonStyle())
+            }
             Button("แสดงภาพ 8 วินาที") { model.show() }
                 .buttonStyle(SetupSecondaryButtonStyle())
             ReportButton(report: model.report) { model.sendReport() }

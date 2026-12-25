@@ -16,15 +16,31 @@ enum { REFRESH_MS = 20 };
 
 static size_t picture_size(const struct guide *g) { return (size_t)g->window.w * (size_t)g->window.h; }
 
-static bool read_words(struct guide *g, FILE *f, const struct disp_rect *area) {
+/* The words for one screen are next in f: where they go and how many there are. */
+static bool read_place(struct guide *g, FILE *f) {
+    enum { LARGEST = 4096 };
     struct disp_rect *w = &g->window;
     char line[64];
-    if (!fgets(line, sizeof(line), f) || sscanf(line, "G368 %d %d %d %d %d", &w->x, &w->y, &w->w, &w->h, &g->count) != 5 ||
-        g->count < GUIDE_FEWEST || g->count > GUIDE_MESSAGES || w->w < 64 || w->w > area->w || w->h < 16 || w->h > area->h || w->x < area->x ||
-        w->y < area->y || w->x > area->x + area->w - w->w || w->y > area->y + area->h - w->h) return false;
-    const size_t size = picture_size(g) * (size_t)g->count;
-    g->words = malloc(size);
-    return g->words && fread(g->words, 1, size, f) == size && fgetc(f) == EOF;
+    return fgets(line, sizeof(line), f) && sscanf(line, "G368 %d %d %d %d %d", &w->x, &w->y, &w->w, &w->h, &g->count) == 5 &&
+           g->count >= GUIDE_FEWEST && g->count <= GUIDE_MESSAGES && w->w >= 64 && w->w <= LARGEST && w->h >= 16 && w->h <= LARGEST;
+}
+
+static bool inside(const struct disp_rect *w, const struct disp_rect *area) {
+    return w->w <= area->w && w->h <= area->h && w->x >= area->x && w->y >= area->y && w->x <= area->x + area->w - w->w &&
+           w->y <= area->y + area->h - w->h;
+}
+
+static bool read_words(struct guide *g, FILE *f, const struct disp_rect *area) {
+    while (read_place(g, f)) {
+        const size_t size = picture_size(g) * (size_t)g->count;
+        if (!inside(&g->window, area)) {
+            if (fseek(f, (long)size, SEEK_CUR)) return false;
+            continue;
+        }
+        g->words = malloc(size);
+        return g->words && fread(g->words, 1, size, f) == size;
+    }
+    return false;
 }
 
 static bool open_page(struct guide *g) {

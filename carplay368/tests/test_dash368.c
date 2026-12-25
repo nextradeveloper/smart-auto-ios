@@ -61,6 +61,7 @@ int main(void) {
     dash_line(&d, "KEY SET LONG"); assert(got(&d) == C703_HID_NONE);    /* the dash opens its own menu */
     dash_line(&d, "KEY MOD SHORT"); assert(got(&d) == C703_HID_NEXT);
     dash_line(&d, "KEY MOD LONG"); assert(got(&d) == C703_HID_PREVIOUS);
+    assert(!d.joystick); dash_line(&d, "JOY 00"); assert(d.joystick);    /* the ETC dash's, whatever is pushed */
     dash_line(&d, "KEY J1 SHORT"); assert(got(&d) == C703_HID_NONE);    /* not taught */
     assert(dash_map(&d, "J1 SHORT up"));
     dash_line(&d, "KEY J1 SHORT"); assert(got(&d) == C703_HID_UP);

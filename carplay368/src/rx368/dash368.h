@@ -16,6 +16,7 @@ struct dash {
     int port;
     /* state */
     atomic_bool visible, connected;
+    atomic_bool joystick;                      /* zt_keyd tells of one: the Launcher is one of the ETC dash's */
     atomic_int entered;                        /* counts the times the page was opened */
     bool others;
     int waiting;                               /* the key pressed once that may be pressed again; -1: none */

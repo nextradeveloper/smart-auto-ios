@@ -54,13 +54,60 @@ static int check(int width, int height, int step, bool u_first, bool bt709, bool
     return bad ? 1 : 0;
 }
 
+/* Another size: against floating point, with exactly as many bytes as the picture has. */
+static double sample(const uint8_t *s, int stride, int step, int w, int h, int x, int y, int tw, int th) {
+    double fx = (x + .5) * w / tw - .5, fy = (y + .5) * h / th - .5;
+    fx = fx < 0 ? 0 : fx > w - 1 ? w - 1 : fx;
+    fy = fy < 0 ? 0 : fy > h - 1 ? h - 1 : fy;
+    const int x0 = (int)fx, y0 = (int)fy, x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+    const double a = fx - x0, b = fy - y0;
+    return (s[y0 * stride + x0 * step] * (1 - a) + s[y0 * stride + x1 * step] * a) * (1 - b) +
+           (s[y1 * stride + x0 * step] * (1 - a) + s[y1 * stride + x1 * step] * a) * b;
+}
+
+static int check_size(int w, int h, int tw, int th, int step, unsigned seed) {
+    const int cw = (w + 1) / 2, ch = (h + 1) / 2, tcw = (tw + 1) / 2, tch = (th + 1) / 2, stride = ((w + 31) & ~31) + 32;
+    const int c_stride = step == 2 ? stride : stride / 2;
+    const size_t y_size = (size_t)(stride * (h - 1) + w), c_size = (size_t)(c_stride * (ch - 1) + cw * step), room = pixels_room(tw, th);
+    uint8_t *y = malloc(y_size), *c = malloc(c_size), *c2 = malloc(c_size), *out = malloc(room);
+    srand(seed);
+    for (size_t i = 0; i < y_size; ++i) y[i] = (uint8_t)rand();
+    for (size_t i = 0; i < c_size; ++i) { c[i] = (uint8_t)rand(); c2[i] = (uint8_t)rand(); }
+    const struct yuv_picture p = {.y = y, .u = c, .v = step == 2 ? c + 1 : c2, .y_stride = stride, .c_stride = c_stride, .c_step = step,
+                                  .width = w, .height = h, .bt709 = true};
+    const struct yuv_picture q = pixels_resized(out, tw, th, &p);
+    int bad = q.width != tw || q.height != th || !q.bt709 || q.full_range || q.v + (size_t)tcw * (size_t)tch != out + room;
+    double worst = 0;
+    for (int r = 0; r < th; ++r)
+        for (int x = 0; x < tw; ++x) {
+            const double e = fabs(q.y[r * q.y_stride + x] - sample(y, stride, 1, w, h, x, r, tw, th));
+            if (e > worst) worst = e;
+        }
+    for (int r = 0; r < tch; ++r)
+        for (int x = 0; x < tcw; ++x) {
+            const double e = fabs(q.u[r * q.c_stride + x] - sample(p.u, c_stride, step, cw, ch, x, r, tcw, tch));
+            const double f = fabs(q.v[r * q.c_stride + x] - sample(p.v, c_stride, step, cw, ch, x, r, tcw, tch));
+            if (e > worst) worst = e;
+            if (f > worst) worst = f;
+        }
+    bad |= worst > 4.6;                 /* a 128th of a sample each way, between the farthest colours */
+    if (bad) printf("BAD %dx%d to %dx%d step %d: %f\n", w, h, tw, th, step, worst);
+    free(y); free(c); free(c2); free(out);
+    return bad;
+}
+
 int main(void) {
     static const int sizes[][2] = {{1280, 524}, {1280, 1}, {16, 16}, {2, 2}, {1, 1}, {17, 3}, {30, 6}, {32, 5}, {33, 7},
-                                   {34, 2}, {47, 9}, {48, 4}, {62, 11}, {1278, 13}, {800, 480}};
+                                   {34, 2}, {47, 9}, {48, 4}, {62, 11}, {1278, 13}, {800, 480}, {1280, 496}, {1024, 396}, {1088, 504}};
     int bad = 0, runs = 0;
     for (unsigned i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i)
         for (int k = 0; k < 16; ++k, ++runs)
             bad += check(sizes[i][0], sizes[i][1], k & 1 ? 2 : 1, k & 2, k & 4, k & 8, i * 16u + (unsigned)k);
+    static const int resized[][4] = {{1280, 524, 1024, 420}, {1280, 524, 1280, 496}, {800, 480, 1024, 420}, {1280, 524, 1280, 524},
+                                     {1280, 496, 1024, 396}, {1280, 524, 1024, 396},
+                                     {2, 2, 64, 32}, {1, 1, 5, 5}, {17, 3, 9, 7}, {1920, 1088, 1024, 420}, {33, 7, 1920, 9}};
+    for (unsigned i = 0; i < sizeof(resized) / sizeof(*resized); ++i)
+        for (int k = 1; k <= 2; ++k, ++runs) bad += check_size(resized[i][0], resized[i][1], resized[i][2], resized[i][3], k, i);
     printf("%d of %d right\n%s\n", runs - bad, runs, bad ? "FAIL" : "OK");
     return bad != 0;
 }

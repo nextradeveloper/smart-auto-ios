@@ -235,7 +235,9 @@ class Link:
                 self.signal(0x03, struct.pack('<HHHH', 0, peer, 1, 2), number)       # pending: asking
                 if psm not in (1, 3) or self.phone.shy:
                     if psm in (1, 3): self.phone.shy -= 1; self.phone.say('bluetooth channel refused', psm)
-                    self.signal(0x03, struct.pack('<HHHH', 0, peer, 2 if psm not in (1, 3) else 4, 0), number); continue
+                    self.signal(0x03, struct.pack('<HHHH', 0, peer, 2 if psm not in (1, 3) else 4, 0), number)
+                    if psm in (1, 3) and self.phone.busy: self.phone.busy -= 1; self.drop(); return
+                    continue
                 c = self.channels[cid] = {'psm': psm, 'peer': peer, 'configured': 0}
                 send = lambda sdu, peer=peer: self.pdu(peer, sdu)
                 c['feed'] = Services(send, self.phone.is_iphone).feed if psm == 1 else Serial(send, self.phone, self).feed
@@ -438,6 +440,7 @@ class Phone:
         self.owner_takes = .2                    # until they have pressed "Pair", or "Cancel"
         self.discoverable = False                # its Bluetooth settings are open
         self.unheard = 0                         # until then it believes the last connection is still there
+        self.busy = 0                            # ends so many connections once it has refused a channel (shy)
         self.shy = 0                             # refuses so many channels first, as an iPhone just paired did
         self.starts_missed = 0                   # and passes over so many requests to start CarPlay
         self.returns = 3                         # how often it opens a connection again by itself that the dash closed
@@ -852,9 +855,16 @@ class Air:
             phone.say('iAP2 stays on Bluetooth')
             self.command('disableBluetooth', deviceID=DASH_MAC)
         self.modes(screen=1, sound=1)
-        if 'offers sound' in habits:                         # the dash takes none of it
-            sound = self.plist('SETUP', self.target, {'streams': [{'type': 100, 'audioType': 'default', 'audioFormat': 0x8000, 'streamConnectionID': random.getrandbits(62)}]})
-            need(sound == {'streams': []}, f'the dash took the sound: {sound}')
+        if 'offers sound' in habits:
+            # A helmet is paired to the phone. No sink on the dash, including when the
+            # phone offers a navigation prompt, a call or a buffered stream anyway.
+            for stream, use, fmt in ((100, 'default', 0x8000), (100, 'media', 0x8000),
+                                     (100, 'telephony', 0x40), (100, 'speechRecognition', 0x40),
+                                     (101, 'default', 0x800), (102, 'media', 0x400000)):
+                offer = {'type': stream, 'audioType': use, 'audioFormat': fmt, 'streamConnectionID': random.getrandbits(62)}
+                sound = self.plist('SETUP', self.target, {'streams': [offer]})
+                need(sound == {'streams': []}, f'the dash took {stream}/{use}: {sound}')
+            self.phone.say('all audio declined')
         if 'says more' in habits: self.more()
         self.open_screen()
         phone.returns = 3
@@ -1005,7 +1015,10 @@ class Air:
         need(not self.size[0] % 2 and not self.size[1] % 2 and d[0]['viewAreas'][d[0]['initialViewArea']]['widthPixels'] == self.size[0], 'screen size')
         hid = self.info['hidDevices']
         need(len(hid) == 1 and hid[0]['displayUUID'] == d[0]['uuid'], 'one input device')
-        need([r['resourceID'] for r in self.info['modes']['resources']], 'without modes an iPhone ends the session after RECORD')
+        need([r['resourceID'] for r in self.info['modes']['resources']] == [1], 'expected only the display resource')
+        need('audioFormats' not in self.info and 'audioLatencies' not in self.info, 'dash advertises audio')
+        advertised = sum(word << (32 * i) for i, word in enumerate(self.features))
+        need(advertised == self.info['features'] and not (advertised & 0x10004540a00), 'audio in Bonjour or /info')
         self.hid = hid[0]['uuid']
         self.phone.say('screen offered', '%dx%d' % self.size)
 
@@ -1098,10 +1111,14 @@ class Air:
         for p in clip.pictures: self.pictures.put(p)
 
 
+# what the dash asks for (bench368.AREA): an ETC dash has lamps beside the picture
+PICTURE = (1088, 504) if os.environ.get('ETC') == '1' and not os.environ.get('SMALL') else (1280, 496)
+
+
 class Clip:
     """A small film in H.264 as an iPhone sends it: one whole picture, then changes; and its last picture whole."""
 
-    def __init__(self, folder, name, width=1280, height=524, source='testsrc2', frames=10, profile='high', extra='', color='bt709'):
+    def __init__(self, folder, name, width=PICTURE[0], height=PICTURE[1], source='testsrc2', frames=10, profile='high', extra='', color='bt709'):
         base = f'{folder}/{name}-{width}x{height}'
         if not os.path.exists(base + '.done'):
             x264 = 'aud=1:repeat-headers=1:scenecut=0:bframes=0:slices=1:ref=1:keyint=1000' + extra

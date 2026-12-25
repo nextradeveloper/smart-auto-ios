@@ -4,10 +4,11 @@ turns decoded pictures into the same colours by the equations of the standards.
 
   python3 screen368.py OUT.ppm        the screen now
 """
-import re, sys
+import os, re, sys
 import numpy as np
 
 PROC = '/proc/dash368/'
+SIZE = (1024, 600) if os.environ.get('SMALL') else (1280, 720)     # a 368K has the smaller one
 LINE = re.compile(r'(\d)\.(\d) z (\d+) alpha (\d+)/(\d+) at (-?\d+),(-?\d+) (\d+)x(\d+) size (\d+)x(\d+) '
                   r'crop (\d+),(\d+) (\d+)x(\d+) format 0x([0-9a-f]+) space 0x([0-9a-f]+)')
 
@@ -42,7 +43,7 @@ def screen():
         except Changed: pass
 
 
-def put_together(width=1280, height=720):
+def put_together(width=SIZE[0], height=SIZE[1]):
     """Lowest zorder first; of two the same, the lower channel first (de_rtmx_layer_apply)."""
     out = np.zeros((height, width, 3), np.float64)
     for (c, n), l in sorted(layers().items(), key=lambda i: (i[1]['z'], i[0])):
@@ -56,8 +57,33 @@ def put_together(width=1280, height=720):
     return np.rint(out).astype(np.uint8)
 
 
-def colours(i420, width, height, bt709=False, full=False):
-    """One decoded picture as B, G, R."""
+def resized(plane, width, height):
+    """The slow way: every sample mixed from the four around its place."""
+    def spots(to, start):
+        at = np.clip((np.arange(to) + .5) * start / to - .5, 0, start - 1)
+        low = np.floor(at).astype(int)
+        # The NEON scaler addresses the two adjacent samples in steps of 1/128.
+        fraction = np.floor((at - low) * 128) / 128
+        return low, np.minimum(low + 1, start - 1), fraction
+    y0, y1, fy = spots(height, plane.shape[0])
+    x0, x1, fx = spots(width, plane.shape[1])
+    p = plane.astype(np.float64)
+    rows = p[y0] * (1 - fy)[:, None] + p[y1] * fy[:, None]
+    return np.floor(rows[:, x0] * (1 - fx) + rows[:, x1] * fx + .5).astype(np.uint8)
+
+
+def at_size(i420, width, height, to):
+    """A decoded picture as the dash makes it fit an area of another size."""
+    cw, ch, tw, th = (width + 1) // 2, (height + 1) // 2, (to[0] + 1) // 2, (to[1] + 1) // 2
+    d = np.frombuffer(i420, np.uint8)
+    out = [resized(d[:width * height].reshape(height, width), *to)]
+    out += [resized(d[width * height + i * cw * ch:][:cw * ch].reshape(ch, cw), tw, th) for i in range(2)]
+    return b''.join(p.tobytes() for p in out)
+
+
+def colours(i420, width, height, bt709=False, full=False, to=None):
+    """One decoded picture as B, G, R; `to`: the size it has on the screen."""
+    if to and tuple(to) != (width, height): i420, width, height = at_size(i420, width, height, to), *to
     cw, ch = (width + 1) // 2, (height + 1) // 2
     d = np.frombuffer(i420, np.uint8)
     y = d[:width * height].reshape(height, width).astype(np.float64)

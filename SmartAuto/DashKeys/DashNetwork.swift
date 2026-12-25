@@ -62,7 +62,8 @@ final class DashNetwork: ObservableObject {
 
     private func set(_ there: Bool) {
         if there != isOnDash {
-            EventLog.record("DASH", there ? "On the bike's Wi-Fi." : "Off the bike's Wi-Fi.")
+            EventLog.record("DASH", there ? "On the bike's Wi-Fi."
+                : "Off the bike's Wi-Fi (\(DashLocator.wifiIPv4() == nil ? "no address" : "another network, or the dash is silent")).")
             isOnDash = there
         }
     }
@@ -148,7 +149,11 @@ final class DashNetwork: ObservableObject {
                 self?.set(true)
                 self?.done("")
             } catch {
-                if !Task.isCancelled { self?.done(error.localizedDescription) }
+                if !Task.isCancelled {
+                    // Keep the network name and the password in the rider's instructions out of reports.
+                    EventLog.record("DASH", "Wi-Fi join failed (app \(DashWiFi.canJoin ? "may" : "may not") join), code \((error as NSError).code).")
+                    self?.done(error.localizedDescription)
+                }
                 throw error
             }
         }

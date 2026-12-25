@@ -8,7 +8,10 @@ its own over the Connection page. The iPhone needs no app running for this.
 **An iPhone's CarPlay was on a 368G for the first time on 2026-12-24, with build 3.** Three things
 went wrong on the way: it began again and again with an iPhone whose name was not in English letters,
 the picture was black until CarPlay was opened once more, and MOD did nothing. Build 4 is made from
-those reports, and has only run in the test machine.
+those reports. Build 5 asks the display only while the camera box does not (`disp368.c`, "one at a
+time"): together they could switch each other's layer off, and the dashboard's. Build 6 adds the 368K and
+the 368D, whose screen is 1024 × 600, and calls an iPhone that hangs up again after one second in place
+of up to four. Both have only run in the test machine: **CarPlay was not on a 368K or 368D yet.**
 [What was checked, and what was not](#what-was-checked).
 
 **License:** AGPL-3.0, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The Smart Auto app brings
@@ -38,8 +41,14 @@ one build, a folder of [payload/](payload/), and installs it on the dash when th
   pressed twice; `rx368` takes that away once it hears one of the two (`/data/carplay368/buttons`).
   `key=<key> <SHORT|LONG|DOUBLE> <action>` in `/etc/carplay368.conf` changes them; a key with an
   action for two presses answers a single one 350 ms later.
-- It covers y 66–589 of the 1280 × 720 screen, the area the stock Launcher leaves for projection.
-  `area=` in `/etc/carplay368.conf` changes that.
+- The 368G picture occupies y 94–589. On 368K and 368D it occupies y 84–479. Both leave the entire
+  rear ABS indicator visible. The phone sends 1280 × 496 and `worker368` scales it to 1024 × 396 on
+  the smaller screen. The ETC dash has lamps at both sides (ABS, TCS, high beam),
+  so there it is x 96–1183, y 76–579, and the iPhone is asked for 1088 × 504. `area=` in `/etc/carplay368.conf` changes the place,
+  and then the iPhone is asked for a picture of that size.
+- Pair the helmet intercom with the iPhone. The dash requests only the display resource and declines
+  audio streams. iOS chooses the audio output. Select the headset in the app's dash tab or iPhone
+  Control Center if it changes. Audio routing still needs a ride with a real iPhone and headset.
 - It takes a UI channel of the display that nobody uses, right over the dashboard. Whatever else is
   shown, such as the box of the rear camera, stays on top. [Why, and what it costs](docs/ABI_368G.md#why-a-ui-channel).
 - The Launcher is not changed, restarted or loaded into.
@@ -65,7 +74,8 @@ remove           deletes everything it added
 ```
 
 It adds `/usr/bin/{rx368,worker368,mdnsd368}`, `/etc/init.d/S98carplay368`, `/etc/carplay368.conf`
-and `/data/carplay368`, and changes no other file.
+and `/data/carplay368`, and changes no other file. An empty `/tmp/zt_disp.lock` stays until the
+bike is switched off: the camera box may be using it.
 
 ## Build
 
@@ -88,7 +98,7 @@ Never change a payload folder that is out. The app that brings a new one names i
 
 ## What was checked
 
-On an ARM64 virtual machine, with the files of `payload/4`, the dash's own C library, and stand-ins
+On an ARM64 virtual machine, with the files of `payload/6`, the dash's own C library, and stand-ins
 for its hardware: a kernel module with the display's rules as read from the dash's kernel, a decoder
 with the interface of the dash's, a Bluetooth chip on a serial port, and a test phone that does the
 real protocols from Bluetooth pairing to the screen session, with an identity made for the test.
@@ -100,9 +110,10 @@ real protocols from Bluetooth pairing to the screen session, with an identity ma
   phones at once, a phone that is slow, leaves, comes back, forgets or refuses, a program that crashes
   or hangs, the words on the page, the camera box on top.
 - `tests/test_picture368.py`: the place on the display, other layers coming and going, the check.
+  This and the sessions also with `SMALL=1`, the screen of a 368K; the sessions with `ETC=1` too.
 - `tests/test_rx368.py`: the check, the identity, the settings, starting and ending.
 - `tests/test_setup368.sh`: the script with damaged or missing files and a program that does not start.
-- `tests/test_pixels368.c`, `tests/test_dash368.c`: the colours against the standards; page and keys.
+- `tests/test_pixels368.c`, `tests/test_dash368.c`: the colours and the smaller picture against the standards; page and keys.
 - Upstream's own unit tests, on the files as they are here.
 
 Run them one after the other: they share one dash, and the script stops `rx368` by its name.

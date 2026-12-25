@@ -49,6 +49,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/fb.h>
 #include <openssl/pem.h>
 #include <poll.h>
 #include <pthread.h>
@@ -59,6 +60,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -80,7 +82,10 @@
 static const uint64_t carplay_features = UINT64_C(0x615653aee2) & ~UINT64_C(0x10004540a00);
 
 struct settings {
-    struct disp_rect area;
+    struct disp_rect area;      /* CarPlay's place on the screen; w 0: by the size of the screen */
+    bool usual;                 /* the area is that of a 368G, not one from the settings */
+    int top;                    /* rows above the picture kept for the stock indicators */
+    int width, height;          /* of the picture the iPhone is asked for */
     const char *worker, *mdnsd;
     struct dash dash;
 };
@@ -239,6 +244,8 @@ static bool settings_line(struct settings *s, char *line) {
         if (r.x < 0 || r.y < 0 || r.w < 320 || r.h < 240 || r.x + r.w > 1280 || r.y + r.h > 600 ||
             (r.w & 1) || (r.h & 1)) return false;
         s->area = r;
+        s->width = r.w;
+        s->height = r.h;
         return true;
     }
     if (sscanf(line, "page=%d", &page) == 1) {
@@ -258,6 +265,31 @@ static bool settings_read(struct settings *s, const char *path, bool required) {
     fclose(f);
     return ok;
 }
+
+/* The rear ABS pictogram extends below the top bar to y 90 (368G) or 82 (368K/D).
+ * On the small screen keep the layer up to y 60 to hide the top of the stock QR code. */
+static void settings_screen(struct settings *s) {
+    struct fb_var_screeninfo screen = {0};
+    const int fd = open("/dev/fb0", O_RDONLY | O_CLOEXEC);
+    const bool known = fd >= 0 && !ioctl(fd, FBIOGET_VSCREENINFO, &screen);
+    if (fd >= 0) close(fd);
+    if (!s->area.w) {
+        s->area = known && screen.xres == 1024 ? (struct disp_rect){0, 60, 1024, 420} : (struct disp_rect){0, 94, 1280, 496};
+        s->usual = s->area.w == 1280;
+        s->top = s->usual ? 0 : 24;
+        s->width = 1280;
+        s->height = 496;
+    }
+}
+
+/* The Launchers of the ETC dash have the same screen, but three of the five known ones paint the bar at
+ * the top down to y 77 (a 368G: 64), and down both sides are lamps: TCS and ABS from x 10 to 83, high beam
+ * and fog from 1201 to 1271. The fuel and water gauges begin at y 581. A mirrored phone lies behind all of
+ * them, CarPlay in front, so it stays between. */
+static const struct disp_rect ETC_AREA = {96, 76, 1088, 504};
+
+static bool settings_etc(const struct settings *s) { return s->usual && atomic_load(&s->dash.joystick); }
+static struct disp_rect settings_area(const struct settings *s) { return settings_etc(s) ? ETC_AREA : s->area; }
 
 /* ---- the Bluetooth chip ---- */
 
@@ -468,8 +500,8 @@ static void screen_ended(void *context) {
 static struct c703_cedar *screen_open(struct session *s) {
     int link[2];
     char area[64];
-    const struct disp_rect r = s->settings->area;
-    (void)snprintf(area, sizeof(area), "%d,%d,%d,%d", r.x, r.y, r.w, r.h);
+    const struct disp_rect r = settings_area(s->settings);
+    (void)snprintf(area, sizeof(area), "%d,%d,%d,%d,%d", r.x, r.y, r.w, r.h, s->settings->top);
     if (setenv(AREA_ENV, area, 1) || setenv("LD_LIBRARY_PATH", "/usr/lib/cedarx:/usr/lib:/lib", 1) ||
         socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, link)) return NULL;
     struct c703_cedar *cedar = c703_cedar_new(s->settings->worker, link[1], s->stop_fd, first_picture, s);
@@ -608,6 +640,7 @@ static int cmd_probe(struct settings *s) {
             printf("LAYER %u.%u z %u alpha %u/%u at %d,%d %dx%d size %ux%u format 0x%x\n", c, n, l.zorder, l.alpha_mode,
                    l.alpha_value, l.win[0], l.win[1], l.win[2], l.win[3], l.size[0][0], l.size[0][1], l.format);
         }
+    printf("AREA %d,%d %dx%d\n", s->area.x, s->area.y, s->area.w, s->area.h);
     struct disp_place place;
     const enum disp_answer answer = fd < 0 ? DISP_SILENT : disp_find_place(fd, &s->area, NULL, &place);
     error = answer == DISP_OK ? screen_try(fd, &place, &s->area) : disp_answer_name(answer);
@@ -830,10 +863,11 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     };
     memcpy(w.accessory.bluetooth_address, p.local, 6);
     memcpy(w.bluetooth_peer, p.pair.peer, 6);
+    const bool etc = settings_etc(set);
+    const int width = etc ? ETC_AREA.w : set->width, height = etc ? ETC_AREA.h : set->height;
     const c703_info info = {
         .device_id = mac, .source_version = "950.7.1", .features = carplay_features, .hid_knob = true,
-        .display = {{set->area.x, set->area.y, set->area.w, set->area.h}, 179,
-                    (unsigned)(101 * set->area.h / 720), 30, uuid},
+        .display = {{0, 0, width, height}, (unsigned)(179 * width / 1280), (unsigned)(101 * height / 720), 30, uuid},
     };
     uint8_t *plist = NULL;
     size_t plist_size = 0;
@@ -904,8 +938,10 @@ static bool rest(const struct dash *dash, int opened, int ms) {
 
 /* How long to wait after a connection that did not come up. The chip is the one of the hotspot too,
  * so after some minutes without a phone it is left alone more. */
-static int next_wait_ms(const struct session *s, int before, time_t trying) {
+static int next_wait_ms(const struct session *s, int result, int before, time_t trying) {
     if (s->decoded || s->forgotten) return 1000;
+    /* A phone that is here and hung up by itself, as an iPhone does while it is not ready yet. */
+    if (result == C703_LINK_STOPPED && s->known && trying < 180) return 1000;
     if (s->refusals) return 5000;
     const int most = trying < 180 ? 4000 : atomic_load(&s->settings->dash.visible) ? 16000 : 60000;
     return before * 2 < 1000 ? 1000 : before * 2 < most ? before * 2 : most;
@@ -973,7 +1009,7 @@ static int cmd_run(struct settings *s, int guide_link) {
             continue;
         }
         no = refused(&session, result);
-        wait = next_wait_ms(&session, wait, trying);
+        wait = next_wait_ms(&session, result, wait, trying);
     }
     pthread_join(reader, NULL);
     if (mdnsd_pid > 0) {
@@ -1037,7 +1073,7 @@ static int cmd_guard(struct settings *s) {
 }
 
 int main(int argc, char **argv) {
-    static struct settings s = {.area = {0, 66, 1280, 524}, .worker = "/usr/bin/worker368", .mdnsd = "/usr/bin/mdnsd368"};
+    static struct settings s = {.worker = "/usr/bin/worker368", .mdnsd = "/usr/bin/mdnsd368"};
     const char *file = NULL;
     dash_defaults(&s.dash);
     s.dash.others_file = BUTTONS_FILE;
@@ -1055,6 +1091,7 @@ int main(int argc, char **argv) {
         puts("FAIL settings");
         return 1;
     }
+    settings_screen(&s);
     struct sigaction action = {.sa_handler = on_signal};
     if (sodium_init() < 0 || pipe2(stop_pipe, O_NONBLOCK | O_CLOEXEC) || signal(SIGPIPE, SIG_IGN) == SIG_ERR ||
         sigaction(SIGINT, &action, NULL) || sigaction(SIGTERM, &action, NULL) || sigaction(SIGHUP, &action, NULL) ||

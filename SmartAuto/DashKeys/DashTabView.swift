@@ -8,6 +8,9 @@ struct DashTabView: View {
     @State private var showsCarPlay = false
     @State private var showsFallback = false
     @State private var showsCamera = false
+    @State private var showsBlindSpot = false
+    /// The rider came for the blind-spot warning: the camera's page goes on to it.
+    @State private var wantsBlindSpot = false
     /// Read again whenever a page over this one closes.
     @State private var installed = DashCarPlay.isInstalled
     @State private var outdated = DashCarPlay.isOutdated
@@ -32,7 +35,10 @@ struct DashTabView: View {
             .onAppear(perform: refresh)
             .fullScreenCover(isPresented: $showsCarPlay, onDismiss: refresh) { DashCarPlayView() }
             .fullScreenCover(isPresented: $showsFallback, onDismiss: refresh) { InAppCarPlayFallbackView() }
-            .fullScreenCover(isPresented: $showsCamera, onDismiss: refresh) { RearCameraView() }
+            .fullScreenCover(isPresented: $showsCamera, onDismiss: refresh) { [wantsBlindSpot] in RearCameraView(wantsBlindSpot: wantsBlindSpot) }
+            .fullScreenCover(isPresented: $showsBlindSpot, onDismiss: { showsCamera = wantsBlindSpot }) {
+                BlindSpotFilmView { wantsBlindSpot = true }
+            }
         }
     }
 
@@ -66,6 +72,7 @@ struct DashTabView: View {
             if !isClosed {
                 Button(carPlayAction) { showsCarPlay = true }
                     .buttonStyle(VehicleActionStyle(secondary: installed && !outdated))
+                if installed { DashAudioOutput() }
             }
         }
         .padding(.vertical, 4)
@@ -159,8 +166,12 @@ struct DashTabView: View {
                     AppLinkRow(title: String(localized: "ปุ่มแฮนด์"), symbol: "dpad")
                 }
                 Divider().padding(.leading, 40)
-                Button { showsCamera = true } label: {
+                Button { openCamera() } label: {
                     AppLinkRow(title: String(localized: "กล้องหลังบนจอ (BETA)"), symbol: "video.fill")
+                }
+                Divider().padding(.leading, 40)
+                Button { openBlindSpot() } label: {
+                    AppLinkRow(title: String(localized: "เตือนมุมอับ (BETA)"), symbol: "exclamationmark.triangle.fill")
                 }
                 Divider().padding(.leading, 40)
                 NavigationLink { BikeDataView() } label: {
@@ -169,6 +180,18 @@ struct DashTabView: View {
             }
             .buttonStyle(VehiclePressStyle())
         }
+    }
+
+    private func openCamera() {
+        wantsBlindSpot = false
+        showsCamera = true
+    }
+
+    /// One who has it turns it off on the camera's page.
+    private func openBlindSpot() {
+        if RearCamera.hasBlindSpot { return openCamera() }
+        wantsBlindSpot = false
+        showsBlindSpot = true
     }
 
     private var tools: some View {

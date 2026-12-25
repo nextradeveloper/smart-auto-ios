@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The picture: where it goes, that it is the right one, and that nothing can leave it over the
 dashboard. The programs are the shipped ones; see bench368.py for the machine.
-    python3 tests/test_picture368.py [part ...]
+    [SMALL=1] python3 tests/test_picture368.py [part ...]
 """
 import os, re, signal, sys, time
 import numpy as np
@@ -9,10 +9,10 @@ from bench368 import *
 
 BOX = (400, 180, 480, 270)                   # like the box of the rear camera
 BOX_COLOUR = 'ffe01080'
-W, H = AREA[2:]
+W, H = 1280, 524             # fixed clip in demo.h264, independent of the phone's negotiated size
 
 
-def area_of(screen): return screen[AREA[1]:AREA[1] + H]
+def area_of(screen): return screen[AREA[1]:AREA[1] + AREA[3]]
 
 
 def is_colour(part, text): return bool((part == colour(text)).all())
@@ -29,7 +29,7 @@ def demo_shown(p=None):
 def matches():
     """The screen's area against every picture decoded so far: the smallest difference."""
     a = area_of(screen368.screen())
-    return min((screen368.difference(screen368.colours(d, W, H, bt709=True), a) for d in decoded(W, H)[-12:]), default=999)
+    return min((screen368.difference(screen368.colours(d, W, H, bt709=True, to=AREA[2:]), a) for d in decoded(W, H)[-12:]), default=999)
 
 
 def gone(seconds):
@@ -46,11 +46,11 @@ def part_demo():
     time.sleep(1)
     layers = screen368.layers()
     check('demo: a free UI channel, right over the dashboard', where == (2, 0) and layers[2, 0]['z'] == 6, layers)
-    check('demo: the area between the dash\'s own strips', layers[2, 0]['at'] == AREA and layers[2, 0]['crop'] == (0, 0, W, H), layers)
-    check('demo: the picture on the screen is the decoded one', matches() <= 1, matches())
+    check('demo: the area between the dash\'s own strips', layers[2, 0]['at'] == WINDOW and layers[2, 0]['crop'] == (0, 0, *WINDOW[2:]), layers)
+    check('demo: the picture on the screen is the decoded one', matches() <= CLOSE, matches())
     s = screen368.screen()
-    check('demo: nothing outside the area', is_colour(s[:AREA[1]], DASHBOARD[4]) and is_colour(s[AREA[1] + H:], DASHBOARD[4]))
-    check('demo: the layer of the mirrored phone is as it was', layers[0, 0]['alpha'] == (1, 255) and layers[0, 0]['at'] == (0, 65, 1280, 535), layers)
+    check('demo: only the phone and QR covered, rear ABS clear', outside_picture(s))
+    check('demo: the layer of the mirrored phone is as it was', layers[0, 0]['alpha'] == (1, 255) and layers[0, 0]['at'] == MIRROR, layers)
     text = p.communicate()[0].decode()
     check('demo: ends OK', p.returncode == 0 and text.endswith('OK\n') and f'PICTURE {W} {H}' in text, text)
     check('demo: layer off, note gone, memory back', gone(1) is not None and not os.path.exists(RUN + '/layer') and
@@ -63,7 +63,9 @@ def part_probe():
     clean_screen()
     before = memory()
     code, text = rx('probe')
-    check('probe: names the place', 'SCREEN ok channel 2 z 6' in text and 'DECODER ok' in text, text)
+    # Probe reports the display layer including the transparent strip above a 368K picture.
+    # part_demo independently checks its visible pixels and the exact QR mask.
+    check('probe: names the layer window', 'AREA %d,%d %dx%d\n' % WINDOW in text and 'SCREEN ok channel 2 z 6' in text and 'DECODER ok' in text, text)
     check('probe: the decoder gives the right picture, to the bit', 'PICTURE ok 20 of 1280x524 at 0,0 format 1 stride 1280 rows 528 matrix 1 range 0' in text, text)
     check('probe: lists what is on', 'LAYER 1.0 z 5 ' in text and 'LAYER 0.0 z 0 ' in text and text.count('LAYER') == 2, text)
     check('probe: leaves nothing', set(screen368.layers()) == {(0, 0), (1, 0)} and wait(lambda: memory() == before, 2) and not errors() and
@@ -96,7 +98,7 @@ def part_box():
     check('box first: CarPlay is over the dashboard all the same', not (area_of(s)[:100] == colour(DASHBOARD[4])).all(2).any())
     paint_off(2)
     check('box gone: CarPlay right over the dashboard again', wait(lambda: screen368.layers().get((3, 0), {}).get('z') == 6, 2), screen368.layers())
-    check('box gone: the picture is whole', matches() <= 1, matches())
+    check('box gone: the picture is whole', matches() <= CLOSE, matches())
     p.send_signal(signal.SIGTERM); p.wait(5)
     p = start('demo', '6')
     demo_shown(p)
@@ -117,18 +119,18 @@ def part_launcher():
     clean_screen()
     p = start('demo', '12')
     demo_shown(p)
-    paint(1, 0, 8, (0, 0, 1280, 720), DASHBOARD[4])
+    paint(1, 0, 8, DASHBOARD[3], DASHBOARD[4])
     check('dashboard moves up: CarPlay follows', wait(lambda: screen368.layers().get((2, 0), {}).get('z') == 9, 1.5), screen368.layers())
     paint_off(1)
     check('no dashboard: no CarPlay', wait(lambda: (2, 0) not in screen368.layers(), 1.5), screen368.layers())
-    paint(1, 0, 5, (0, 0, 1280, 720), DASHBOARD[4])
+    paint(1, 0, 5, DASHBOARD[3], DASHBOARD[4])
     check('dashboard back: CarPlay back', wait(lambda: screen368.layers().get((2, 0), {}).get('z') == 6, 1.5), screen368.layers())
     paint(2, 0, 9, BOX, BOX_COLOUR)          # over CarPlay's own layer
     check('channel taken: CarPlay moves, the other layer stays', wait(lambda: carplay() == (3, 0), 1.5) and
           screen368.layers()[2, 0]['at'] == BOX, screen368.layers())
-    paint(0, 0, 0, (0, 65, 1280, 535), 'ff000000', 1, 255)
+    paint(0, 0, 0, MIRROR, 'ff000000', 1, 255)
     time.sleep(.6)
-    check('a mirrored phone under it changes nothing', matches() <= 1 or is_colour(box_of(screen368.screen()), BOX_COLOUR), screen368.layers())
+    check('a mirrored phone under it changes nothing', matches() <= CLOSE or is_colour(box_of(screen368.screen()), BOX_COLOUR), screen368.layers())
     paint(3, 0, 10, (0, 0, 64, 64), BOX_COLOUR)
     check('no channel left: CarPlay gives way', wait(lambda: 'none-free' in read(RUN + '/cedar-error') and carplay() is None, 1.5) and
           screen368.layers()[3, 0]['at'] == (0, 0, 64, 64) and screen368.layers()[2, 0]['at'] == BOX, screen368.layers())
@@ -200,7 +202,7 @@ def part_formats():
     p = start('demo', '3', env={'FAKE_CEDAR_NV21': '1'})
     demo_shown(p)
     time.sleep(1)
-    check('decoder gives NV21 though planar was asked: the same picture', matches() <= 1, matches())
+    check('decoder gives NV21 though planar was asked: the same picture', matches() <= CLOSE, matches())
     p.communicate()
     check('formats: nothing the display would mind', errors() == '', errors())
 
