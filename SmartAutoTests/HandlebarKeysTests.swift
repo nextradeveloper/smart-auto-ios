@@ -475,6 +475,28 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertEqual(DashModel.bundled.filter { !$0.hasCamera }.map(\.id), ["150X"])
     }
 
+    // MARK: Shop
+
+    func testShopListsTheRidersModelFirstAndLeavesOutClosedDashes() {
+        let own = DashModel.bundled.first { $0.id == "368K" }
+        XCTAssertEqual(ShopCatalog.models(in: DashModel.bundled, own: own).map(\.id),
+                       ["368K", "368G", "368G ETC (2026)", "368E ETC", "368D"])
+        let closed = DashModel.bundled.first { $0.id == "150X" }
+        XCTAssertEqual(ShopCatalog.models(in: DashModel.bundled, own: closed).first?.id, "368G")
+    }
+
+    func testShopSearchAndFilter() {
+        let models = ShopCatalog.models(in: DashModel.bundled, own: nil)
+        func ids(_ query: String, _ id: String? = nil) -> [String] {
+            ShopCatalog.search(models, query: query, only: id).map(\.id)
+        }
+        XCTAssertEqual(ids("  "), models.map(\.id))
+        XCTAssertEqual(ids("zontes etc"), ["368G ETC (2026)", "368E ETC"])
+        XCTAssertEqual(ids("368g", "368K"), [])
+        XCTAssertEqual(ids("", "368D"), ["368D"])
+        XCTAssertEqual(ids("999"), [])
+    }
+
     // MARK: Reaching a dash that is slow to open telnet (368G ETC 2026)
 
     func testConnectKeepsTryingAcrossRefusals() throws {
