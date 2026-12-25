@@ -15,6 +15,8 @@ struct DashTabView: View {
     @State private var installed = DashCarPlay.isInstalled
     @State private var outdated = DashCarPlay.isOutdated
     @State private var model = DashModel.saved
+    @State private var cameraState = RearCamera.state
+    @State private var hasBlindSpot = RearCamera.hasBlindSpot
 
     var body: some View {
         NavigationStack {
@@ -46,6 +48,8 @@ struct DashTabView: View {
         installed = DashCarPlay.isInstalled
         outdated = DashCarPlay.isOutdated
         model = DashModel.saved
+        cameraState = RearCamera.state
+        hasBlindSpot = RearCamera.hasBlindSpot
     }
 
     // MARK: CarPlay
@@ -167,11 +171,12 @@ struct DashTabView: View {
                 }
                 Divider().padding(.leading, 40)
                 Button { openCamera() } label: {
-                    AppLinkRow(title: String(localized: "กล้องหลังบนจอ (BETA)"), symbol: "video.fill")
+                    AppLinkRow(title: String(localized: "กล้องหลังบนจอ (BETA)"), symbol: "video.fill", value: cameraState)
                 }
                 Divider().padding(.leading, 40)
                 Button { openBlindSpot() } label: {
-                    AppLinkRow(title: String(localized: "เตือนมุมอับ (BETA)"), symbol: "exclamationmark.triangle.fill")
+                    AppLinkRow(title: String(localized: "เตือนมุมอับ (BETA)"), symbol: "exclamationmark.triangle.fill",
+                                value: hasBlindSpot ? String(localized: "เปิดอยู่") : "")
                 }
                 Divider().padding(.leading, 40)
                 NavigationLink { BikeDataView() } label: {
