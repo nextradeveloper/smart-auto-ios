@@ -151,6 +151,30 @@ def part_refuse():
     check('display takes pictures again: works again', rx('demo', '1')[1].endswith('OK\n'))
 
 
+def part_requests():
+    """Every request to the display can spoil one of the Launcher's: few, and none about its layers."""
+    for nolist in (False, True):
+        clean_screen()
+        open('/sys/module/dash368_kernel/parameters/nolist', 'w').write('NY'[nolist])
+        try:
+            before = {n: number(n) for n in ('gets', 'dashboard_gets', 'sets')}
+            p = start('demo', '4')
+            demo_shown(p)
+            p.communicate(timeout=20)
+            n = {k: number(k) - v for k, v in before.items()}
+            if nolist: check('a kernel without the list: works as before', n['sets'] > 20 and errors() == '', n)
+            else: check('requests: one for a picture, none about the dashboard', n['dashboard_gets'] == 0 and n['sets'] > 20 and n['gets'] <= 8, n)
+        finally: open('/sys/module/dash368_kernel/parameters/nolist', 'w').write('N')
+    clean_screen()
+    ghost(2)
+    paint(3, 0, 7, BOX, BOX_COLOUR)
+    check('a layer without a size is on in channel 2', 'lyr[0] z[0]' in read('/sys/class/disp/disp/attr/sys').split('ch[2]')[1])
+    p = start('demo', '3')
+    check('and another program has 3: CarPlay takes 2', demo_shown(p) == (2, 0) and screen368.layers()[2, 0]['z'] == 6, screen368.layers())
+    p.communicate(timeout=20)
+    check('and it is gone afterwards', (2, 0) not in screen368.layers() and errors() == '', (screen368.layers(), errors()))
+
+
 def part_kill():
     clean_screen()
     p = start('demo', '20')

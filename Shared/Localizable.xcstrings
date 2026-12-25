@@ -25453,34 +25453,6 @@
         }
       }
     },
-    "เปิด ตั้งค่า › บลูทูธ บน iPhone": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open Settings › Bluetooth on the iPhone"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ເປີດ ຕັ້ງຄ່າ › ບລູທູດ ໃນ iPhone"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Buka Tetapan › Bluetooth pada iPhone"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 iPhone 上打开“设置 › 蓝牙”"
-          }
-        }
-      }
-    },
     "กดใช้ CarPlay บน iPhone": {
       "localizations": {
         "en": {
@@ -25589,34 +25561,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开 iPhone 蓝牙"
-          }
-        }
-      }
-    },
-    "เปิดหน้านั้นค้างไว้ จน iPhone ถามให้จับคู่กับ ZONTES": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keep it open until the iPhone asks to pair with ZONTES"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ເປີດໜ້ານັ້ນຄ້າງໄວ້ ຈົນ iPhone ຖາມໃຫ້ຈັບຄູ່ກັບ ZONTES"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Biarkan terbuka sehingga iPhone meminta berpasangan dengan ZONTES"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保持打开，直到 iPhone 询问是否与 ZONTES 配对"
           }
         }
       }
@@ -31581,6 +31525,174 @@
           "stringUnit": {
             "state": "translated",
             "value": "都没看到"
+          }
+        }
+      }
+    },
+    "ร้านค้า": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shop"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຮ້ານຄ້າ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kedai"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "商店"
+          }
+        }
+      }
+    },
+    "ธีมจอแต่ละรุ่น": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dash themes for each model"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຮູບແບບໜ້າຈໍແຕ່ລະລຸ້ນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tema paparan bagi setiap model"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各车型仪表盘主题"
+          }
+        }
+      }
+    },
+    "เร็ว ๆ นี้": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coming soon"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໃນໄວໆນີ້"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak lama lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "敬请期待"
+          }
+        }
+      }
+    },
+    "เลือก ZONTES บน iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose ZONTES on the iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເລືອກ ZONTES ໃນ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih ZONTES pada iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 iPhone 上选择 ZONTES"
+          }
+        }
+      }
+    },
+    "เชื่อมต่อ iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect iPhone"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຊື່ອມຕໍ່ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sambung iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接 iPhone"
+          }
+        }
+      }
+    },
+    "แตะเชื่อมต่อในแอป Smart Auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Connect in the Smart Auto app"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ແຕະເຊື່ອມຕໍ່ໃນແອັບ Smart Auto"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik Sambung dalam aplikasi Smart Auto"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Smart Auto App 中点按连接"
           }
         }
       }

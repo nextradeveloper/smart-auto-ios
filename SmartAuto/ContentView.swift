@@ -36,12 +36,20 @@ private struct MainShellView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var selection = 0
+    /// The tab to stay on when the empty middle one is touched.
+    @State private var lastTab = 0
+    @State private var showsShop = false
+    /// The tab bar's top edge above the bottom of the screen: 83 on an iPhone with a home
+    /// indicator, less on one with a home button.
+    @State private var tabBarTop: CGFloat = 83
     @StateObject private var bluetooth = VehicleBluetoothMonitor.shared
     @StateObject private var ride = RideSession()
     @StateObject private var parking = ParkingSpotTracker()
     @AppStorage("ridingWarningAccepted") private var ridingWarningAccepted = 0
     /// The bike the first-run set-up is open for.
     @State private var setupPKE: String?
+
+    private static let shopTab = 4
 
     var body: some View {
         TabView(selection: $selection) {
@@ -59,10 +67,18 @@ private struct MainShellView: View {
                 .onChange(of: model.vehicle?.carCode) { _ in offerSetup() }
                 // supported models and dash profiles, kept for the bike's Wi-Fi (no internet)
                 .task { await DashConfig.refresh() }
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset in
+                    if (49...100).contains(inset) { tabBarTop = inset }   // more is the keyboard
+                }
 
             DashTabView()
                 .tabItem { TabIcon.dash; Text("จอรถ") }
                 .tag(1)
+
+            // Keeps the middle of the bar free for the shop's round button; never shown.
+            Color.black.ignoresSafeArea()
+                .tabItem { Text(verbatim: " ") }
+                .tag(Self.shopTab)
 
             ServiceView(trips: ride.trips)
                 .tabItem { TabIcon.service; Text("ดูแลรถ") }
@@ -72,6 +88,22 @@ private struct MainShellView: View {
                 .tabItem { TabIcon.account; Text("บัญชี") }
                 .tag(3)
         }
+        .onChange(of: selection) { tab in
+            if tab == Self.shopTab {
+                selection = lastTab
+                showsShop = true
+            } else {
+                lastTab = tab
+            }
+        }
+        // Measured from the bottom of the screen, so it stays with the bar when the keyboard comes up.
+        .overlay {
+            ShopTabButton { showsShop = true }
+                .padding(.bottom, tabBarTop + ShopTabButton.raise - ShopTabButton.diameter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showsShop) { ShopView() }
         .onChange(of: model.vehicle?.carCode ?? model.session?.carCode) { _ in
             ride.changeBike()
         }

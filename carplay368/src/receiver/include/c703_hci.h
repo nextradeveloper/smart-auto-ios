@@ -3,6 +3,7 @@
 #define C703_HCI_H
 
 #include "c703_classic.h"
+#include "c703_services.h"
 
 #define C703_HCI_PDU_MAX (C703_L2CAP_MTU_MAX + 4u)
 #define C703_HCI_QUEUE 20u
@@ -47,6 +48,9 @@ typedef struct {
     uint8_t peer[6], tx_head, tx_count;
     bool command_credit, confirm_pending, confirmed, ssp_complete, authenticated_key;
     bool resumed_bond, connected;
+    bool called;                /* the phone calls the dash, see c703_hci_answer */
+    uint64_t nudge;             /* when to do what the phone has not done by itself, 0: nothing */
+    c703_services services;
     uint8_t pending_key[C703_BT_LINK_KEY_SIZE];
     uint16_t rx_used, rx_total, tx_offset;
     uint8_t rx[C703_HCI_PDU_MAX];
@@ -61,6 +65,12 @@ int c703_hci_start(c703_hci *, const uint8_t peer[6], const c703_bootstrap *,
 int c703_hci_start_bonded(c703_hci *, const uint8_t peer[6], const c703_bootstrap *,
                           uint16_t transaction, c703_hci_write_fn write, void *, uint64_t now,
                           const struct c703_hci_bond *);
+/* The same for a phone that is calling: its connection request (event 0x04) has come and nothing was
+ * answered yet. The controller keeps its state, so it is not reset here. The phone pairs, and may
+ * ask first what the dash is. */
+int c703_hci_answer(c703_hci *, const uint8_t peer[6], const c703_bootstrap *,
+                    uint16_t transaction, c703_hci_write_fn write, void *, uint64_t now,
+                    const struct c703_hci_bond *);
 int c703_hci_feed(c703_hci *, uint8_t kind, const uint8_t *, size_t, uint64_t now);
 int c703_hci_tick(c703_hci *, uint64_t now);
 bool c703_hci_confirmation(const c703_hci *, uint32_t *number);

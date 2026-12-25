@@ -589,9 +589,44 @@ final class HandlebarKeysSetup: ObservableObject {
         }
     }
 
+    /// How long to keep trying to reach the dash before giving up. A 368G ETC 2026 opens telnet only
+    /// once its Launcher (a large, slow app) has finished starting, and its Wi-Fi link can drop and
+    /// come back with a fresh address; one 12-second attempt often lands in that gap and wrongly
+    /// looks like a dash that has no telnet at all.
+    nonisolated static let connectBudget: TimeInterval = 60
+
+    /// Worth another try while the dash finishes booting or the phone settles back onto its Wi-Fi:
+    /// a refusal (telnet not up yet), no route or a timed-out/dropped link. A denied Local Network
+    /// permission, a password wall, or a device that is not a dash would answer the same way again.
+    nonisolated static func worthRetrying(_ failure: ClusterShell.Failure) -> Bool {
+        switch failure {
+        case .refused, .network, .timeout, .closed: true
+        default: false
+        }
+    }
+
+    /// Repeats `attempt` across failures worth retrying until it succeeds or `deadline` passes; the
+    /// last failure is thrown. `now`/`sleep` are seams for the test.
+    nonisolated static func retrying<T>(until deadline: Date, now: @escaping () -> Date = Date.init,
+                                        sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+                                        _ attempt: () throws -> T) throws -> T {
+        while true {
+            do { return try attempt() }
+            catch let failure as ClusterShell.Failure where Self.worthRetrying(failure) && now() < deadline {
+                sleep(2)
+            }
+        }
+    }
+
     /// A telnet shell on the dash, and only on a Zontes dash: on the home Wi-Fi the guessed
-    /// address is the router, which must never get these files.
+    /// address is the router, which must never get these files. Tries again across a late telnet and
+    /// brief Wi-Fi drops, re-guessing the address each time, so a dash that is still booting is not
+    /// mistaken for one that cannot be reached at all.
     nonisolated static func connectToDash() throws -> ClusterShell {
+        try retrying(until: Date().addingTimeInterval(connectBudget)) { try connectOnce() }
+    }
+
+    private nonisolated static func connectOnce() throws -> ClusterShell {
         let shell = try ClusterShell(host: HandlebarKeys.dashHost)
         let isDash = (try? shell.run("test -e /usr/bin/Launcher || pidof Launcher > /dev/null", timeout: 10).status) == 0
         guard isDash else {

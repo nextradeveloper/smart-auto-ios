@@ -8,7 +8,7 @@ OUT ?= ../../build
 WARN = -std=gnu11 -Wall -Wextra -Werror -Wno-unused-result
 MODULES = airplay ap_peer audio cedar_client classic clock discovery gt_discovery gt_pair gt_serial \
 	gt_status h4 hci hid hid_queue iap2 info l2cap link mfi_sap mfi_v3 net radio receiver rfcomm rfcomm_radio rtsp \
-	screen sdp session setup usb_frames usb_hci wireless
+	screen sdp services session setup usb_frames usb_hci wireless
 OBJECTS = $(MODULES:%=$(OUT)/%.o)
 
 all: $(OUT)/rx368

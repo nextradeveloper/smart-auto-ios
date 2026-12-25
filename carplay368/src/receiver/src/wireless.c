@@ -260,7 +260,7 @@ static int connect_phone(const c703_wireless_config *cfg, struct bluetooth *bt,
         randombytes_buf(&transaction, sizeof(transaction));
         c703_hci_write_fn writer = bt->h4 ? c703_h4_write : c703_usb_hci_write;
         void *transport = bt->h4 ? (void *)bt->h4 : bt->usb;
-        rc = c703_hci_start_bonded(hci, cfg->bluetooth_peer, boot, transaction, writer, transport, now_ms(),
+        rc = (cfg->bluetooth_calls ? c703_hci_answer : c703_hci_start_bonded)(hci, cfg->bluetooth_peer, boot, transaction, writer, transport, now_ms(),
                                    cfg->bluetooth_bond);
     }
     if (rc) return rc;

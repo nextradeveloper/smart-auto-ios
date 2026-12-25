@@ -18,6 +18,7 @@ typedef struct {
     const char *usb_path;
     uint16_t vendor, product;
     uint8_t bluetooth_peer[6];
+    bool bluetooth_calls;       /* it is calling and waits for an answer: c703_hci_answer */
     const struct c703_hci_bond *bluetooth_bond;
     c703_ap_peer ap_peer;
     c703_accessory accessory;

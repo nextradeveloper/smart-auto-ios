@@ -375,8 +375,10 @@ struct CarPlayTabView: View {
                     .buttonStyle(.plain)
                     .disabled(carPlay.isRunning)
                     .background(BroadcastPickerHost(launcher: launcher).frame(width: 1, height: 1))
-                Divider().padding(.leading, 40)
-                NavigationLink { DashcamView() } label: { AppLinkRow(title: String(localized: "กล้องรถ"), symbol: "video") }
+                if DashModel.saved?.hasCamera ?? true {
+                    Divider().padding(.leading, 40)
+                    NavigationLink { DashcamView() } label: { AppLinkRow(title: String(localized: "กล้องรถ"), symbol: "video") }
+                }
                 Divider().padding(.leading, 40)
                 NavigationLink { LegacyToolsView() } label: { AppLinkRow(title: String(localized: "ตั้งค่าจอและ log"), symbol: "slider.horizontal.3") }
             }

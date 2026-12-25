@@ -180,7 +180,10 @@ int SubmitVideoStreamData(void *p, VideoStreamDataInfo *i, int stream) {
 int DecodeVideoStream(void *p, int eos, int k, int b, int64_t t) {
     struct decoder *d = p;
     (void)eos; (void)k; (void)b; (void)t;
-    if (!d->queued) return 5;
+    if (!d->queued) {
+        NEED(d->holds, 97);                         /* each call may wait for the video engine: none in vain */
+        return 5;
+    }
     if (d->hang_after >= 0 && !d->hang_after--) for (;;) pause();
     int i = 0;
     while (i < POOL && (d->pictures[i].out || i == d->kept)) ++i;

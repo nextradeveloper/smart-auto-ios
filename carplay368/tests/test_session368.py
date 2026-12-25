@@ -203,6 +203,39 @@ def part_first(d):
     check('no password, key or address in what is written', not any(w in text for w in (b.Hotspot.PASSWORD, b.Hotspot.SSID, 'PRIVATE', d.phone.mac, ph.DASH_MAC)), text)
 
 
+def part_called(d):
+    """The owner chose the dash in the app's list: the phone calls, and its Bluetooth settings stay closed."""
+    for how in ('', 'pair', 'encrypt'):
+        d.forget()
+        d.phone.discoverable = d.other.discoverable = False
+        d.phone.forgets_to_pair, d.phone.forgets_to_encrypt = how == 'pair', how == 'encrypt'
+        n, calls, air = d.asked(), d.calls(), d.phone.air
+        d.start()
+        d.keyd.mode(PAGE)
+        check('looks for a phone, and can be found: ' + how, wait(lambda: stage() == 'SEARCH' and d.chip.offered() == d.chip.name and d.chip.name.startswith('ZONTES '), 10), (d.chip.scan, d.chip.extended))
+        if not how: check('nobody there: the search goes on without a fault', wait(lambda: d.chip.seen.count(0x0401) >= 3, 20) and 'SEARCH failed' not in d.text(), d.told())
+        d.phone.chooses = True
+        d.chip.look()
+        if not check('chosen: a session, without the settings', d.another(air), d.told()): return
+        check('asked to pair once, called by the phone alone', d.asked() == n + 1 and d.calls() == calls and 'PHONE calls' in d.text(),
+              (d.asked() - n, d.calls() - calls, d.told()))
+        check('the phone is kept', read(b.DATA + '/phone') == f'{ph.DASH_MAC} {d.phone.mac}\n')
+    d.phone.forgets_to_pair = d.phone.forgets_to_encrypt = False
+    air = d.phone.air
+    d.stop()
+    d.start()
+    d.keyd.mode(PAGE)
+    check('the next start: the dash calls it, nobody is asked', d.another(air) and d.asked() == n + 1, d.told())
+    d.forget()
+    n = d.asked()
+    d.phone.owner_agrees, d.phone.chooses = False, True
+    d.start()
+    d.keyd.mode(PAGE)
+    check('its owner says no: not kept, looks again', wait(lambda: d.asked() == n + 1, 15) and wait(lambda: stage() == 'SEARCH', 15) and not os.path.exists(b.DATA + '/phone'), (stage(), d.told()))
+    d.phone.owner_agrees = True
+    d.stop()
+
+
 def part_choose(d):
     """Several phones have their Bluetooth settings open, and their owners say no."""
     d.forget()
@@ -394,7 +427,9 @@ def part_blank(d):
     d.start(env={'FAKE_CEDAR_HOLDS': '1'})
     d.another(air)
     d.phone.air.show(clip)
-    check('a decoder that keeps the last picture: it comes out all the same', becomes(clip), (shown(clip), read(RUN + '/video-stats'), d.told()))
+    # asked twice on a slow machine, the phone's second whole one pushes out its first: the same picture, coded again
+    check('a decoder that keeps the last picture: it comes out all the same',
+          wait(lambda: b.carplay() and min(shown(clip), shown(clip, whole=True)) <= b.CLOSE, 20 * SCALE, .1), (shown(clip), shown(clip, whole=True), read(RUN + '/video-stats'), d.told()))
     # its pictures come slowly here: each could be the last, so each is asked for whole, once
     asks = lambda: len([1 for _, c in d.phone.air.commands if c['type'] == 'forceKeyFrame'])
     before = asks()
@@ -526,6 +561,7 @@ def part_crash(d):
             check(f'{what}: with the right picture', becomes(clip), d.told())
     air = d.phone.air
     check('Bonjour program runs during a session', b.pids('mdnsd368'))
+    check('the picture goes before other programs', {os.getpriority(os.PRIO_PROCESS, p) for n in ('rx368', 'worker368') for p in b.pids(n)} == {-5})
     b.kill(signal.SIGKILL, 'mdnsd368')
     time.sleep(2)
     film = ph.Clip(b.WORK, 'main', profile='main', source='testsrc')      # not the one that is on the screen

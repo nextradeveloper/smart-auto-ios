@@ -216,7 +216,7 @@ struct DashCarPlayView: View {
         switch model.stage {
         case nil: String(localized: "กำลังเชื่อมต่อจอ")
         case .openPage: String(localized: "เปิดหน้า Connection บนจอ")
-        case .openSettings: String(localized: "เปิด ตั้งค่า › บลูทูธ บน iPhone")
+        case .choose: String(localized: "เลือก ZONTES บน iPhone")
         case .calling: String(localized: "กำลังเชื่อมต่อ iPhone")
         case .pair: String(localized: "กดจับคู่บน iPhone")
         case .allow:
@@ -233,7 +233,7 @@ struct DashCarPlayView: View {
         switch model.stage {
         case nil: network.message.isEmpty ? String(localized: "เปิดกุญแจค้างไว้") : network.message
         case .openPage: String(localized: "จอจะเริ่มเชื่อมต่อเมื่ออยู่หน้านั้น")
-        case .openSettings: String(localized: "เปิดหน้านั้นค้างไว้ จน iPhone ถามให้จับคู่กับ ZONTES")
+        case .choose: String(localized: "ถ้ารอนาน ให้เปิด ตั้งค่า › บลูทูธ บน iPhone ค้างไว้")
         case .calling: String(localized: "ถ้ารอนาน ให้เปิด ตั้งค่า › บลูทูธ บน iPhone ค้างไว้")
         case .pair: String(localized: "ไม่ต้องเทียบรหัส")
         case .allow:
@@ -290,6 +290,10 @@ struct DashCarPlayView: View {
             Button("ดูอีกครั้ง") { model.showAgain() }
                 .buttonStyle(SetupSecondaryButtonStyle())
         case .connecting:
+            if model.stage == .choose {
+                Button("เชื่อมต่อ iPhone") { model.choose() }
+                    .buttonStyle(VehicleActionStyle())
+            }
             if model.stage == .showing {
                 DashAudioOutput()
                 Button("เสร็จสิ้น") { dismiss() }

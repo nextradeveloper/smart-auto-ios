@@ -52,6 +52,10 @@ struct DashModel: Identifiable, Hashable {
         }
     }
 
+    /// Whether the bike leaves the factory with cameras. The 150X has none (its owner's word, 2026-12-25),
+    /// so nothing that needs one is offered there.
+    var hasCamera: Bool { id != "150X" }
+
     var detail: String {
         let buttons = pad == .joystick ? String(localized: "จอย OK") : "MOD / SET"
         switch status {

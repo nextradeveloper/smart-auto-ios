@@ -12,6 +12,12 @@ those reports. Build 5 asks the display only while the camera box does not (`dis
 time"): together they could switch each other's layer off, and the dashboard's. Build 6 adds the 368K and
 the 368D, whose screen is 1024 × 600, and calls an iPhone that hangs up again after one second in place
 of up to four. Both have only run in the test machine: **CarPlay was not on a 368K or 368D yet.**
+Build 7 is for pictures that came late: on the bikes one took 35 to 39 ms, and thirty a second leave 33.
+It asks the decoder once for each picture, not twice, runs before the Launcher when the processors are
+busy, and `video-stats` says where the time of a picture goes. It sets its layer with one request to the
+display a picture, where 18 were made before, and learns what others show from the kernel's own list: the
+kernel mixes up requests that two programs make at once. And an iPhone can call the dash to be paired.
+What all this gives, only a bike can show.
 [What was checked, and what was not](#what-was-checked).
 
 **License:** AGPL-3.0, see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The Smart Auto app brings
@@ -28,8 +34,10 @@ one build, a folder of [payload/](payload/), and installs it on the dash when th
 - The picture shows only while the Connection page is open (`MODE 4` from
   [zt_keyd](https://github.com/nextradeveloper/smart-auto-ios/blob/main/docs/dash-button-compatibility.md),
   which is needed). On any other page, or without zt_keyd, it is hidden.
-- Nobody chooses an iPhone. With none paired, the dash looks for one whose Bluetooth settings are open
-  while the Connection page is; its owner agrees to pair on the iPhone. From then on the dash calls it
+- With no iPhone paired, and while the Connection page is open, the dash can be found as `ZONTES` and
+  four characters, by iOS's list of accessories in an app (`showBluetoothAccessoryPicker`) too. The
+  iPhone that chooses it calls, and the dash answers. It also looks for an iPhone itself, one whose
+  Bluetooth settings are open. The owner agrees to pair on the iPhone. From then on the dash calls it
   by itself as soon as the key is on, whatever page is open, and CarPlay is there when the page is.
 - Until CarPlay is there, the page says what to do next, in the rider's language. The words are seven
   small pictures that the app draws and sends (`/data/carplay368/guide`, see
@@ -98,7 +106,7 @@ Never change a payload folder that is out. The app that brings a new one names i
 
 ## What was checked
 
-On an ARM64 virtual machine, with the files of `payload/6`, the dash's own C library, and stand-ins
+On an ARM64 virtual machine, with the files of `payload/7`, the dash's own C library, and stand-ins
 for its hardware: a kernel module with the display's rules as read from the dash's kernel, a decoder
 with the interface of the dash's, a Bluetooth chip on a serial port, and a test phone that does the
 real protocols from Bluetooth pairing to the screen session, with an identity made for the test.
