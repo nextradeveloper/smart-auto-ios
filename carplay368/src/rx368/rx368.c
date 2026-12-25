@@ -62,6 +62,7 @@
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -633,13 +634,13 @@ static int cmd_probe(struct settings *s) {
     missing += error != NULL;
 
     fd = open("/dev/disp", O_RDWR | O_CLOEXEC);
-    for (unsigned c = 0; fd >= 0 && c < DISP_CHANNELS; ++c)
-        for (unsigned n = 0; n < DISP_LAYERS; ++n) {
-            struct disp_layer l;
-            if (disp_get(fd, c, n, &l) != 1 || !l.enable) continue;
-            printf("LAYER %u.%u z %u alpha %u/%u at %d,%d %dx%d size %ux%u format 0x%x\n", c, n, l.zorder, l.alpha_mode,
-                   l.alpha_value, l.win[0], l.win[1], l.win[2], l.win[3], l.size[0][0], l.size[0][1], l.format);
-        }
+    struct disp_layer on[DISP_CHANNELS * DISP_LAYERS];
+    const int count = fd < 0 ? 0 : disp_all(fd, on);
+    for (int i = 0; i < count; ++i) {
+        const struct disp_layer *l = &on[i];
+        printf("LAYER %u.%u z %u alpha %u/%u at %d,%d %dx%d size %ux%u format 0x%x\n", l->channel, l->layer, l->zorder, l->alpha_mode,
+               l->alpha_value, l->win[0], l->win[1], l->win[2], l->win[3], l->size[0][0], l->size[0][1], l->format);
+    }
     printf("AREA %d,%d %dx%d\n", s->area.x, s->area.y, s->area.w, s->area.h);
     struct disp_place place;
     const enum disp_answer answer = fd < 0 ? DISP_SILENT : disp_find_place(fd, &s->area, NULL, &place);
@@ -801,16 +802,26 @@ static unsigned refusals_of(const struct session *s, const uint8_t phone[6]) {
     return n;
 }
 
-/* A phone can be found only while its Bluetooth settings are open. Of several: the one that said no
+/* A phone can be found only while its Bluetooth settings are open. But it can find the dash all the
+ * time this looks for one: chosen in the app's list, it calls. Then the port stays open, in *calling,
+ * because a reset would lose the call. Of several that are found: the one that said no
  * least often, then the nearest. NULL, or why there is none. */
-static const char *phone_find(struct session *s, struct pairing *p) {
+static const char *phone_find(struct session *s, struct pairing *p, int *calling, struct termios *settings) {
     int fd;
     struct termios saved;
     struct c703_gt_discovery found;
     const char *error = chip_open(&fd, &saved);
     if (error) return error;
     say(s, "SEARCH");
-    const int rc = c703_gt_discover(fd, stop_pipe[0], &found);
+    const int rc = c703_gt_discover(fd, stop_pipe[0], "ZONTES", &found);
+    if (!rc && found.called) {
+        note("PHONE calls");
+        memcpy(p->local, found.local, 6);
+        memcpy(p->phone, found.phones[0].address, 6);
+        *calling = fd;
+        *settings = saved;
+        return NULL;
+    }
     chip_close(fd, &saved);
     const struct c703_gt_phone *best = found.phones;
     for (const struct c703_gt_phone *f = best; f < found.phones + found.count; ++f) {
@@ -834,6 +845,8 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     struct hotspot hotspot;
     struct pairing p;
     if (!id->signer.key && !identity_open(id, MFI_DIR)) return "NEED_MFI";
+    int fd = -1;
+    struct termios saved;
     const char *error = hotspot_read(&hotspot);
     if (error) return error;
     if (!mdnsd_ready(set->mdnsd)) return "BONJOUR";
@@ -841,8 +854,11 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     s->allowed = s->known && p.pair.record.airplay_size;
     if (!s->known) {
         if (!atomic_load(&set->dash.visible)) return "WAIT_PAGE";       /* a new one only while its owner looks on */
-        if ((error = phone_find(s, &p))) return error;
-        if (!pairing_open(&p, &id->signer.identity)) return "PAIR_FILE";
+        if ((error = phone_find(s, &p, &fd, &saved))) return error;
+        if (!pairing_open(&p, &id->signer.identity)) {
+            if (fd >= 0) chip_close(fd, &saved);
+            return "PAIR_FILE";
+        }
     }
 
     char mac[18], uuid[37], name[32];
@@ -871,11 +887,12 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     };
     uint8_t *plist = NULL;
     size_t plist_size = 0;
-    int fd = -1;
-    struct termios saved;
+    const bool calls = fd >= 0;
+    w.bluetooth_calls = calls;
     struct c703_cedar *cedar = NULL;
     if (c703_info_build(&info, &w.accessory, &plist, &plist_size)) error = "SETTINGS";
-    if (!error) error = chip_open(&fd, &saved);
+    if (!error && !calls) error = chip_open(&fd, &saved);
+    else if (error && calls) chip_close(fd, &saved);
     if (!error && !(cedar = screen_open(s))) {
         screen_error();
         chip_close(fd, &saved);
@@ -1103,6 +1120,8 @@ int main(int argc, char **argv) {
     if (!strcmp(command, "demo")) return cmd_demo(&s, atoi(argument));
     if (!strcmp(command, "clear")) { disp_off_noted(); puts("OK"); return 0; }
     if (!strcmp(command, "mfi")) return cmd_mfi(argument);
+    /* Before the Launcher and DVR when all four processors are busy: a late picture is one the rider sees. */
+    if (!strcmp(command, "run")) (void)setpriority(PRIO_PROCESS, 0, -5);
     if (strcmp(command, "run")) {
         fputs("usage: rx368 [-c file] [-w worker368] [-m mdnsd] probe|demo|mfi <folder>|run|clear\n", stderr);
         return 2;

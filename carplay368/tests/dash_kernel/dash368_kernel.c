@@ -10,10 +10,12 @@
  * What the hardware would do wrong without a word is written to /proc/dash368/errors: a layer
  * that does not exist, video on an RGB channel, a picture changed while it is shown.
  *
+ * /sys/class/disp/disp/attr/sys  the layers that are on, in the words of the dash's kernel
  * /proc/dash368/layers      one line for every layer that is on
  * /proc/dash368/<c>.<n>     the bytes of its picture
  * /proc/dash368/refuse      write 1: buffers cannot be mapped from now on; 0: they can */
 #include <linux/delay.h>
+#include <linux/device.h>
 #include <linux/dma-buf.h>
 #include <linux/fb.h>
 #include <linux/fs.h>
@@ -198,7 +200,7 @@ static struct shown shown[CHANNELS][LAYERS];
 static DEFINE_MUTEX(display);
 static bool refuse;
 static char errors[4096];
-static unsigned int errors_used, sets;
+static unsigned int errors_used, sets, gets, dashboard_gets;
 static struct workqueue_struct *refresh;
 
 static void complain(const char *format, ...)
@@ -295,6 +297,26 @@ static long disp_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		return 1280;
 	if (cmd == 8)
 		return 720;
+	if (cmd == 0x48) {	/* the older request: only what is needed of it */
+		u32 old[0xb8 / 4], c, n;
+
+		if (a[0] || a[2] != 1 || copy_from_user(old, (void __user *)a[1], sizeof(old)))
+			return -EFAULT;
+		c = old[0xac / 4];
+		n = old[0xb0 / 4];
+		if (c >= CHANNELS || n >= LAYERS)
+			return 0;
+		mutex_lock(&display);
+		memset(old, 0, sizeof(old));
+		memcpy(old, &shown[c][n].set, 0x18);
+		old[0x5c / 4] = shown[c][n].set.format;
+		old[0x60 / 4] = shown[c][n].set.color_space;
+		old[0xa8 / 4] = shown[c][n].set.enable;
+		old[0xac / 4] = c;
+		old[0xb0 / 4] = n;
+		mutex_unlock(&display);
+		return copy_to_user((void __user *)a[1], old, sizeof(old)) ? -EFAULT : 0;
+	}
 	if (cmd != 0x49 && cmd != 0x4a)
 		return 0;
 	if (a[0] || !a[2] || a[2] > CHANNELS * LAYERS)
@@ -308,6 +330,9 @@ static long disp_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 			set(&l[i]);
 		else if (l[i].channel < CHANNELS && l[i].layer < LAYERS) {
 			const u32 channel = l[i].channel, layer = l[i].layer;
+
+			++gets;
+			dashboard_gets += channel < 2;
 
 			l[i] = shown[channel][layer].set;
 			l[i].channel = channel;
@@ -419,8 +444,8 @@ static int errors_open(struct inode *i, struct file *f) { return single_open(f, 
 
 static int numbers_show(struct seq_file *q, void *v)
 {
-	seq_printf(q, "memory %ld\nflushed %ld\nsets %u\n", atomic_long_read(&memory_used),
-		   atomic_long_read(&flushed), sets);
+	seq_printf(q, "memory %ld\nflushed %ld\nsets %u\ngets %u\ndashboard_gets %u\n", atomic_long_read(&memory_used),
+		   atomic_long_read(&flushed), sets, gets, dashboard_gets);
 	return 0;
 }
 
@@ -456,6 +481,42 @@ static const struct proc_ops errors_ops = {
 	.proc_release = single_release, .proc_write = errors_clear,
 };
 
+/* ---- /sys/class/disp/disp/attr/sys ---- */
+
+static bool nolist;
+module_param(nolist, bool, 0644);
+static struct class *disp_class;
+static struct device *disp_shown;
+
+static ssize_t sys_show(struct device *d, struct device_attribute *a, char *p)
+{
+	int c, n, at;
+
+	if (nolist)
+		return scnprintf(p, PAGE_SIZE, "nothing\n");
+	at = scnprintf(p, PAGE_SIZE, "screen 0:\nde_rate 696000000 hz, ref_fps:60\n"
+		       "mgr0: 1280x720 fmt[rgb] cs[0x204] range[full] eotf[0x4] bits[8bits] err[4] force_sync[4] unblank direct_show[false]\n"
+		       "dmabuf: cache[8] cache max[14] umap skip[384] overflow[1029]\n");
+	mutex_lock(&display);
+	for (c = 0; c < CHANNELS; ++c)
+		for (n = 0; n < LAYERS; ++n) {
+			const struct layer *l = &shown[c][n].set;
+
+			if (l->enable)
+				at += scnprintf(p + at, PAGE_SIZE - at,
+					"   BUF    enable ch[%d] lyr[%d] z[%d] prem[N] a[%s %3d] fmt[%3u] fb[%4u,%4u;%4u,%4u;%4u,%4u] crop[%4u,%4u,%4u,%4u] frame[%4d,%4d,%4d,%4d] addr[%8x,%8x,%8x] flags[0x%8x] trd[0,0]\ndepth[ 0] transf[0]\n",
+					c, n, l->zorder, l->alpha_mode ? "globl" : "pixel", l->alpha_value, l->format,
+					l->size[0][0], l->size[0][1], 0, 0, 0, 0, (u32)(l->crop[0] >> 32), (u32)(l->crop[1] >> 32),
+					(u32)(l->crop[2] >> 32), (u32)(l->crop[3] >> 32), l->win[0], l->win[1], l->win[2], l->win[3], 0, 0, 0, 0);
+		}
+	mutex_unlock(&display);
+	return at + scnprintf(p + at, PAGE_SIZE - at, "screen 1:\nde_rate 696000000 hz, ref_fps:60\n");
+}
+static DEVICE_ATTR(sys, 0444, sys_show, NULL);
+static struct attribute *disp_attributes[] = { &dev_attr_sys.attr, NULL };
+static const struct attribute_group disp_group = { .name = "attr", .attrs = disp_attributes };
+static const struct attribute_group *disp_groups[] = { &disp_group, NULL };
+
 static int __init dash_init(void)
 {
 	struct proc_dir_entry *dir;
@@ -475,6 +536,19 @@ static int __init dash_init(void)
 	rc = page_memory ? misc_register(&page_device) : -ENOMEM;
 	if (rc)
 		goto disp;
+	disp_class = class_create(THIS_MODULE, "disp");
+	if (IS_ERR(disp_class)) {
+		rc = PTR_ERR(disp_class);
+		misc_deregister(&page_device);
+		goto disp;
+	}
+	disp_shown = device_create_with_groups(disp_class, NULL, MKDEV(0, 0), NULL, disp_groups, "disp");
+	if (IS_ERR(disp_shown)) {
+		rc = PTR_ERR(disp_shown);
+		class_destroy(disp_class);
+		misc_deregister(&page_device);
+		goto disp;
+	}
 	dir = proc_mkdir("dash368", NULL);
 	proc_create_single("layers", 0444, dir, layers_show);
 	proc_create_single("numbers", 0444, dir, numbers_show);
@@ -501,6 +575,8 @@ static void __exit dash_exit(void)
 {
 	unsigned int c, n;
 
+	device_unregister(disp_shown);
+	class_destroy(disp_class);
 	remove_proc_subtree("dash368", NULL);
 	misc_deregister(&page_device);
 	vfree(page_memory);

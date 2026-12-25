@@ -32,7 +32,7 @@ struct c703_cedar {
     bool moving;                /* the last picture was not a whole one */
     uint64_t input_ms;          /* when it came */
     uint64_t pictures, shown, black, late;
-    struct c703_measure exchange, decode, colours, screen;
+    struct c703_measure exchange, decode, colours, screen, back, all;
     uint64_t next_stats_ns;
     bool unsaid;                /* a picture has come since the stats were written */
 };
@@ -86,6 +86,8 @@ static int reply(struct c703_cedar *c, uint64_t deadline, bool cancellable) {
     add_us(&c->decode, n[C703_CEDAR_DECODE_US]);
     add_us(&c->colours, n[C703_CEDAR_COLOURS_US]);
     add_us(&c->screen, n[C703_CEDAR_SCREEN_US]);
+    add_us(&c->back, n[C703_CEDAR_BACK_US]);
+    add_us(&c->all, n[C703_CEDAR_ALL_US]);
     if (!c->seen && n[C703_CEDAR_SHOWN]) {
         c->seen = true;
         if (c->first_frame) c->first_frame(c->context, (int)n[C703_CEDAR_WIDTH], (int)n[C703_CEDAR_HEIGHT]);
@@ -93,7 +95,8 @@ static int reply(struct c703_cedar *c, uint64_t deadline, bool cancellable) {
     return 0;
 }
 
-/* The times are "average/most", in microseconds. "exchange" is all of it, with the way to the worker. */
+/* The times are "average/most", in microseconds. "exchange" is all of it, with the way to the worker;
+ * "worker" is all of it in the worker. */
 static void video_stats(const struct c703_cedar *c, const char *stage) {
     if (!c->pictures) return;
     char line[C703_RAM_LOG_FILE_BYTES];
@@ -102,9 +105,9 @@ static void video_stats(const struct c703_cedar *c, const char *stage) {
     const int size = snprintf(line, sizeof(line),
         "{\"stage\":\"%s\",\"frames\":%llu,\"shown\":%llu,\"black\":%llu,\"late\":%llu,\"held\":%u,"
         "\"seen\":%s,\"lag_ms\":%llu,\"max_lag_ms\":%llu,\"exchange_us\":\"%llu/%llu\",\"decode_us\":\"%llu/%llu\","
-        "\"colours_us\":\"%llu/%llu\",\"screen_us\":\"%llu/%llu\"}\n",
+        "\"colours_us\":\"%llu/%llu\",\"screen_us\":\"%llu/%llu\",\"back_us\":\"%llu/%llu\",\"worker_us\":\"%llu/%llu\"}\n",
         stage, N(c->pictures), N(c->shown), N(c->black), N(c->late), c->held, c->seen ? "true" : "false",
-        N(c->pacing.lag), N(c->pacing.max_lag), TIME(exchange), TIME(decode), TIME(colours), TIME(screen));
+        N(c->pacing.lag), N(c->pacing.max_lag), TIME(exchange), TIME(decode), TIME(colours), TIME(screen), TIME(back), TIME(all));
 #undef TIME
 #undef N
     (void)c703_ram_log_write(C703_RAM_LOG_VIDEO, line, (size_t)size);

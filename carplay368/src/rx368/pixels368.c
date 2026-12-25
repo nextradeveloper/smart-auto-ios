@@ -116,21 +116,52 @@ static void mix_rows(uint16_t *out, const uint8_t *above, const uint8_t *below, 
     for (; i < n; ++i) out[i] = (uint16_t)(above[i] * (128 - part) + below[i] * part);
 }
 
+/* Eight samples of the output, whose sources lie within sixteen of the row. */
+struct eight { uint16_t from; uint8_t at[16], next[16]; uint16_t part[8]; };
+
+/* False: they lie further apart, or sixteen from there go past the room for a row. */
+static bool eight_of(struct eight *e, const struct spot *s, int room) {
+    e->from = s[0].at;
+    if (e->from + 16 > room) return false;
+    for (int i = 0; i < 8; ++i) {
+        const int at = s[i].at - e->from, next = s[i].next - e->from;
+        if (at < 0 || at > 15 || next < 0 || next > 15) return false;
+        e->at[2 * i] = (uint8_t)(2 * at), e->at[2 * i + 1] = (uint8_t)(2 * at + 1);
+        e->next[2 * i] = (uint8_t)(2 * next), e->next[2 * i + 1] = (uint8_t)(2 * next + 1);
+        e->part[i] = s[i].part;
+    }
+    return true;
+}
+
+static inline uint8x8_t mix_eight(const uint16_t *row, const struct eight *e) {
+    const uint8x16x2_t from = {{vreinterpretq_u8_u16(vld1q_u16(row + e->from)), vreinterpretq_u8_u16(vld1q_u16(row + e->from + 8))}};
+    const uint16x8_t at = vreinterpretq_u16_u8(vqtbl2q_u8(from, vld1q_u8(e->at)));
+    const uint16x8_t next = vreinterpretq_u16_u8(vqtbl2q_u8(from, vld1q_u8(e->next)));
+    const uint16x8_t b = vld1q_u16(e->part), a = vsubq_u16(vdupq_n_u16(128), b);
+    const uint32x4_t low = vmlal_u16(vmull_u16(vget_low_u16(at), vget_low_u16(a)), vget_low_u16(next), vget_low_u16(b));
+    const uint32x4_t high = vmlal_high_u16(vmull_high_u16(at, a), next, b);
+    return vmovn_u16(vrshrn_high_n_u32(vrshrn_n_u32(low, 14), high, 14));
+}
+
 struct plane { const uint8_t *samples; int stride, step, width, height; };
 
 static void resize(uint8_t *out, int width, int height, const struct plane *p) {
     struct spot across[PIXELS_WIDEST];
+    struct eight group[PIXELS_WIDEST / 8];
     uint16_t row[2 * PIXELS_WIDEST];
+    int groups = 0;
     for (int x = 0; x < width; ++x) {
         across[x] = spot(x, width, p->width);
         across[x].at = (uint16_t)(across[x].at * p->step);
         across[x].next = (uint16_t)(across[x].next * p->step);
     }
+    while (8 * groups + 8 <= width && eight_of(&group[groups], across + 8 * groups, 2 * PIXELS_WIDEST)) ++groups;
     for (int y = 0; y < height; ++y, out += width) {
         const struct spot down = spot(y, height, p->height);
         mix_rows(row, p->samples + (intptr_t)down.at * p->stride, p->samples + (intptr_t)down.next * p->stride, down.part,
                  (p->width - 1) * p->step + 1);
-        for (int x = 0; x < width; ++x)
+        for (int g = 0; g < groups; ++g) vst1_u8(out + 8 * g, mix_eight(row, &group[g]));
+        for (int x = 8 * groups; x < width; ++x)
             out[x] = (uint8_t)((row[across[x].at] * (128u - across[x].part) + row[across[x].next] * across[x].part + (1u << 13)) >> 14);
     }
 }

@@ -9,7 +9,7 @@ enum DashCarPlay {
     private static let buildKey = "dashCarPlayBuild"
 
     /// The folder of carplay368/payload that is in the app (project.yml).
-    static let build = "6"
+    static let build = "7"
 
     /// The build on the dash, nil when there is none.
     static var installedBuild: String? {
@@ -86,7 +86,7 @@ enum DashCarPlay {
     /// How far the dash is on the way to CarPlay, by the state it writes down (rx368's `say`).
     enum Stage: Equatable {
         case openPage            // waits for its Connection page
-        case openSettings        // looks for an iPhone whose Bluetooth settings are open
+        case choose              // looks for an iPhone, and can be chosen on one
         case calling             // the iPhone it is paired with
         case pair                // the iPhone asks its owner to pair
         case allow               // the iPhone may ask its owner about CarPlay
@@ -103,7 +103,7 @@ enum DashCarPlay {
             }
             switch String(status[range].dropFirst("\"stage\":\"".count)) {
             case "WAIT_PAGE", "INIT": self = .openPage
-            case "SEARCH": self = .openSettings
+            case "SEARCH": self = .choose
             case "BLUETOOTH": self = .calling
             case "CONFIRM": self = .pair
             case "IAP2_READY", "AUTHENTICATED", "WAIT_WIFI": self = .allow
@@ -120,12 +120,12 @@ enum DashCarPlay {
         var way: [(id: String, title: String, stages: [Stage])] = []
         if newPhone {
             way.append(("page", String(localized: "เปิดหน้า Connection บนจอ"), [.openPage]))
-            way.append(("settings", String(localized: "เปิด ตั้งค่า › บลูทูธ บน iPhone"), [.openSettings, .calling]))
+            way.append(("choose", String(localized: "เลือก ZONTES บน iPhone"), [.choose, .calling]))
             way.append(("pair", String(localized: "กดจับคู่บน iPhone"), [.pair]))
             way.append(("allow", String(localized: "กดใช้ CarPlay บน iPhone"), [.allow]))
             way.append(("show", String(localized: "CarPlay ขึ้นจอ"), [.starting]))
         } else {
-            way.append(("call", String(localized: "เปิดบลูทูธบน iPhone"), [.openPage, .openSettings, .calling, .pair, .allow]))
+            way.append(("call", String(localized: "เปิดบลูทูธบน iPhone"), [.openPage, .choose, .calling, .pair, .allow]))
             way.append(("show", String(localized: "CarPlay ขึ้นจอ"), [.starting]))
         }
         let now = way.firstIndex { $0.stages.contains(stage) } ?? (stage == .showing ? way.count : 0)
@@ -141,7 +141,7 @@ enum DashCarPlay {
 enum DashCarPlayGuide {
     /// In the order of guide368.h.
     static var messages: [String] {
-        [String(localized: "เปิด ตั้งค่า › บลูทูธ บน iPhone"),
+        [String(localized: "แตะเชื่อมต่อในแอป Smart Auto"),
          String(localized: "กำลังเชื่อมต่อ iPhone"),
          String(localized: "กดจับคู่บน iPhone"),
          String(localized: "กดใช้ CarPlay บน iPhone"),

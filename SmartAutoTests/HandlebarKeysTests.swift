@@ -374,7 +374,7 @@ final class HandlebarKeysTests: XCTestCase {
             .init(status: "phone known\n{\"stage\":\"\(name)\",\"last_wireless_result\":-17}")
         }
         XCTAssertEqual(stage("WAIT_PAGE"), .openPage)
-        XCTAssertEqual(stage("SEARCH"), .openSettings)
+        XCTAssertEqual(stage("SEARCH"), .choose)
         XCTAssertEqual(stage("BLUETOOTH"), .calling)
         XCTAssertEqual(stage("CONFIRM"), .pair)
         for name in ["IAP2_READY", "AUTHENTICATED", "WAIT_WIFI"] { XCTAssertEqual(stage(name), .allow) }
@@ -396,12 +396,12 @@ final class HandlebarKeysTests: XCTestCase {
             let marks: [HandlebarKeysSetup.StepState: String] = [.done: "+", .running: "?"]
             return DashCarPlay.steps(at: stage, newPhone: newPhone).map { $0.id + (marks[$0.state] ?? "") }.joined(separator: " ")
         }
-        XCTAssertEqual(way(.openPage, newPhone: true), "page? settings pair allow show")
-        XCTAssertEqual(way(.openSettings, newPhone: true), "page+ settings? pair allow show")
-        XCTAssertEqual(way(.pair, newPhone: true), "page+ settings+ pair? allow show")
-        XCTAssertEqual(way(.allow, newPhone: true), "page+ settings+ pair+ allow? show")
-        XCTAssertEqual(way(.starting, newPhone: true), "page+ settings+ pair+ allow+ show?")
-        XCTAssertEqual(way(.showing, newPhone: true), "page+ settings+ pair+ allow+ show+")
+        XCTAssertEqual(way(.openPage, newPhone: true), "page? choose pair allow show")
+        XCTAssertEqual(way(.choose, newPhone: true), "page+ choose? pair allow show")
+        XCTAssertEqual(way(.pair, newPhone: true), "page+ choose+ pair? allow show")
+        XCTAssertEqual(way(.allow, newPhone: true), "page+ choose+ pair+ allow? show")
+        XCTAssertEqual(way(.starting, newPhone: true), "page+ choose+ pair+ allow+ show?")
+        XCTAssertEqual(way(.showing, newPhone: true), "page+ choose+ pair+ allow+ show+")
         // an iPhone the dash knows is asked nothing, and called whatever page is open
         XCTAssertEqual(way(.calling, newPhone: false), "call? show")
         XCTAssertEqual(way(.allow, newPhone: false), "call? show")
@@ -469,5 +469,71 @@ final class HandlebarKeysTests: XCTestCase {
         ])
         HandlebarMapping.set(.home, for: .set, .double, defaults: defaults)     // the rider's own wish
         XCTAssertTrue(settings().contains("key=SET DOUBLE home"))
+    }
+
+    func testOnlyThe150XHasNoCamera() {
+        XCTAssertEqual(DashModel.bundled.filter { !$0.hasCamera }.map(\.id), ["150X"])
+    }
+
+    // MARK: Shop
+
+    func testShopListsTheRidersModelFirstAndLeavesOutClosedDashes() {
+        let own = DashModel.bundled.first { $0.id == "368K" }
+        XCTAssertEqual(ShopCatalog.models(in: DashModel.bundled, own: own).map(\.id),
+                       ["368K", "368G", "368G ETC (2026)", "368E ETC", "368D"])
+        let closed = DashModel.bundled.first { $0.id == "150X" }
+        XCTAssertEqual(ShopCatalog.models(in: DashModel.bundled, own: closed).first?.id, "368G")
+    }
+
+    func testShopSearchAndFilter() {
+        let models = ShopCatalog.models(in: DashModel.bundled, own: nil)
+        func ids(_ query: String, _ id: String? = nil) -> [String] {
+            ShopCatalog.search(models, query: query, only: id).map(\.id)
+        }
+        XCTAssertEqual(ids("  "), models.map(\.id))
+        XCTAssertEqual(ids("zontes etc"), ["368G ETC (2026)", "368E ETC"])
+        XCTAssertEqual(ids("368g", "368K"), [])
+        XCTAssertEqual(ids("", "368D"), ["368D"])
+        XCTAssertEqual(ids("999"), [])
+    }
+
+    // MARK: Reaching a dash that is slow to open telnet (368G ETC 2026)
+
+    func testConnectKeepsTryingAcrossRefusals() throws {
+        var tries = 0
+        var clock = Date(timeIntervalSince1970: 0)
+        let value = try HandlebarKeysSetup.retrying(until: Date(timeIntervalSince1970: 60),
+                                                    now: { clock }, sleep: { clock += $0 }) { () -> Int in
+            tries += 1
+            if tries < 4 { throw ClusterShell.Failure.refused }   // telnet not up yet while the Launcher boots
+            return tries
+        }
+        XCTAssertEqual(value, 4)
+        XCTAssertEqual(tries, 4)
+    }
+
+    func testConnectGivesUpAfterTheBudget() {
+        var tries = 0
+        var clock = Date(timeIntervalSince1970: 0)
+        XCTAssertThrowsError(try HandlebarKeysSetup.retrying(until: Date(timeIntervalSince1970: 5),
+                                                             now: { clock }, sleep: { clock += $0 }) { () -> Int in
+            tries += 1
+            throw ClusterShell.Failure.refused
+        }) { XCTAssertTrue($0 is ClusterShell.Failure) }
+        XCTAssertEqual(tries, 4)   // three sleeps of 2 s reach the 5 s budget, then one last try
+    }
+
+    func testConnectDoesNotRetryAPermissionWall() {
+        var tries = 0
+        XCTAssertThrowsError(try HandlebarKeysSetup.retrying(until: Date(timeIntervalSince1970: 60),
+                                                             now: { Date(timeIntervalSince1970: 0) }, sleep: { _ in }) { () -> Int in
+            tries += 1
+            throw ClusterShell.Failure.localNetworkDenied
+        })
+        XCTAssertEqual(tries, 1)
+        XCTAssertTrue(HandlebarKeysSetup.worthRetrying(.refused))
+        XCTAssertTrue(HandlebarKeysSetup.worthRetrying(.network(nil)))
+        XCTAssertFalse(HandlebarKeysSetup.worthRetrying(.localNetworkDenied))
+        XCTAssertFalse(HandlebarKeysSetup.worthRetrying(.passwordProtected))
     }
 }

@@ -1,0 +1,20 @@
+Smart Auto 189 • Easier first CarPlay connection on the dash (BETA)
+
+Park, switch the ignition on, then open Dash → CarPlay on the dash. If it is installed already, update it first.
+
+What’s new
+• First connection: the app opens the list of devices by itself. Choose ZONTES and tap Pair. If it does not show up, Settings › Bluetooth still works as before.
+• CarPlay on the dash was reworked to reduce stutter and delay.
+• The rear camera draws every frame, and the dash picture is less likely to disappear.
+• A more patient connection to the dash, above all for the 368G ETC that was called not supported.
+• A new app icon that follows the iOS icon theme.
+• A Shop button in the bottom bar: dash themes are coming soon.
+
+What to test
+1. Connect CarPlay for the first time, or use Change iPhone and connect again. Does ZONTES show in the list, and does it pair?
+2. Use CarPlay with the turn signals on. Is the picture smoother? Does the dash flicker or turn blue?
+3. 368G ETC, 368E ETC, 368K and 368D: please try to install and tell us how it went.
+
+This build passed tests on a simulator and is not yet confirmed on a real bike. Test only while parked. If a picture covers the speed or a warning light, remove it before riding.
+
+Use Send report, or TestFlight feedback with your bike model and year, iPhone model and iOS version.

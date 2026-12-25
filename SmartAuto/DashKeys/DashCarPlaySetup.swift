@@ -1,3 +1,4 @@
+import ExternalAccessory
 import Foundation
 import UIKit
 
@@ -35,6 +36,9 @@ final class DashCarPlaySetup: ObservableObject {
     private var packed: URL?
     private var retry: (() -> Void)?
     private var watching: Task<Void, Never>?
+    /// iOS's list of accessories opens by itself once; after that the rider has the button.
+    private var hasOffered = false
+    private var isChoosing = false
 
     nonisolated init() {}
 
@@ -298,7 +302,7 @@ final class DashCarPlaySetup: ObservableObject {
         let now = status.map(DashCarPlay.Stage.init(status:))
         if let status { knowsPhone = DashCarPlay.knowsPhone(status) }
         switch now {
-        case .openSettings, .pair: isNewPhone = true
+        case .choose, .pair: isNewPhone = true
         case .calling: isNewPhone = false
         case .openPage: isNewPhone = !knowsPhone
         default: break
@@ -306,6 +310,24 @@ final class DashCarPlaySetup: ObservableObject {
         guard now != stage else { return }
         stage = now
         note("dash: \(now.map { "\($0)" } ?? "no answer")")
+        if now == .choose, !hasOffered, UIApplication.shared.applicationState == .active { choose() }
+    }
+
+    /// iOS's own list of accessories nearby, over this page. The iPhone calls the one that is chosen, so
+    /// nobody has to open its Bluetooth settings, where the dash looks for it as well.
+    func choose() {
+        guard !isChoosing else { return }
+        hasOffered = true
+        isChoosing = true
+        note("list opened")
+        let dash = NSPredicate(format: "SELF BEGINSWITH[c] %@", "ZONTES")
+        EAAccessoryManager.shared().showBluetoothAccessoryPicker(withNameFilter: dash) { error in
+            let answer = error.map { "\(($0 as NSError).domain) \(($0 as NSError).code)" } ?? "chosen"
+            Task { @MainActor [weak self] in
+                self?.isChoosing = false
+                self?.note("list: \(answer)")
+            }
+        }
     }
 
     // MARK: Report
@@ -381,6 +403,7 @@ final class DashCarPlaySetup: ObservableObject {
         if phase == .installing { output = "" }
         report = .idle
         packed = nil
+        hasOffered = false
         note("\(phase)")
     }
 

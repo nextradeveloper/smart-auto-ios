@@ -36,6 +36,9 @@ private struct MainShellView: View {
     @EnvironmentObject private var model: ZontesAppModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var selection = 0
+    /// The tab bar's top edge above the bottom of the screen: 83 on an iPhone with a home
+    /// indicator, less on one with a home button.
+    @State private var tabBarTop: CGFloat = 83
     @StateObject private var bluetooth = VehicleBluetoothMonitor.shared
     @StateObject private var ride = RideSession()
     @StateObject private var parking = ParkingSpotTracker()
@@ -43,9 +46,15 @@ private struct MainShellView: View {
     /// The bike the first-run set-up is open for.
     @State private var setupPKE: String?
 
+    private static let shopTab = 4
+
     var body: some View {
         TabView(selection: $selection) {
             VehicleDashboardView(bluetooth: bluetooth, parking: parking)
+                // before tabItem: after it, the tab loses its icon and name
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset in
+                    if (49...100).contains(inset) { tabBarTop = inset }   // more is the keyboard
+                }
                 .tabItem { TabIcon.vehicle; Text("รถ") }
                 .tag(0)
                 .fullScreenCover(isPresented: Binding(
@@ -64,6 +73,11 @@ private struct MainShellView: View {
                 .tabItem { TabIcon.dash; Text("จอรถ") }
                 .tag(1)
 
+            // no icon or name of its own: the round button lies over it
+            ShopView()
+                .tabItem { Text(verbatim: " ") }
+                .tag(Self.shopTab)
+
             ServiceView(trips: ride.trips)
                 .tabItem { TabIcon.service; Text("ดูแลรถ") }
                 .tag(2)
@@ -71,6 +85,13 @@ private struct MainShellView: View {
             AccountView(bluetooth: bluetooth, ride: ride, parking: parking)
                 .tabItem { TabIcon.account; Text("บัญชี") }
                 .tag(3)
+        }
+        // Measured from the bottom of the screen, so it stays with the bar when the keyboard comes up.
+        .overlay {
+            ShopTabButton(isSelected: selection == Self.shopTab) { selection = Self.shopTab }
+                .padding(.bottom, tabBarTop + ShopTabButton.raise - ShopTabButton.diameter)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea()
         }
         .onChange(of: model.vehicle?.carCode ?? model.session?.carCode) { _ in
             ride.changeBike()

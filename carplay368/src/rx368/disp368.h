@@ -12,6 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum { DISP_GET_CONFIG = 0x48 };
 enum { DISP_SET_CONFIG2 = 0x49, DISP_GET_CONFIG2 = 0x4a };
 enum { DISP_FIRST_UI = 1, DISP_CHANNELS = 4, DISP_LAYERS = 4 };
 enum { DISP_ARGB8888 = 0, DISP_LAST_RGB = 0x17 }; /* 0: B, G, R, A in memory */
@@ -60,6 +61,14 @@ bool disp_put(int fd, struct disp_layer *l);
 bool disp_same(const struct disp_layer *a, const struct disp_layer *b);
 /* Take *l off, unless something else is in its place by now. */
 void disp_off(int fd, const struct disp_layer *l);
+/* The next picture for a layer that disp_put has put on: one request, and nothing read back. */
+bool disp_next(int fd, struct disp_layer *l);
+
+/* The layers that are on, from the kernel's own list: nothing is asked of /dev/disp. Only what the list
+ * says is filled in, and layers without a size are left out. How many, or -1: there is no such list. */
+int disp_list(struct disp_layer *l, int most);
+/* The same, room for DISP_CHANNELS * DISP_LAYERS, also from a kernel without the list. -1: no answer. */
+int disp_all(int fd, struct disp_layer *l);
 
 /* A layer stays on when its program is killed. So what is on is written down first, and
  * another program can take it off by that. */
@@ -69,7 +78,7 @@ void disp_off_noted(void);
 enum disp_answer { DISP_OK, DISP_SILENT, DISP_NO_DASHBOARD, DISP_NONE_FREE };
 const char *disp_answer_name(enum disp_answer);
 
-struct disp_place { unsigned channel, layer, zorder, color_space; };
+struct disp_place { unsigned channel, layer, zorder, color_space; bool mine_on; };
 /* Where a picture that covers `area` goes: a UI channel with no other layer on, right over the
  * dashboard and under everything else. `mine` is the layer it has now, or NULL. Asked again
  * while the picture shows, because the Launcher and the camera box take channels too. */

@@ -42,6 +42,7 @@ class Bluetooth:
         self.fd, self.phones, self.lock = fd, {p.mac: p for p in phones}, threading.RLock()
         self.seen, self.speak, self.link = [], True, None
         self.name, self.with_dbm, self.search_takes, self.searching = '', False, .5, None
+        self.scan, self.extended, self.kind, self.calling = 0, b'', b'', None
         threading.Thread(target=self.read, daemon=True).start()
 
     def event(self, code, body):
@@ -88,11 +89,25 @@ class Bluetooth:
                 link.phone.unheard = time.time() + UNHEARD
                 link.gone('chip reset')
             self.link, self.with_dbm, self.searching = None, False, None
+            self.scan, self.extended, self.kind = 0, b'', b''
+            if self.calling: self.calling.say('call lost'); self.calling = None
             done()
         elif op == 0x0c13:
             need(len(arg) == 248, 'name length')
             self.name = arg.split(b'\0')[0].decode()
             done()
+        elif op == 0x0c1a: self.scan = arg[0]; done(); self.look()
+        elif op == 0x0c52:
+            need(len(arg) == 241, 'extended answer length')
+            self.extended = arg[1:]; done()
+        elif op == 0x0c24: self.kind = arg; done()
+        elif op == 0x0409:
+            started()
+            p, self.calling = self.calling, None
+            need(p and arg == wire(p.mac) + b'\1', 'nobody called')
+            self.link = Link(self, p, called=True)
+            self.event(0x03, struct.pack('<BH', 0, self.link.handle) + arg[:6] + b'\1\0')
+            self.link.first()
         elif op == 0x0c45: self.with_dbm = arg == b'\1'; done()
         elif op == 0x1001: done(struct.pack('<BHBHH', 13, 1, 13, 2875, 1))
         elif op == 0x1009: done(wire(DASH_MAC))
@@ -110,6 +125,7 @@ class Bluetooth:
                         if p.near and p.bluetooth_on and p.discoverable:
                             for dbm in (p.dbm - 9, p.dbm): self.found(p.mac, (0x0c, 0x02, 0x7a), dbm)     # a smartphone, heard twice
                     self.event(0x01, b'\0')
+                    self.later(.5, lambda: self.searching or (self.event(0x0e, b'\1\0\0'), self.event(0x0f, b'\0\1\0\0')))      # as chips do at any time: it takes commands
             self.later(self.search_takes, answers)
         elif op == 0x0402: self.searching = None; done()
         elif op == 0x0419:                                   # names: only build 2 asked for them
@@ -130,6 +146,22 @@ class Bluetooth:
         else: done()
 
 
+    def offered(self):
+        """What a phone's list of accessories says of the dash: its name, if it is to be found and one for iAP2."""
+        at, said = 0, {}
+        while at < len(self.extended) and self.extended[at]:
+            n = self.extended[at]; said[self.extended[at + 1]] = self.extended[at + 2:at + 1 + n]; at += 1 + n
+        services = [said.get(7, b'')[i:i + 16][::-1] for i in range(0, len(said.get(7, b'')), 16)]
+        if self.scan == 3 and self.kind[1:2] == b'\4' and Queries.IAP2 in services and Queries.CARPLAY in services: return said[9].decode()
+
+    def look(self):
+        """A phone whose owner chose the dash calls as soon as it can."""
+        for p in self.phones.values():
+            if p.chooses and p.near and p.bluetooth_on and not self.link and not self.calling and self.offered():
+                p.say('chosen', self.offered())
+                self.calling, p.chooses = p, False
+                self.later(.3, lambda: self.calling is p and self.event(0x04, wire(p.mac) + bytes([0x0c, 2, 0x7a, 1])))
+
     def found(self, mac, kind, dbm):
         """One answer to a search; with its strength, if the dash asked for that."""
         if self.with_dbm: self.event(0x22, bytes([1]) + wire(mac) + bytes([1, 0, *kind, 0, 0, dbm & 255]))
@@ -139,17 +171,28 @@ class Bluetooth:
 class Link:
     """One connection between the dash and a phone: security, then L2CAP."""
 
-    def __init__(self, chip, phone):
-        self.chip, self.phone, self.handle = chip, phone, 0x0080
+    def __init__(self, chip, phone, called=False):
+        self.chip, self.phone, self.handle, self.called, self.queries, self.asks = chip, phone, 0x0080, called, None, False
         self.rx, self.secure, self.serial, self.channels, self.next_cid = b'', False, 0, {}, 0x0041
         self.waiting, self.open = {}, True
         phone.link = self
         phone.say('bluetooth connected')
 
+    def first(self):
+        """The phone called: it asks what the dash is, then it pairs."""
+        self.signal(0x0a, struct.pack('<H', 2))
+        self.queries = Queries(self, self.pair)
+
+    def pair(self):
+        if self.phone.forgets_to_pair: self.phone.say('waits for the dash'); return    # then the dash begins
+        self.chip.event(0x32, wire(self.phone.mac) + bytes([1, 0, 3]))
+        self.chip.event(0x31, wire(self.phone.mac))
+
     def command(self, op, arg, started, done):
         chip, phone, mac = self.chip, self.phone, wire(self.phone.mac)
         known = phone.link_keys.get(DASH_MAC)
         if op == 0x0411:                                     # authenticate: does the dash have a key?
+            self.asks = True
             started(); chip.event(0x17, mac)
         elif op == 0x040b:
             done(mac)
@@ -175,7 +218,9 @@ class Link:
                         phone.link_keys[DASH_MAC] = os.urandom(16)
                         chip.event(0x18, mac + phone.link_keys[DASH_MAC] + b'\x08')
                         phone.say('bluetooth paired')
-                    chip.event(0x06, struct.pack('<BH', 0 if ok else 5, self.handle))
+                    if not self.called or self.asks: chip.event(0x06, struct.pack('<BH', 0 if ok else 5, self.handle))
+                    elif not ok: self.drop()
+                    elif not phone.forgets_to_encrypt: chip.event(0x08, struct.pack('<BHB', 0, self.handle, 2)); self.secure = True
             chip.later(phone.owner_takes, answered)
         elif op == 0x042d: done(mac); chip.event(0x36, b'\5' + mac)
         elif op == 0x0413: started(); chip.event(0x08, struct.pack('<BHB', 0, self.handle, 2)); self.secure = True
@@ -197,12 +242,13 @@ class Link:
     def acl(self, first, body):
         chip = self.chip
         chip.event(0x13, struct.pack('<BHH', 1, self.handle, 1))
-        need(self.secure and first & 0xfff == self.handle, 'data before encryption')
+        need((self.secure or self.called) and first & 0xfff == self.handle, 'data before encryption')
         self.rx = body if first >> 12 & 3 == 0 else self.rx + body
         if len(self.rx) < 4 or len(self.rx) < 4 + struct.unpack_from('<H', self.rx)[0]: return
         size, cid = struct.unpack_from('<HH', self.rx)
         need(len(self.rx) == size + 4, 'L2CAP length')
         data, self.rx = self.rx[4:], b''
+        if self.queries and self.queries.feed(cid, data): return
         if cid == 1: self.signals(data)
         elif cid in self.channels: self.channels[cid]['feed'](data)
 
@@ -222,7 +268,8 @@ class Link:
 
     def start(self):
         self.signal(0x0a, struct.pack('<H', 2))              # which extended features?
-        self.waiting['sdp'] = self.signal(0x02, struct.pack('<HH', 1, 0x0070))   # the phone looks for services, too
+        if self.called: self.queries = Queries(self, lambda: None)               # asks again, while the dash asks it
+        else: self.waiting['sdp'] = self.signal(0x02, struct.pack('<HH', 1, 0x0070))   # the phone looks for services, too
 
     def signals(self, data):
         while data:
@@ -231,6 +278,7 @@ class Link:
             need(len(body) == size, 'L2CAP signal length')
             if code == 0x02:
                 psm, peer = struct.unpack('<HH', body)
+                need(self.secure, 'channel before encryption')
                 cid, self.next_cid = self.next_cid, self.next_cid + 1
                 self.signal(0x03, struct.pack('<HHHH', 0, peer, 1, 2), number)       # pending: asking
                 if psm not in (1, 3) or self.phone.shy:
@@ -257,6 +305,56 @@ class Link:
             elif code == 0x0a:
                 self.signal(0x0b, body + struct.pack('<HI', 0, 0x80), number)
             elif code == 0x08: self.signal(0x09, body, number)
+
+
+class Queries:
+    """A phone that called looks at the dash's services on a channel of its own, as an iPhone does before it pairs."""
+    IAP2 = bytes.fromhex('00000000decafadedecadeafdecacaff')
+    CARPLAY = bytes.fromhex('ec884348cd4140a29727575d50bf1fd3')
+    CID = 0x0060
+
+    def __init__(self, link, then):
+        self.link, self.then, self.peer, self.ready, self.got, self.step = link, then, 0, set(), b'', 0
+        self.number = link.signal(0x02, struct.pack('<HH', 1, self.CID))
+
+    def ask(self, more=b'\0'):
+        uuid, count = ((b'\x35\3\x19\1\0', 60), (b'\x35\x11\x1c' + self.IAP2, 400), (b'\x35\x11\x1c' + self.CARPLAY, 20), (b'\x35\3\x19\x12\0', 400))[self.step]
+        body = uuid + struct.pack('>H', count) + b'\x35\5\x0a\0\0\xff\xff' + more
+        self.link.pdu(self.peer, struct.pack('>BHH', 6, 7 + self.step, len(body)) + body)
+
+    def feed(self, cid, p):
+        link = self.link
+        if cid == self.CID:
+            code, number, size = struct.unpack_from('>BHH', p)
+            need(code == 7 and number == 7 + self.step and size == len(p) - 5, 'answer of the dash')
+            n = struct.unpack_from('>H', p, 5)[0]
+            self.got += p[7:7 + n]
+            if p[7 + n]: self.ask(p[7 + n:]); return True
+            need(self.got[0] == 0x36 and struct.unpack_from('>H', self.got, 1)[0] == len(self.got) - 3, 'whole list')
+            link.phone.say('dash service', self.step)
+            need((self.IAP2 in self.got, self.CARPLAY in self.got, len(self.got) == 3) ==
+                 ((True, False, False), (True, False, False), (False, True, False), (False, False, True))[self.step], f'services {self.step}')
+            self.got, self.step = b'', self.step + 1
+            if self.step < 4: self.ask()
+            else: self.number = link.signal(0x06, struct.pack('<HH', self.peer, self.CID))
+            return True
+        if cid != 1: return False
+        code, number, size = struct.unpack_from('<BBH', p)
+        body = p[4:]
+        if code == 0x03 and number == self.number:
+            self.peer, mine, result, _ = struct.unpack('<HHHH', body)
+            need(mine == self.CID and result == 0, 'dash has a list of services')
+            link.signal(0x04, struct.pack('<HHBBH', self.peer, 0, 1, 2, 256))
+        elif code == 0x04 and struct.unpack_from('<H', body)[0] == self.CID:
+            link.signal(0x05, struct.pack('<HHH', self.peer, 0, 0), number); self.ready.add('dash')
+        elif code == 0x05 and struct.unpack_from('<H', body)[0] == self.CID:
+            need(struct.unpack_from('<H', body, 4)[0] == 0, 'configuration'); self.ready.add('phone')
+        elif code == 0x07 and body == struct.pack('<HH', self.peer, self.CID):
+            link.queries = None; self.then(); return True
+        elif code == 0x0b: return True
+        else: return False
+        if self.ready == {'dash', 'phone'} and not self.step and not self.got: self.ask(); self.ready.add('asked')
+        return True
 
 
 class Services:
@@ -439,6 +537,8 @@ class Phone:
         self.near = self.bluetooth_on = self.wifi_on = self.owner_agrees = True
         self.owner_takes = .2                    # until they have pressed "Pair", or "Cancel"
         self.discoverable = False                # its Bluetooth settings are open
+        self.chooses = False                     # its owner chose the dash in a list of accessories
+        self.forgets_to_pair = self.forgets_to_encrypt = False
         self.unheard = 0                         # until then it believes the last connection is still there
         self.busy = 0                            # ends so many connections once it has refused a channel (shy)
         self.shy = 0                             # refuses so many channels first, as an iPhone just paired did

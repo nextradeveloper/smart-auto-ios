@@ -22,6 +22,8 @@ enum c703_cedar_number {
     C703_CEDAR_SHOWN, C703_CEDAR_BLACK,     /* pictures since the reply before */
     C703_CEDAR_HELD,                        /* given to the decoder and not out yet */
     C703_CEDAR_DECODE_US, C703_CEDAR_COLOURS_US, C703_CEDAR_SCREEN_US, /* of the last one shown since then, or 0 */
+    C703_CEDAR_BACK_US,                     /* giving that one back to the decoder */
+    C703_CEDAR_ALL_US,                      /* this request, from its last byte to this reply */
     C703_CEDAR_NUMBERS
 };
 enum { C703_CEDAR_HEADER = 16, C703_CEDAR_REPLY = C703_CEDAR_NUMBERS * 4 };

@@ -169,14 +169,16 @@ struct DashTabView: View {
                 NavigationLink { HandlebarKeysView() } label: {
                     AppLinkRow(title: String(localized: "ปุ่มแฮนด์"), symbol: "dpad")
                 }
-                Divider().padding(.leading, 40)
-                Button { openCamera() } label: {
-                    AppLinkRow(title: String(localized: "กล้องหลังบนจอ (BETA)"), symbol: "video.fill", value: cameraState)
-                }
-                Divider().padding(.leading, 40)
-                Button { openBlindSpot() } label: {
-                    AppLinkRow(title: String(localized: "เตือนมุมอับ (BETA)"), symbol: "exclamationmark.triangle.fill",
-                                value: hasBlindSpot ? String(localized: "เปิดอยู่") : "")
+                if hasCamera {
+                    Divider().padding(.leading, 40)
+                    Button { openCamera() } label: {
+                        AppLinkRow(title: String(localized: "กล้องหลังบนจอ (BETA)"), symbol: "video.fill", value: cameraState)
+                    }
+                    Divider().padding(.leading, 40)
+                    Button { openBlindSpot() } label: {
+                        AppLinkRow(title: String(localized: "เตือนมุมอับ (BETA)"), symbol: "exclamationmark.triangle.fill",
+                                    value: hasBlindSpot ? String(localized: "เปิดอยู่") : "")
+                    }
                 }
                 Divider().padding(.leading, 40)
                 NavigationLink { BikeDataView() } label: {
@@ -186,6 +188,9 @@ struct DashTabView: View {
             .buttonStyle(VehiclePressStyle())
         }
     }
+
+    /// Also when the rider has not said which model it is.
+    private var hasCamera: Bool { model?.hasCamera ?? true }
 
     private func openCamera() {
         wantsBlindSpot = false
@@ -205,8 +210,10 @@ struct DashTabView: View {
                 AppSectionTitle(title: String(localized: "เครื่องมือ")).padding(.bottom, 8)
                 Button { launcher.launch() } label: { AppLinkRow(title: String(localized: "แชร์หน้าจอ"), symbol: "rectangle.on.rectangle") }
                     .background(BroadcastPickerHost(launcher: launcher).frame(width: 1, height: 1))
-                Divider().padding(.leading, 40)
-                NavigationLink { DashcamView() } label: { AppLinkRow(title: String(localized: "กล้องรถ"), symbol: "video") }
+                if hasCamera {
+                    Divider().padding(.leading, 40)
+                    NavigationLink { DashcamView() } label: { AppLinkRow(title: String(localized: "กล้องรถ"), symbol: "video") }
+                }
                 Divider().padding(.leading, 40)
                 NavigationLink { LegacyToolsView() } label: { AppLinkRow(title: String(localized: "ตั้งค่าจอและ log"), symbol: "slider.horizontal.3") }
             }

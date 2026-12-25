@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "c703_receiver.h"
+#include "c703_trace.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -75,6 +76,7 @@ static int receiver_open(struct c703_receiver *r, const struct c703_session_conf
         bind(fd, (const struct sockaddr *)&local, sizeof(local)) ||
         listen(fd, 4) || getsockname(fd, (struct sockaddr *)&local, &size) ||
         size != sizeof(local) || !local.sin_port) {
+        trace("LISTEN errno %d", errno);
         close(fd);
         return C703_AP_SINK;
     }

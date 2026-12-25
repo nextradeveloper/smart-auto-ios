@@ -5,6 +5,7 @@
 
 enum {
     RESET = 0x0c03, EVENT_MASK = 0x0c01, READ_BUFFER = 0x1005, SSP_MODE = 0x0c56,
+    ACCEPT = 0x0409, IO_RESPONSE = 0x32, NUDGE_MS = 3000, ENCRYPT_MS = 700,
     SECURE_CONNECTIONS = 0x0c7a, LOCAL_NAME = 0x0c13, CREATE = 0x0405, DISCONNECT = 0x0406,
     AUTHENTICATE = 0x0411, ENCRYPT = 0x0413, KEY_SIZE = 0x1408,
     REPLY_LINK_KEY = 0x040b, NO_LINK_KEY = 0x040c, IO_REPLY = 0x042b, CONFIRM = 0x042c, DENY = 0x042d,
@@ -92,9 +93,25 @@ int c703_hci_start(c703_hci *h, const uint8_t peer[6], const c703_bootstrap *con
     return c703_hci_start_bonded(h, peer, config, transaction, write, ctx, now, NULL);
 }
 
-int c703_hci_start_bonded(c703_hci *h, const uint8_t peer[6], const c703_bootstrap *config,
-                          uint16_t transaction, c703_hci_write_fn write, void *ctx, uint64_t now,
-                          const struct c703_hci_bond *bond) {
+static const uint8_t *event_mask(void) {
+    static const uint8_t keep[] = {
+        CONNECTED, DISCONNECTED, AUTHENTICATED, ENCRYPTION, HARDWARE_ERROR,
+        PIN_REQUEST, LINK_KEY_REQUEST, LINK_KEY, KEY_REFRESH, IO_REQUEST,
+        USER_CONFIRMATION, PASSKEY_REQUEST, OOB_REQUEST, SSP_RESULT,
+    };
+    static uint8_t mask[8];
+    for (size_t i = 0; i < sizeof(keep); ++i) {
+        unsigned bit = keep[i] - 1u;
+        mask[bit / 8u] |= (uint8_t)(1u << (bit % 8u));
+    }
+    return mask;
+}
+
+static int queue_pdu(void *ctx, const uint8_t *p, size_t n);
+
+static int begin(c703_hci *h, const uint8_t peer[6], const c703_bootstrap *config,
+                 uint16_t transaction, c703_hci_write_fn write, void *ctx, uint64_t now,
+                 const struct c703_hci_bond *bond, bool called) {
     static const uint8_t zero[6], broadcast[] = {255,255,255,255,255,255};
     if (!h || !peer || !memcmp(peer, zero, 6) || !memcmp(peer, broadcast, 6) ||
         !config || config == &h->classic.stream.radio.boot || !write ||
@@ -112,12 +129,33 @@ int c703_hci_start_bonded(c703_hci *h, const uint8_t peer[6], const c703_bootstr
     h->now = now;
     h->command_credit = true;
     wait_for(h, C703_HCI_INITIALIZING, CONTROL_MS);
-    return finish(h, command(h, RESET, NULL, 0));
+    h->called = called;
+    if (!called) return finish(h, command(h, RESET, NULL, 0));
+    c703_services_init(&h->services, queue_pdu, h);
+    return finish(h, command(h, EVENT_MASK, event_mask(), 8));
+}
+
+int c703_hci_start_bonded(c703_hci *h, const uint8_t peer[6], const c703_bootstrap *config,
+                          uint16_t transaction, c703_hci_write_fn write, void *ctx, uint64_t now,
+                          const struct c703_hci_bond *bond) {
+    return begin(h, peer, config, transaction, write, ctx, now, bond, false);
+}
+
+int c703_hci_answer(c703_hci *h, const uint8_t peer[6], const c703_bootstrap *config,
+                    uint16_t transaction, c703_hci_write_fn write, void *ctx, uint64_t now,
+                    const struct c703_hci_bond *bond) {
+    return begin(h, peer, config, transaction, write, ctx, now, bond, true);
+}
+
+/* The link is up, and PDUs may pass: a phone that called asks before it is paired. */
+static bool talking(const c703_hci *h) {
+    return h->state == C703_HCI_SECURE ||
+           (h->called && h->state >= C703_HCI_PAIRING && h->state <= C703_HCI_VERIFYING);
 }
 
 static int queue_pdu(void *ctx, const uint8_t *p, size_t n) {
     c703_hci *h = ctx;
-    if (h->state != C703_HCI_SECURE || n < 4 || n > C703_HCI_PDU_MAX) return C703_INVALID;
+    if (!talking(h) || n < 4 || n > C703_HCI_PDU_MAX) return C703_INVALID;
     if (h->tx_count == C703_HCI_QUEUE) return C703_NO_SPACE;
     unsigned slot = (h->tx_head + (unsigned)h->tx_count) % C703_HCI_QUEUE;
     memcpy(h->tx[slot].bytes, p, n);
@@ -127,7 +165,7 @@ static int queue_pdu(void *ctx, const uint8_t *p, size_t n) {
 }
 
 static int pump(c703_hci *h) {
-    if (h->state != C703_HCI_SECURE) return 0;
+    if (!talking(h)) return 0;
     unsigned limit = 16;
     while (h->tx_count && h->outstanding < h->acl_capacity && limit--) {
         uint8_t wire[C703_HCI_PDU_MAX + 4u];
@@ -170,19 +208,8 @@ static int completed(c703_hci *h, const uint8_t *p, size_t n) {
     if (status && opcode != LOCAL_NAME && (opcode != SECURE_CONNECTIONS ||
         (status != 0x01 && status != 0x11))) return C703_HCI_FAILED;
     switch (opcode) {
-    case RESET: {
-        static const uint8_t keep[] = {
-            CONNECTED, DISCONNECTED, AUTHENTICATED, ENCRYPTION, HARDWARE_ERROR,
-            PIN_REQUEST, LINK_KEY_REQUEST, LINK_KEY, KEY_REFRESH, IO_REQUEST,
-            USER_CONFIRMATION, PASSKEY_REQUEST, OOB_REQUEST, SSP_RESULT,
-        };
-        uint8_t mask[8] = {0};
-        for (size_t i = 0; i < sizeof(keep); ++i) {
-            unsigned bit = keep[i] - 1u;
-            mask[bit / 8u] |= (uint8_t)(1u << (bit % 8u));
-        }
-        return command(h, EVENT_MASK, mask, sizeof(mask));
-    }
+    case RESET:
+        return command(h, EVENT_MASK, event_mask(), 8);
     case EVENT_MASK:
         return command(h, READ_BUFFER, NULL, 0);
     case READ_BUFFER:
@@ -201,6 +228,13 @@ static int completed(c703_hci *h, const uint8_t *p, size_t n) {
         return command(h, LOCAL_NAME, name, sizeof(name));
     }
     case LOCAL_NAME: {
+        if (h->called) {
+            uint8_t accept[7];
+            memcpy(accept, h->peer, 6);
+            accept[6] = 1;              /* the phone stays the one that leads */
+            wait_for(h, C703_HCI_CONNECTING, PAGE_MS);
+            return command(h, ACCEPT, accept, sizeof(accept));
+        }
         uint8_t connect[13] = {0};
         memcpy(connect, h->peer, sizeof(h->peer));
         put(connect + 6, 0xcc18);
@@ -225,12 +259,14 @@ static int completed(c703_hci *h, const uint8_t *p, size_t n) {
 
 static int pair_event(c703_hci *h, uint8_t event, const uint8_t *p, size_t n) {
     if (h->state != C703_HCI_PAIRING) return 0;
+    h->nudge = 0;               /* the phone does it */
     if (event == SSP_RESULT) {
         if (n != 7) return C703_INVALID;
         if (memcmp(p + 1, h->peer, 6)) return 0;
         if (p[0]) trace("HCI pairing status %02x", (unsigned)p[0]);
         if (p[0] || !h->confirmed) return C703_HCI_DENIED;
         h->ssp_complete = true;
+        if (h->called && h->authenticated_key) h->nudge = h->now + ENCRYPT_MS;
         return 0;
     }
     if (n < 6) return C703_INVALID;
@@ -264,6 +300,7 @@ static int pair_event(c703_hci *h, uint8_t event, const uint8_t *p, size_t n) {
     case LINK_KEY:
         if (n != 23 || h->resumed_bond || (p[22] != 0x05 && p[22] != 0x08)) return C703_HCI_DENIED;
         h->authenticated_key = true;
+        if (h->called) h->nudge = h->now + ENCRYPT_MS;
         if (h->bond) memcpy(h->pending_key, p + 6, sizeof(h->pending_key));
         return 0;
     default:
@@ -273,7 +310,7 @@ static int pair_event(c703_hci *h, uint8_t event, const uint8_t *p, size_t n) {
 
 static int packet_credits(c703_hci *h, const uint8_t *p, size_t n) {
     if (!n || n != 1u + 4u * p[0]) return C703_INVALID;
-    if (h->state != C703_HCI_SECURE) return 0;
+    if (!talking(h)) return 0;
     unsigned count = p[0];
     for (unsigned i = 0; i < count; ++i) {
         if (le(p + 1u + 4u * i) != h->handle) continue;
@@ -293,13 +330,16 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
     switch (event) {
     case COMPLETE: return completed(h, p, n);
     case COMPLETED_PACKETS: return packet_credits(h, p, n);
-    case STATUS:
+    case STATUS: {
         if (n != 4) return C703_INVALID;
         h->command_credit = p[1] > 0;
         if (le(p + 2) != h->command) return 0;
         if (p[0]) trace("HCI %04x status %02x", (unsigned)h->command, (unsigned)p[0]);
+        /* The phone that called was first: it does what was asked for. */
+        const bool first = h->called && (h->command == ENCRYPT || h->command == AUTHENTICATE);
         h->command = 0;
-        return p[0] ? C703_HCI_FAILED : 0;
+        return p[0] && !first ? C703_HCI_FAILED : 0;
+    }
     case CONNECTED:
         if (n != 11) return C703_INVALID;
         if (h->state != C703_HCI_CONNECTING || memcmp(p + 3, h->peer, 6)) return 0;
@@ -308,6 +348,10 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
         h->handle = le(p + 1);
         h->connected = true;
         wait_for(h, C703_HCI_PAIRING, PAIR_MS);
+        if (h->called) {
+            h->nudge = h->now + NUDGE_MS;
+            return 0;
+        }
         return handle_command(h, AUTHENTICATE, -1);
     case PIN_REQUEST: case LINK_KEY_REQUEST: case IO_REQUEST: case USER_CONFIRMATION:
     case PASSKEY_REQUEST: case OOB_REQUEST: case LINK_KEY: case SSP_RESULT:
@@ -320,12 +364,20 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
             h->bond->forget(h->bond->context, h->peer);
         if (p[0] || (!h->resumed_bond && (!h->confirmed || !h->ssp_complete || !h->authenticated_key)))
             return C703_HCI_DENIED;
+        h->nudge = 0;
         wait_for(h, C703_HCI_ENCRYPTING, CONTROL_MS);
         return handle_command(h, ENCRYPT, 1);
     case ENCRYPTION:
         if (n != 4) return C703_INVALID;
-        if (h->state < C703_HCI_ENCRYPTING || le(p + 1) != h->handle) return 0;
+        if (le(p + 1) != h->handle) return 0;
+        /* A phone that called encrypts by itself; only with the key it has just agreed on. */
+        if (h->called && h->state == C703_HCI_PAIRING) {
+            if (!h->resumed_bond && (!h->confirmed || !h->ssp_complete || !h->authenticated_key)) return C703_HCI_DENIED;
+            h->state = C703_HCI_ENCRYPTING;
+        }
+        if (h->state < C703_HCI_ENCRYPTING) return 0;
         if (p[0] || !p[3] || p[3] > 2) return C703_HCI_DENIED;
+        h->nudge = 0;
         if (h->state != C703_HCI_ENCRYPTING) return 0;
         wait_for(h, C703_HCI_VERIFYING, CONTROL_MS);
         return handle_command(h, KEY_SIZE, -1);
@@ -351,7 +403,7 @@ static int controller_event(c703_hci *h, const uint8_t *p, size_t n) {
 static int acl(c703_hci *h, const uint8_t *p, size_t n) {
     if (n < 4 || le(p + 2) != n - 4u) return C703_INVALID;
     uint16_t flags = le(p);
-    if (h->state != C703_HCI_SECURE || (flags & 0x0fffu) != h->handle || flags >> 14)
+    if (!talking(h) || (flags & 0x0fffu) != h->handle || flags >> 14)
         return 0;
     unsigned boundary = (flags >> 12) & 3u;
     p += 4;
@@ -370,7 +422,13 @@ static int acl(c703_hci *h, const uint8_t *p, size_t n) {
     if (h->rx_used != h->rx_total) return 0;
     h->rx_total = 0;
     h->rx_deadline = 0;
-    int rc = c703_classic_feed(&h->classic, h->rx, h->rx_used, h->now);
+    int rc;
+    if (h->called) {
+        rc = c703_services_feed(&h->services, h->rx, h->rx_used, h->state != C703_HCI_SECURE);
+        if (rc) return rc < 0 ? rc : 0;
+    }
+    if (h->state != C703_HCI_SECURE) return 0;
+    rc = c703_classic_feed(&h->classic, h->rx, h->rx_used, h->now);
     if (!rc && h->classic.state == C703_CLASSIC_CLOSED) rc = disconnect_controller(h);
     return rc;
 }
@@ -389,6 +447,14 @@ int c703_hci_feed(c703_hci *h, uint8_t kind, const uint8_t *p, size_t n, uint64_
 int c703_hci_tick(c703_hci *h, uint64_t now) {
     int rc = clock_at(h, now);
     if (rc) return rc;
+    if (h->nudge && now >= h->nudge && h->state == C703_HCI_PAIRING && h->command_credit && !h->command) {
+        h->nudge = 0;
+        if (!h->authenticated_key) return finish(h, handle_command(h, AUTHENTICATE, -1));
+        if (h->confirmed && h->ssp_complete) {
+            wait_for(h, C703_HCI_ENCRYPTING, CONTROL_MS);
+            return finish(h, handle_command(h, ENCRYPT, 1));
+        }
+    }
     if (h->state == C703_HCI_SECURE) rc = c703_classic_tick(&h->classic, now);
     if (!rc) rc = pump(h);
     return finish(h, rc);
@@ -428,7 +494,8 @@ int c703_hci_disconnect(c703_hci *h, uint64_t now) {
 uint64_t c703_hci_deadline(const c703_hci *h) {
     if (!h || h->state == C703_HCI_CLOSED) return UINT64_MAX;
     uint64_t end = h->state < C703_HCI_SECURE ? h->config->deadline_ms : UINT64_MAX;
-    const uint64_t all[] = {h->state_deadline, h->rx_deadline, h->tx_deadline};
+    const uint64_t all[] = {h->state_deadline, h->rx_deadline, h->tx_deadline,
+                            h->state == C703_HCI_PAIRING && !h->command ? h->nudge : 0};
     for (size_t i = 0; i < sizeof(all) / sizeof(*all); ++i)
         if (all[i] && all[i] < end) end = all[i];
     if (h->state == C703_HCI_SECURE) {

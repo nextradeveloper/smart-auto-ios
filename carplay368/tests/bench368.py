@@ -9,6 +9,7 @@ dash_kernel (display, its memory, the page) and fake_cedar.c (decoder).
   BUILD       the folder with rx368, worker368 and bonjour/mdnsd (default ../build)
   WORK        where the stand-ins are built (default /root/bench368)
 """
+import ctypes
 import fcntl, mmap, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, tty
 import numpy as np
 
@@ -102,6 +103,8 @@ def prepare():
     for d in ('dev', 'proc', 'tmp', 'run', 'usr/bin', 'usr/lib/cedarx', 'data', 'etc/init.d'): os.makedirs(f'{ROOT}/{d}', exist_ok=True)
     os.chmod(ROOT + '/tmp', 0o1777)
     if not os.path.ismount(ROOT + '/proc'): sh(f'mount -t proc proc {ROOT}/proc')
+    os.makedirs(ROOT + '/sys', exist_ok=True)
+    if not os.path.ismount(ROOT + '/sys'): sh(f'mount -t sysfs -o ro sysfs {ROOT}/sys')
     if not os.path.ismount(ROOT + '/dev'):
         sh(f'mount -t tmpfs -o mode=755 tmpfs {ROOT}/dev && mkdir {ROOT}/dev/pts && '
            f'mount -t devpts -o newinstance,ptmxmode=0666,mode=620 devpts {ROOT}/dev/pts && ln -s pts/ptmx {ROOT}/dev/ptmx')
@@ -178,7 +181,21 @@ def colour(text): return [int(text[i:i + 2], 16) for i in (6, 4, 2)]         # A
 def errors(): return read(PROC + 'errors')
 
 
-def memory(): return int(re.search(r'memory (\d+)', read(PROC + 'numbers'))[1])
+def number(name): return int(re.search(rf'^{name} (\d+)', read(PROC + 'numbers'), re.M)[1])
+
+
+def memory(): return number('memory')
+
+
+def ghost(channel):
+    """A layer without a size that is on, as reports show it: what mixed up requests leave behind."""
+    l = bytearray(0xe0)
+    struct.pack_into('<I', l, 0, 1)          # no memory
+    struct.pack_into('<i', l, 0xac, -1)
+    struct.pack_into('<III', l, 0xd0, 1, channel, 0)
+    at = ctypes.create_string_buffer(bytes(l), len(l))
+    with open(f'{ROOT}/dev/disp', 'rb', buffering=0) as f:
+        fcntl.ioctl(f, 0x49, struct.pack('<4Q', 0, ctypes.addressof(at), 1, 0))
 
 
 class Page:
