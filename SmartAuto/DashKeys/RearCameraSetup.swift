@@ -12,11 +12,18 @@ enum RearCamera {
     private static let sumsKey = "rearCameraSums"
     private static let blindSpotKey = "blindSpotInstalled"
     private static let waitsForKeyKey = "rearCameraWaitsForKey"
+    private static let bringsBlindSpotKey = "rearCameraBringsBlindSpot"
 
     /// The files are on the dash, but its camera program takes them at its next start: the rider is to turn the key.
     static var waitsForKey: Bool {
         get { UserDefaults.standard.bool(forKey: waitsForKeyKey) }
         set { UserDefaults.standard.set(newValue, forKey: waitsForKeyKey) }
+    }
+
+    /// The blind-spot warning comes with the first picture: it was asked for together with the camera.
+    static var bringsBlindSpot: Bool {
+        get { UserDefaults.standard.bool(forKey: bringsBlindSpotKey) }
+        set { UserDefaults.standard.set(newValue, forKey: bringsBlindSpotKey) }
     }
 
     /// Whether the rider has the blind-spot warning. It goes with the camera, and comes back with its update.
@@ -35,6 +42,14 @@ enum RearCamera {
         UserDefaults.standard.set(installed, forKey: installedKey)
         UserDefaults.standard.set(installed ? sums : nil, forKey: sumsKey)
         waitsForKey = false
+        bringsBlindSpot = false
+    }
+
+    /// For the dash tab: how far it is, or nothing before the install.
+    static var state: String {
+        if waitsForKey { return String(localized: "รอปิดเปิดกุญแจ") }
+        if isOutdated { return String(localized: "มีอัปเดต") }
+        return isInstalled ? String(localized: "ติดตั้งแล้ว") : ""
     }
 
     /// The md5.txt of this app's files.
@@ -109,6 +124,14 @@ final class RearCameraSetup: ObservableObject {
     @Published private(set) var turn: TurnSignal?
     /// What the rider has to do about the Wi-Fi while the app waits for the key.
     @Published private(set) var wifiHint = ""
+    /// The dash does not answer while the app waits for the key: it is off, or starting.
+    @Published private(set) var isDashOff = false
+    /// The rider came for the blind-spot warning: it is installed together with the camera.
+    @Published private(set) var wantsBlindSpot = false
+    /// The dash has just shown the tabs, too: one question for both.
+    @Published private(set) var showedTabs = false
+    /// Fetched before anything is installed, for after the key.
+    private var fetched: (dash: String, goods: BlindSpotShop.Goods)?
 
     /// What the script said last, and what happened on this page, for the report.
     private var output = ""
@@ -134,12 +157,10 @@ final class RearCameraSetup: ObservableObject {
         (steps.first { $0.state == .running } ?? steps.last { $0.state == .done })?.id
     }
 
-    private var wantsBlindSpot = false
-
     func open(wantsBlindSpot: Bool = false) {
-        self.wantsBlindSpot = wantsBlindSpot && !hasBlindSpot
+        self.wantsBlindSpot = (wantsBlindSpot || RearCamera.bringsBlindSpot) && !hasBlindSpot
         if phase == .turningKey {
-            steps = Self.firstPictureSteps
+            RearCamera.bringsBlindSpot = self.wantsBlindSpot
             return waitForKey()
         }
         guard phase == .installed else { return }
@@ -162,22 +183,36 @@ final class RearCameraSetup: ObservableObject {
 
     // MARK: Install, show, remove
 
-    private static var firstPictureSteps: [HandlebarKeysSetup.Step] {
-        [step("key", String(localized: "ปิดแล้วเปิดกุญแจ")), step("show", String(localized: "แสดงภาพ 8 วินาที"))]
-            + (RearCamera.hasBlindSpot ? [step("tabs", String(localized: "แสดงแถบเตือนมุมอับ"))] : [])
+    private var pictureSteps: [HandlebarKeysSetup.Step] {
+        [Self.step("show", String(localized: "แสดงภาพ 8 วินาที"))]
+            + (hasBlindSpot || wantsBlindSpot ? [Self.step("tabs", String(localized: "แสดงแถบเตือนมุมอับ"))] : [])
+    }
+
+    private static var keyStep: HandlebarKeysSetup.Step { step("key", String(localized: "ปิดแล้วเปิดกุญแจ")) }
+
+    func installCameraOnly() {
+        wantsBlindSpot = false
+        install()
     }
 
     func install() {
+        let licence = wantsBlindSpot ? [Self.step("licence", String(localized: "โหลดไฟล์ที่ซื้อไว้"))] : []
         begin(.installing, retry: { [weak self] in self?.install() },
-              steps: [Self.step("upload", String(localized: "ส่งไฟล์ไปที่จอ"))] + Self.firstPictureSteps)
+              steps: licence + [Self.step("upload", String(localized: "ส่งไฟล์ไปที่จอ")), Self.keyStep])
         Task {
+            var dash: String?
             do {
                 let files = try RearCamera.files()
                 let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
                 defer { shell.close() }
                 progress = 0.1
+                if wantsBlindSpot {   // one who has not bought it learns that before anything is changed
+                    let name = try await offMain { try BlindSpotShop.dashName(with: shell) }
+                    dash = name
+                    _ = try await goods(for: name)
+                }
                 if try await !HandlebarKeysSetup.offMain({ try HandlebarKeysSetup.hasKeys(with: shell) }) {
-                    steps.insert(Self.step("keys", String(localized: "อัปเดตตัวส่งบนจอ")), at: 1)
+                    steps.insert(Self.step("keys", String(localized: "อัปเดตตัวส่งบนจอ")), at: steps.count - 2)
                     try await perform("keys") {
                         try HandlebarKeysSetup.bringKeys(with: shell) { fraction in
                             Task { @MainActor [weak self] in self?.progress = 0.1 + 0.25 * fraction }
@@ -190,9 +225,15 @@ final class RearCameraSetup: ObservableObject {
                 let turnsKey = try await runInstall(with: shell)
                 RearCamera.note(installed: true)
                 RearCamera.waitsForKey = turnsKey
+                RearCamera.bringsBlindSpot = turnsKey && wantsBlindSpot
                 if turnsKey { return waitForKey() }
-                try await bringBackBlindSpot(with: shell)
+                steps = Array(steps.dropLast()) + pictureSteps
+                mark("show", .done)
+                try await bringBlindSpot(with: shell)
                 arrive(.asking)
+            } catch let refusal as BlindSpotShop.Refusal where refusal.code == "NO_LICENCE" {
+                phase = .intro
+                buyingFor = dash
             } catch {
                 fail(error)
             }
@@ -202,8 +243,10 @@ final class RearCameraSetup: ObservableObject {
     /// Looks again and again whether the dash has been started since the install, then goes on by itself.
     private func waitForKey() {
         phase = .turningKey
+        steps = [Self.keyStep] + pictureSteps
         progress = 0.7
         wifiHint = ""
+        isDashOff = false
         mark("key", .running)
         waiting?.cancel()
         waiting = Task { [weak self] in
@@ -215,9 +258,11 @@ final class RearCameraSetup: ObservableObject {
                     let turned = try await HandlebarKeysSetup.offMain { try Self.keyWasTurned() }
                     guard !Task.isCancelled, let self else { return }
                     self.wifiHint = ""
+                    self.isDashOff = false
                     if turned { return self.seeFirstPicture() }
                 } catch {   // the dash is off, or starting
                     guard !Task.isCancelled else { return }
+                    self?.isDashOff = true
                     if !DashWiFi.canJoin { self?.wifiHint = error.localizedDescription }
                 }
             }
@@ -251,7 +296,8 @@ final class RearCameraSetup: ObservableObject {
                 try await offMain { try Self.sendScript(with: shell) }
                 try await runScript("show", with: shell)
                 RearCamera.waitsForKey = false
-                try await bringBackBlindSpot(with: shell)
+                RearCamera.bringsBlindSpot = false
+                try await bringBlindSpot(with: shell)
                 arrive(.asking)
             } catch {
                 fail(error)
@@ -259,14 +305,15 @@ final class RearCameraSetup: ObservableObject {
         }
     }
 
-    /// One who had the blind-spot warning has it again after an update of the camera.
-    private func bringBackBlindSpot(with shell: ClusterShell) async throws {
-        guard RearCamera.hasBlindSpot else { return }
+    /// After the camera's picture: for one who asked for both, or had the warning before an update of the camera.
+    private func bringBlindSpot(with shell: ClusterShell) async throws {
+        guard hasBlindSpot || wantsBlindSpot else { return }
         do {
             try await addTabs(with: shell, dash: try await offMain { try BlindSpotShop.dashName(with: shell) })
         } catch let refusal as BlindSpotShop.Refusal where refusal.code == "NO_LICENCE" {
             _ = try await offMain { try Self.run("noblind", with: shell) }
             setBlindSpot(false)
+            wantsBlindSpot = false
         }
     }
 
@@ -292,7 +339,15 @@ final class RearCameraSetup: ObservableObject {
     func answer(seen: Bool) {
         note("seen \(seen ? "yes" : "no")")
         guard seen else { return takeOff() }
+        if showedTabs { wantsBlindSpot = false }
         if !goOnToBlindSpot() { arrive(.installed) }
+    }
+
+    /// The picture was there, the tabs were not.
+    func answerCameraOnly() {
+        note("seen camera only")
+        wantsBlindSpot = false
+        removeBlindSpot()
     }
 
     /// Once for each time the page is opened for it.
@@ -308,6 +363,13 @@ final class RearCameraSetup: ObservableObject {
     /// The rider wants it. One who has it on the phone already needs no shop.
     func wantBlindSpot() {
         if let dash = BlindSpotShop.lastDash, BlindSpotShop.kept(for: dash) != nil { addBlindSpot() } else { asksShop = true }
+    }
+
+    /// The shop is done with: on with what the rider came for.
+    func goOnFromShop() {
+        if phase == .installed { return addBlindSpot() }
+        wantsBlindSpot = true
+        install()
     }
 
     func addBlindSpot() {
@@ -335,17 +397,24 @@ final class RearCameraSetup: ObservableObject {
         }
     }
 
-    /// Leaves it on the dash, watching, after each of its tabs was shown once.
-    private func addTabs(with shell: ClusterShell, dash: String) async throws {
+    /// The licence and the program of this dash, fetched once for each time the page is open.
+    private func goods(for dash: String) async throws -> BlindSpotShop.Goods {
         mark("licence", .running)
-        let goods: BlindSpotShop.Goods
         do {
-            goods = try await BlindSpotShop.goods(for: dash)
+            let goods: BlindSpotShop.Goods
+            if let fetched, fetched.dash == dash { goods = fetched.goods } else { goods = try await BlindSpotShop.goods(for: dash) }
+            fetched = (dash, goods)
+            mark("licence", .done)
+            return goods
         } catch {
             mark("licence", .failed)
             throw error
         }
-        mark("licence", .done)
+    }
+
+    /// Leaves it on the dash, watching, after each of its tabs was shown once.
+    private func addTabs(with shell: ClusterShell, dash: String) async throws {
+        let goods = try await self.goods(for: dash)
         progress = 0.4
         try await upload(try RearCamera.blindSpotFiles(goods), with: shell)
         progress = 0.7
@@ -359,6 +428,7 @@ final class RearCameraSetup: ObservableObject {
             }
         }
         setBlindSpot(true)
+        showedTabs = true
         BlindSpotShop.lastDash = dash
     }
 
@@ -397,6 +467,7 @@ final class RearCameraSetup: ObservableObject {
     /// The dash says the picture was there, and the rider saw none: the camera goes, after what the
     /// dash says of it is kept for the report.
     private func takeOff() {
+        wantsBlindSpot = wantsBlindSpot || hasBlindSpot   // trying again brings both
         begin(.removing, retry: { [weak self] in self?.takeOff() }, steps: [
             Self.step("remove", String(localized: "ถอนกล้องหลัง")),
         ])
@@ -407,6 +478,7 @@ final class RearCameraSetup: ObservableObject {
                 progress = 0.4
                 if let now = try? await offMain({ try Self.run("status", with: shell) }) { output += "\n" + now }
                 try await perform("remove") { try Self.remove(with: shell) }
+                hasBlindSpot = false
                 retry = { [weak self] in self?.install() }
                 fail(SetupError(String(localized: "ภาพไม่ขึ้น ถอนออกให้แล้ว")))
             } catch {
@@ -416,6 +488,7 @@ final class RearCameraSetup: ObservableObject {
     }
 
     func remove() {
+        wantsBlindSpot = false
         begin(.removing, retry: { [weak self] in self?.remove() }, steps: [
             Self.step("remove", String(localized: "ถอนกล้องหลัง")),
         ])
@@ -456,8 +529,6 @@ final class RearCameraSetup: ObservableObject {
             mark("key", .failed)
             throw SetupError(RearCamera.advice(for: verdict))
         }
-        mark("key", .done)
-        mark("show", .done)
         return false
     }
 
@@ -621,6 +692,7 @@ final class RearCameraSetup: ObservableObject {
         self.retry = retry
         self.steps = [Self.step("connect", String(localized: "เชื่อมต่อจอ"))] + steps
         progress = 0
+        showedTabs = false
         if [.installing, .showing, .addingBlindSpot].contains(phase) { output = "" }
         report = .idle
         packed = nil

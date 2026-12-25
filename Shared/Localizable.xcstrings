@@ -29653,34 +29653,6 @@
         }
       }
     },
-    "ภาพขึ้นตอนเปิดไฟเลี้ยวหรือไฟฉุกเฉิน ติดตั้งแล้วจะขึ้นให้ดู 8 วินาที": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows with a turn signal or the hazard lights. You'll see it for 8 seconds after installing"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ພາບຂຶ້ນຕອນເປີດໄຟລ້ຽວ ຫຼືໄຟສຸກເສີນ ຕິດຕັ້ງແລ້ວຈະຂຶ້ນໃຫ້ເບິ່ງ 8 ວິນາທີ"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Muncul semasa lampu isyarat atau lampu kecemasan. Dipaparkan 8 saat selepas pemasangan"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打转向灯或危险警告灯时显示。安装后会先显示 8 秒"
-          }
-        }
-      }
-    },
     "จอได้รับไฟฉุกเฉิน": {
       "localizations": {
         "en": {
@@ -29761,34 +29733,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示盲区提示条"
-          }
-        }
-      }
-    },
-    "เปิดเตือนมุมอับ (BETA)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn on blind-spot warning (BETA)"
-          }
-        },
-        "lo": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ເປີດເຕືອນຈຸດບອດ (BETA)"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hidupkan amaran titik buta (BETA)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启盲区提醒 (BETA)"
           }
         }
       }
@@ -31249,30 +31193,394 @@
         }
       }
     },
-    "จอติดใหม่แล้วแอปทำต่อให้เอง": {
+    "รอปิดเปิดกุญแจ": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The app goes on by itself when the dash is back"
+            "value": "Turn the key off and on"
           }
         },
         "lo": {
           "stringUnit": {
             "state": "translated",
-            "value": "ໜ້າຈໍຕິດຄືນແລ້ວ ແອັບເຮັດຕໍ່ໃຫ້ເອງ"
+            "value": "ລໍຖ້າປິດເປີດກະແຈ"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikasi menyambung sendiri apabila skrin hidup semula"
+            "value": "Matikan dan hidupkan kunci"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仪表重新亮起后，App 会自动继续"
+            "value": "请关闭再打开钥匙"
+          }
+        }
+      }
+    },
+    "มีอัปเดต": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update available"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ມີອັບເດດ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kemas kini tersedia"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有更新"
+          }
+        }
+      }
+    },
+    "ถอนกล้องหลัง?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the rear camera?"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຖອນກ້ອງຫຼັງບໍ?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buang kamera belakang?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除后置摄像头功能？"
+          }
+        }
+      }
+    },
+    "ตัวเลือกเพิ่มเติม": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More options"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕົວເລືອກເພີ່ມເຕີມ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilihan lain"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多选项"
+          }
+        }
+      }
+    },
+    "เห็นอะไรบนจอบ้าง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What did you see on the dash?"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຫັນຫຍັງເທິງຈໍແດ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apa yang anda nampak pada skrin?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表上看到了什么？"
+          }
+        }
+      }
+    },
+    "ติดตั้งพร้อมกล้องหลัง ปิดแล้วเปิดกุญแจ 1 ครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed together with the rear camera. You turn the key off and on once."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕິດຕັ້ງພ້ອມກ້ອງຫຼັງ ປິດແລ້ວເປີດກະແຈ 1 ຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dipasang bersama kamera belakang. Matikan dan hidupkan kunci sekali."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与后置摄像头一起安装，需关闭再打开钥匙一次"
+          }
+        }
+      }
+    },
+    "ภาพขึ้นตอนเปิดไฟเลี้ยวหรือไฟฉุกเฉิน ปิดแล้วเปิดกุญแจ 1 ครั้งตอนติดตั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows while a turn signal or the hazard lights are on. You turn the key off and on once to install."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ພາບຂຶ້ນຕອນເປີດໄຟລ້ຽວ ຫຼືໄຟສຸກເສີນ ປິດແລ້ວເປີດກະແຈ 1 ຄັ້ງຕອນຕິດຕັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muncul semasa lampu isyarat atau kecemasan hidup. Matikan dan hidupkan kunci sekali semasa memasang."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打转向灯或双闪时显示画面，安装时需关闭再打开钥匙一次"
+          }
+        }
+      }
+    },
+    "เปิดกุญแจ แล้วรอจอติด แอปทำต่อให้เอง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn the key on and wait for the dash. The app goes on by itself."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດກະແຈ ແລ້ວລໍຖ້າຈໍຕິດ ແອັບເຮັດຕໍ່ໃຫ້ເອງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidupkan kunci dan tunggu skrin menyala. Aplikasi akan sambung sendiri."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开钥匙，等仪表亮起，App 会自动继续"
+          }
+        }
+      }
+    },
+    "ปิดกุญแจ รอจอดับ แล้วเปิดใหม่": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn the key off, wait until the dash is dark, then turn it on"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ປິດກະແຈ ລໍຖ້າຈໍດັບ ແລ້ວເປີດໃໝ່"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matikan kunci, tunggu skrin padam, kemudian hidupkan semula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭钥匙，等仪表熄灭后再打开"
+          }
+        }
+      }
+    },
+    "ติดตั้งแค่กล้องหลัง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install only the rear camera"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຕິດຕັ້ງສະເພາະກ້ອງຫຼັງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasang kamera belakang sahaja"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅安装后置摄像头"
+          }
+        }
+      }
+    },
+    "จอดรถ แล้วเปิดกุญแจ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Park and turn the key on"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຈອດລົດ ແລ້ວເປີດກະແຈ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berhenti dan hidupkan kunci"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先停车并打开钥匙"
+          }
+        }
+      }
+    },
+    "เห็นทั้งภาพและแถบ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture and the tabs"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຫັນທັງພາບ ແລະແຖບ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gambar dan jalur"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面和色条都看到了"
+          }
+        }
+      }
+    },
+    "เห็นแค่ภาพกล้อง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the camera picture"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຫັນແຕ່ພາບກ້ອງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gambar kamera sahaja"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只看到摄像头画面"
+          }
+        }
+      }
+    },
+    "ไม่เห็นเลย": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neither"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບໍ່ເຫັນເລີຍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada langsung"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "都没看到"
           }
         }
       }

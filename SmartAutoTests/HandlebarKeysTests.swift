@@ -253,7 +253,11 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertTrue(RearCamera.isOutdated)
         // removed before the rider has turned the key
         RearCamera.waitsForKey = true
+        RearCamera.bringsBlindSpot = true
+        XCTAssertEqual(RearCamera.state, String(localized: "รอปิดเปิดกุญแจ"))
         RearCamera.note(installed: false)
+        XCTAssertFalse(RearCamera.bringsBlindSpot)
+        XCTAssertEqual(RearCamera.state, "")
         XCTAssertFalse(RearCamera.isInstalled)
         XCTAssertFalse(RearCamera.isOutdated)
         XCTAssertFalse(RearCamera.waitsForKey)

@@ -1,0 +1,18 @@
+Smart Auto 187 • Easier rear camera install (BETA)
+
+Park, switch the ignition on, then open Dash → Rear camera on the dash.
+
+What’s new
+• The app guides you step by step while you turn the key off and on. The phone vibrates when it is time to look at the dash.
+• A simpler rear camera page. Removing the camera and sending a report are in the menu at the top right.
+• The Dash tab shows whether the camera is installed, has an update or is waiting for the key.
+• Blind-spot warning (not on sale yet): access is checked before anything is installed, and it installs together with the camera.
+
+What to test
+1. Install the rear camera and turn the key off and on when asked. Does the app go on by itself, and does the picture show for eight seconds?
+2. Try both turn signals and the hazard lights, with and without CarPlay on the dash. Does the picture flicker?
+3. 368G ETC (2026), 368E ETC, 368K and 368D — not yet confirmed on real bikes. Please try CarPlay, the handlebar buttons and the rear camera, and tell us how it went.
+
+Test only while parked. If the camera picture covers the speed or a warning light, remove the camera before riding.
+
+Use Send report, or TestFlight feedback with your bike model and year, iPhone model and iOS version.
