@@ -44,7 +44,7 @@ struct ShopTabButton: View {
                         .transition(.opacity)
                 }
             }
-            .foregroundStyle(.black)
+            .foregroundStyle(.white)
             .frame(width: size.width, height: size.height)
             .background(AppTheme.accent, in: Capsule())
             .shadow(color: .black.opacity(isSelected ? 0 : 0.35), radius: 8, y: 3)
