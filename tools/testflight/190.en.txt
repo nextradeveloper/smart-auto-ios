@@ -1,0 +1,17 @@
+Smart Auto 190 • Fixes the first iPhone connection, and the camera that worked while the app said it did not (BETA)
+
+Important: if CarPlay is on your dash already, open Dash → CarPlay on the dash and update it once more. The fix is in the program on the dash.
+
+What’s new
+• ZONTES stays in the list for as long as the dash shows its Connection page, and answers the iPhone sooner.
+• A pairing that stopped half way: just choose ZONTES again.
+• The rear camera and other installs that worked, but were reported as failed, are now reported correctly.
+• The shop lists every model, now with the 703F, 350E, 350D and 150X (coming soon).
+
+What to test
+1. Leave the Connection page open on the dash and connect your iPhone. Does ZONTES show in the list, and does it pair? If you are asked to pair, tap Pair within 30 seconds.
+2. Open the rear camera page and show the picture for 8 seconds. Does the app say what you see on the dash?
+
+This build passed tests on a simulator and is not yet confirmed on a real bike. Test only while parked. If a picture covers the speed or a warning light, remove it before riding.
+
+If it still fails, use Send report while the ignition is on, or TestFlight feedback with your bike model and year, iPhone model and iOS version.

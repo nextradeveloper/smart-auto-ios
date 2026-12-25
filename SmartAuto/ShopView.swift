@@ -60,12 +60,12 @@ struct ShopTabButton: View {
     }
 }
 
-/// What the shop lists: a dash theme for each model whose dash takes our files.
+/// What the shop lists: a dash theme for each model of the Thai line-up.
 enum ShopCatalog {
-    /// Models the reports say are closed, or that sent none, are left out: a theme could not be installed there.
+    /// The rider's own first. The owner wants all of them here (2026-12-26), also those whose dash takes no files
+    /// yet; before a theme is sold, what it can be installed on has to be checked.
     static func models(in all: [DashModel], own: DashModel?) -> [DashModel] {
-        let open = all.filter { $0.status == .works || $0.status == .trial }
-        return open.filter { $0.id == own?.id } + open.filter { $0.id != own?.id }
+        all.filter { $0.id == own?.id } + all.filter { $0.id != own?.id }
     }
 
     /// Every word typed has to be in the model's name.

@@ -242,8 +242,7 @@ final class ClusterShell {
             if let start {
                 if let found = buffer.range(of: end, in: scan..<buffer.endIndex) {
                     if let status = Self.exitStatus(in: buffer, after: found.upperBound) {
-                        var output = String(decoding: buffer[start..<found.lowerBound], as: UTF8.self)
-                            .replacingOccurrences(of: "\r\n", with: "\n")
+                        var output = Self.text(buffer[start..<found.lowerBound])
                         if output.hasPrefix("\n") { output.removeFirst() }
                         return (status, output)
                     }
@@ -255,6 +254,19 @@ final class ClusterShell {
             guard let data = try receive(within: wait) else { throw Failure.timeout(command) }
             buffer.append(data)
         }
+    }
+
+    /// What the terminal sent, with plain line ends. The dash's Wi-Fi driver ends its lines in the kernel log
+    /// with a CR of its own: after the terminal's there are two, and Swift takes a CR and LF that are left for one
+    /// character that is no "\n", so that the script's last line hung on the line before it.
+    static func text(_ bytes: Data) -> String {
+        var plain = Data()
+        plain.reserveCapacity(bytes.count)
+        for byte in bytes {
+            if byte == 0x0A { while plain.last == 0x0D { plain.removeLast() } }
+            plain.append(byte)
+        }
+        return String(decoding: plain, as: UTF8.self)
     }
 
     /// Output of a command that must succeed.

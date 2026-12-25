@@ -9,7 +9,7 @@ enum DashCarPlay {
     private static let buildKey = "dashCarPlayBuild"
 
     /// The folder of carplay368/payload that is in the app (project.yml).
-    static let build = "7"
+    static let build = "8"
 
     /// The build on the dash, nil when there is none.
     static var installedBuild: String? {

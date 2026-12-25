@@ -652,7 +652,7 @@ final class HandlebarKeysSetup: ObservableObject {
 
     /// The script's last line: "OK <command>" or "FAIL <reason>".
     nonisolated static func verdict(_ output: String) -> String {
-        output.split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        output.split(whereSeparator: \.isNewline).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
     }
 
     /// What the rider is told when the script fails; its own reason goes to the log for the team.
@@ -662,7 +662,7 @@ final class HandlebarKeysSetup: ObservableObject {
     }
 
     nonisolated static func notes(in output: String) -> [RemovalNote] {
-        output.split(separator: "\n").compactMap { line in
+        output.split(whereSeparator: \.isNewline).compactMap { line in
             let words = line.split(separator: " ", maxSplits: 2).map(String.init)
             guard words.count == 3, words[0] == "note" else { return nil }
             switch words[1] {

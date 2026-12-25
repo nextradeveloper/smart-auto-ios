@@ -43,6 +43,7 @@ class Bluetooth:
         self.seen, self.speak, self.link = [], True, None
         self.name, self.with_dbm, self.search_takes, self.searching = '', False, .5, None
         self.scan, self.extended, self.kind, self.calling = 0, b'', b'', None
+        self.fast, self.refuses, self.heard = {}, (), []         # heard: since when a phone hears the dash, and until when
         threading.Thread(target=self.read, daemon=True).start()
 
     def event(self, code, body):
@@ -80,6 +81,7 @@ class Bluetooth:
 
     def command(self, op, arg):
         self.seen.append(op)
+        if op in self.refuses: self.event(0x0e, struct.pack('<BHB', 1, op, 1)); return      # a chip that does not know it
 
         def done(body=b'', status=0): self.event(0x0e, struct.pack('<BHB', 1, op, status) + body)
         def started(status=0): self.event(0x0f, struct.pack('<BBH', status, 1, op))
@@ -89,14 +91,21 @@ class Bluetooth:
                 link.phone.unheard = time.time() + UNHEARD
                 link.gone('chip reset')
             self.link, self.with_dbm, self.searching = None, False, None
-            self.scan, self.extended, self.kind = 0, b'', b''
+            self.scan, self.extended, self.kind, self.fast = 0, b'', b'', {}
+            self.hears()
             if self.calling: self.calling.say('call lost'); self.calling = None
             done()
         elif op == 0x0c13:
             need(len(arg) == 248, 'name length')
             self.name = arg.split(b'\0')[0].decode()
             done()
-        elif op == 0x0c1a: self.scan = arg[0]; done(); self.look()
+        elif op == 0x0c1a: self.scan = arg[0]; done(); self.hears(); self.look()
+        elif op in (0x0c1c, 0x0c1e, 0x0c43, 0x0c47):
+            if op < 0x0c40:
+                every, long = struct.unpack('<HH', arg)
+                need(0x12 <= every <= 0x1000 and 0x11 <= long <= every and not every & 1, 'how often the chip listens')
+            else: need(arg in (b'\0', b'\1'), 'how the chip listens')
+            self.fast[op] = arg; done()
         elif op == 0x0c52:
             need(len(arg) == 241, 'extended answer length')
             self.extended = arg[1:]; done()
@@ -115,11 +124,13 @@ class Bluetooth:
         elif op == 0x0401:
             started()
             search = self.searching = object()
+            self.hears()
 
             def answers():
                 with self.lock:
                     if self.searching is not search: return
                     self.searching = None
+                    self.hears(); self.look()
                     self.found('00:1B:DC:0F:0F:0F', (0x04, 0x04, 0x24), -30)          # a headset, nearer than any phone
                     for p in self.phones.values():
                         if p.near and p.bluetooth_on and p.discoverable:
@@ -127,7 +138,7 @@ class Bluetooth:
                     self.event(0x01, b'\0')
                     self.later(.5, lambda: self.searching or (self.event(0x0e, b'\1\0\0'), self.event(0x0f, b'\0\1\0\0')))      # as chips do at any time: it takes commands
             self.later(self.search_takes, answers)
-        elif op == 0x0402: self.searching = None; done()
+        elif op == 0x0402: self.searching = None; done(); self.hears(); self.look()
         elif op == 0x0419:                                   # names: only build 2 asked for them
             started()
             p = self.phones.get(text_mac(arg[:6]))
@@ -154,10 +165,22 @@ class Bluetooth:
         services = [said.get(7, b'')[i:i + 16][::-1] for i in range(0, len(said.get(7, b'')), 16)]
         if self.scan == 3 and self.kind[1:2] == b'\4' and Queries.IAP2 in services and Queries.CARPLAY in services: return said[9].decode()
 
+    def hears(self):
+        """Keeps when the dash could be found and called: a chip that searches does not listen."""
+        now, there = time.time(), bool(self.offered()) and not self.searching and not self.link
+        if there and (not self.heard or self.heard[-1][1]): self.heard.append([now, None])
+        elif not there and self.heard and not self.heard[-1][1]: self.heard[-1][1] = now
+
+    def deaf(self, since):
+        """The longest time since then in which the dash could not be called."""
+        times = [(max(a, since), z or time.time()) for a, z in self.heard if (z or time.time()) > since]
+        ends = [since] + [z for _, z in times]
+        return max(a - z for z, a in zip(ends, [a for a, _ in times] + [time.time()]))
+
     def look(self):
         """A phone whose owner chose the dash calls as soon as it can."""
         for p in self.phones.values():
-            if p.chooses and p.near and p.bluetooth_on and not self.link and not self.calling and self.offered():
+            if p.chooses and not self.searching and p.near and p.bluetooth_on and not self.link and not self.calling and self.offered():
                 p.say('chosen', self.offered())
                 self.calling, p.chooses = p, False
                 self.later(.3, lambda: self.calling is p and self.event(0x04, wire(p.mac) + bytes([0x0c, 2, 0x7a, 1])))

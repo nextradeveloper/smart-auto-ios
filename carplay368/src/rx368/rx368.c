@@ -98,6 +98,7 @@ struct identity {
 
 enum {
     REFUSALS = 3,               /* then the page has to be opened again */
+    LISTEN_S = 8,
     SETUP_MS = 180000,          /* the phone may be asking its owner about CarPlay, and join the hotspot first */
     BLANKS = 3,                 /* sessions in a row without a picture: only a restart of the phone helps */
     BLANK_WAIT_MS = 30000,
@@ -119,7 +120,8 @@ struct session {
     const char *said;           /* the stage the app was told last */
     int guide_link;             /* to the process that shows the words on the page */
     enum guide_message guide;   /* those for the stage; with link_mutex */
-    size_t found;               /* phones in the last search */
+    int listen_s;               /* before the known phone is called again it may call, for so long */
+    bool asked;                 /* the last phone that was found or called did not stay: listen before the next search */
     uint8_t refused[REFUSALS][6];   /* phones that said no since the page was opened */
     unsigned refusals;
 };
@@ -802,20 +804,54 @@ static unsigned refusals_of(const struct session *s, const uint8_t phone[6]) {
     return n;
 }
 
-/* A phone can be found only while its Bluetooth settings are open. But it can find the dash all the
- * time this looks for one: chosen in the app's list, it calls. Then the port stays open, in *calling,
- * because a reset would lose the call. Of several that are found: the one that said no
- * least often, then the nearest. NULL, or why there is none. */
+/* The page is open, and was not closed since the search began. */
+struct looking { const struct dash *dash; int entered; time_t end; /* 0: none */ };
+
+static bool still_wanted(void *context) {
+    const struct looking *l = context;
+    return atomic_load(&l->dash->visible) && atomic_load(&l->dash->entered) == l->entered && (!l->end || uptime() < l->end);
+}
+
+/* The known phone did not come when it was called. One that has lost the pairing never will, until its
+ * owner chooses the dash in the app's list; so for some seconds it can be found, and may call. */
+static void phone_listen(struct session *s, const struct pairing *p, int *calling, struct termios *settings) {
+    int fd;
+    struct termios saved;
+    struct c703_gt_discovery found;
+    struct looking looking = {&s->settings->dash, atomic_load(&s->settings->dash.entered), uptime() + s->listen_s};
+    const struct c703_gt_search search = {.name = "ZONTES", .listen_only = true, .from = p->phone,
+                                          .wanted = still_wanted, .context = &looking};
+    if (chip_open(&fd, &saved)) return;
+    say(s, "BLUETOOTH");
+    if (c703_gt_discover(fd, stop_pipe[0], &search, &found) || !found.called) {
+        chip_close(fd, &saved);
+        return;
+    }
+    note("PHONE calls again");
+    *calling = fd;
+    *settings = saved;
+}
+
+/* As long as the page is open. A phone can be found only while its Bluetooth settings are open. But it
+ * can find the dash all this time: chosen in the app's list, it calls. Then the port stays open, in
+ * *calling, because a reset would lose the call. Of several that are found: the one that said no
+ * least often, then the nearest. After too many a no the dash asks nobody, but takes a call.
+ * NULL, or why there is none. */
 static const char *phone_find(struct session *s, struct pairing *p, int *calling, struct termios *settings) {
     int fd;
     struct termios saved;
     struct c703_gt_discovery found;
+    struct looking looking = {&s->settings->dash, atomic_load(&s->settings->dash.entered), 0};
+    const struct c703_gt_search search = {.name = "ZONTES", .listen_first = s->asked, .listen_only = s->refusals == REFUSALS,
+                                          .wanted = still_wanted, .context = &looking};
     const char *error = chip_open(&fd, &saved);
     if (error) return error;
-    say(s, "SEARCH");
-    const int rc = c703_gt_discover(fd, stop_pipe[0], "ZONTES", &found);
+    if (!search.listen_only) say(s, "SEARCH");
+    s->asked = false;
+    const int rc = c703_gt_discover(fd, stop_pipe[0], &search, &found);
     if (!rc && found.called) {
-        note("PHONE calls");
+        note("PHONE calls, after %u searches", found.searches);
+        s->refusals = 0;        /* its owner wants it now */
         memcpy(p->local, found.local, 6);
         memcpy(p->phone, found.phones[0].address, 6);
         *calling = fd;
@@ -828,11 +864,13 @@ static const char *phone_find(struct session *s, struct pairing *p, int *calling
         const unsigned no = refusals_of(s, f->address), least = refusals_of(s, best->address);
         if (no < least || (no == least && f->dbm > best->dbm)) best = f;
     }
+    if (rc == C703_LINK_STOPPED) {
+        note("SEARCH ended, %u searches", found.searches);
+        return "WAIT_PAGE";
+    }
     if (rc) note("SEARCH failed %d", rc);
-    else if (found.count) note("PHONES %zu, trying one at %d dBm", found.count, best->dbm);
-    else if (s->found) note("PHONES 0");
-    s->found = found.count;
     if (!found.count) return "SEARCH";
+    note("PHONES %zu, trying one at %d dBm, after %u searches", found.count, best->dbm, found.searches);
     memcpy(p->local, found.local, 6);
     memcpy(p->phone, best->address, 6);
     return NULL;
@@ -852,6 +890,8 @@ static const char *connect_once(struct session *s, struct identity *id, uint8_t 
     if (!mdnsd_ready(set->mdnsd)) return "BONJOUR";
     s->known = pairing_known(&p, &id->signer.identity);
     s->allowed = s->known && p.pair.record.airplay_size;
+    if (s->known && s->listen_s && atomic_load(&set->dash.visible)) phone_listen(s, &p, &fd, &saved);
+    s->listen_s = 0;
     if (!s->known) {
         if (!atomic_load(&set->dash.visible)) return "WAIT_PAGE";       /* a new one only while its owner looks on */
         if ((error = phone_find(s, &p, &fd, &saved))) return error;
@@ -996,10 +1036,11 @@ static int cmd_run(struct settings *s, int guide_link) {
             session.refusals = 0;
             no = NULL;
         }
+        const bool known = !access(PHONE_FILE, F_OK);
         if (missing || no) {
             say(&session, missing ? missing : no);
             wait = 0;
-            continue;
+            if (missing || known || session.refusals < REFUSALS) continue;      /* or a phone may still call */
         }
         eventfd_t end;
         (void)eventfd_read(session.stop_fd, &end);   /* that of the connection before; */
@@ -1027,6 +1068,14 @@ static int cmd_run(struct settings *s, int guide_link) {
         }
         no = refused(&session, result);
         wait = next_wait_ms(&session, result, wait, trying);
+        if (access(PHONE_FILE, F_OK)) {     /* a new one: the wait is one in which it can call */
+            session.asked = true;
+            wait = 0;
+        } else if (atomic_load(&dash->visible) && !session.decoded &&
+                   (result == C703_HCI_FAILED || result == C703_HCI_DENIED || result == C703_HCI_TIMEOUT)) {
+            session.listen_s = wait > LISTEN_S * 1000 ? wait / 1000 : LISTEN_S;
+            wait = 0;
+        }
     }
     pthread_join(reader, NULL);
     if (mdnsd_pid > 0) {
