@@ -2,10 +2,12 @@
 # Install, show or remove the rear camera while a turn signal is on, on the cluster:
 # zt_cam (says when) and zt_dvr.so (draws a box in mid-screen, mirrored), see zt_cam.c, zt_dvr.c.
 #
-#   sh ztcam_setup.sh install   needs the files and md5.txt in $SRC, and zt_keyd running. Installs,
-#                               starts the dash's camera program, DVR, again with zt_dvr.so and shows
-#                               the rear camera for 8 s. If a step fails, everything is as it was.
-#   sh ztcam_setup.sh show      the 8 s again, of what is installed
+#   sh ztcam_setup.sh install   needs the files and md5.txt in $SRC, and zt_keyd running. Installs. The
+#                               dash's camera program, DVR, has zt_dvr.so from its next start on, so the
+#                               last line is "OK key": the rider turns the key off and on. Without a new
+#                               library the rear camera is shown at once, and it is "OK install".
+#   sh ztcam_setup.sh show      the rear camera for 8 s. "FAIL key": the key was not turned yet. If it does
+#                               not work at the first start, everything is taken away again.
 #   sh ztcam_setup.sh status    what is installed, and what it has done until now
 #   sh ztcam_setup.sh blind     adds the blind-spot warning (zt_blind, this dash's zt_blind.lic and md5.txt in
 #                               $SRC) to an installed camera: tries it, shows each of its tabs once and leaves it on
@@ -15,8 +17,10 @@
 # install adds /usr/bin/zt_cam, /usr/lib/zt_dvr.so and /etc/init.d/S98ztcam, and puts
 # "LD_PRELOAD=/usr/lib/zt_dvr.so " in front of the one line of /etc/start_dvr.sh that starts DVR.
 # If the library is missing the loader skips it and DVR starts as before. remove takes all of
-# that away again. DVR stops recording for the few seconds it takes to start; its recordings are
-# not touched. What is seen on the way is printed, for the report. The last line is always
+# that away again. Before that line is changed a copy of the file is kept in $BAK; remove compares
+# the two, and puts the copy back if the file is gone, empty or could not be changed back. DVR is never ended here: until build 183 it was, and on six dashes (five 368G, one
+# 368K; DVR c887133f) it hung in the kernel while it ended, so that no new one got the cameras before
+# the key was turned. What is seen on the way is printed, for the report. The last line is always
 # "OK <command>" or "FAIL <reason>".
 BIN=/usr/bin/zt_cam
 BLIND=/usr/bin/zt_blind
@@ -25,9 +29,13 @@ STOP=/tmp/zt_blind.stop   # S98ztcam: do not start it again
 INIT=/etc/init.d/S98ztcam
 LIB=/usr/lib/zt_dvr.so
 START=/etc/start_dvr.sh
+BAK=/data/bootbak/ztcam
+COPY=$BAK/start_dvr.sh   # $START as the dash had it
 SRC=${ZT_SRC:-/tmp/ztcam}
 LOG=/tmp/zt_cam_show.log
 KEPT=/etc/zt_cam.log   # what went wrong with the display, also before the last start; written by zt_cam
+FIRST=/etc/zt_cam.first   # there until the camera was seen after an install; holds which start of the dash that was
+START_ID=/proc/sys/kernel/random/boot_id
 SEEN=/etc/zt_blind.log   # what zt_blind did, in numbers; and the part before it, .old
 DVR=/tmp/DVR_Server
 LINE='FRAMEBUFFER=/dev/fb0 DVR &'
@@ -48,6 +56,8 @@ stop_blind() {
 no_blind() { stop_blind; rm -f $BLIND $BLIND.new $LICENCE $LICENCE.new $SEEN $SEEN.old; }
 runs() { "$1" > /dev/null 2>&1; [ $? -eq 2 ]; }   # no command: says how to use it
 camera() { [ -S $DVR ] && pidof DVR > /dev/null || fail "nocamera"; }
+first() { [ -e $FIRST ]; }
+same_start() { [ "$(cat $FIRST 2> /dev/null)" = "$(cat $START_ID)" ]; }   # the key was not turned since the install
 
 hooked() { grep -q "^LD_PRELOAD=$LIB $LINE" $START 2> /dev/null; }
 hookable() { hooked || [ "$(grep -c "^$LINE" $START 2> /dev/null)" = 1 ] || fail "startscript"; }
@@ -57,35 +67,33 @@ rewrite() {   # sed expression: the start script changed in one step, same mode
     rm -f $START.zt
     return 1
 }
-hook() { hooked || rewrite "s|^$LINE|LD_PRELOAD=$LIB &|"; }
-unhook() { ! hooked || rewrite "s|^LD_PRELOAD=$LIB ||"; }
-
-# Starts DVR again as $START does, $1 (or nothing) loaded into it. True when it answers.
-restart_dvr() {
-    for p in $(pidof DVR); do kill $p; done
-    for _ in 1 2 3; do pidof DVR > /dev/null || break; sleep 1; done
-    for p in $(pidof DVR); do kill -9 $p; done
-    [ ! -x $BIN ] || $BIN close > /dev/null 2>&1   # a box that DVR left on the screen
-    rm -f $DVR
-    sed -n '/^export /p' $START > /tmp/zt_dvr.env
-    (
-        trap '' HUP   # must outlive this script and its telnet session
-        cd /
-        . /tmp/zt_dvr.env
-        [ -z "$1" ] || export LD_PRELOAD="$1"
-        FRAMEBUFFER=/dev/fb0 exec DVR
-    ) > /dev/null 2>&1 < /dev/null &
-    n=0
-    while [ $n -lt 20 ]; do
-        sleep 1
-        [ -S $DVR ] && pidof DVR > /dev/null && { rm -f /tmp/zt_dvr.env; echo "DVR answers after $((n + 1)) s"; return 0; }
-        n=$((n + 1))
-    done
-    rm -f /tmp/zt_dvr.env
-    echo "DVR does not answer"
+keep() {
+    mkdir -p $BAK && cp -p $START $COPY.new && [ "$(md5 $COPY.new)" = "$(md5 $START)" ] && mv -f $COPY.new $COPY && sync && return 0
+    rm -f $COPY.new
     return 1
 }
-loaded() { p=$($BIN ready 2> /dev/null) && [ -n "$p" ] && grep -q $LIB /proc/$p/maps 2> /dev/null; }   # in the DVR that has the cameras
+drop() { rm -f $COPY $COPY.new; rmdir $BAK /data/bootbak 2> /dev/null; return 0; }   # the folder is zt_keyd's too
+hook() { hooked || { keep && rewrite "s|^$LINE|LD_PRELOAD=$LIB &|"; }; }
+unhook() {
+    ! hooked || rewrite "s|^LD_PRELOAD=$LIB ||"
+    if [ -s $COPY ]; then
+        if [ ! -s $START ] || hooked; then
+            rm -f $START.zt
+            cp -p $COPY $START.zt && [ "$(md5 $START.zt)" = "$(md5 $COPY)" ] && mv -f $START.zt $START || { rm -f $START.zt; return 1; }
+            echo "note restored $START"
+        fi
+        # another program has changed it since: that stays, and so does the copy
+        if [ "$(md5 $START)" = "$(md5 $COPY)" ]; then drop; else echo "note changed $START"; fi
+    fi
+    ! hooked
+}
+
+loaded() { p=$($BIN ready 2> /dev/null) && [ -n "$p" ] && grep -q "$LIB\$" /proc/$p/maps 2> /dev/null; }   # in the DVR that has the cameras; an older one says "(deleted)"
+wait_loaded() {   # DVR starts some seconds after the hotspot
+    n=0
+    while ! loaded; do [ $n -lt 40 ] || return 1; sleep 1; n=$((n + 1)); done
+    echo "loaded after $n s"
+}
 
 # ---- for the report ----
 system() {
@@ -99,6 +107,7 @@ system() {
 files() {
     for f in $BIN $LIB $INIT $BLIND; do if [ -e $f ]; then echo "$(md5 $f) $f"; else echo "none $f"; fi; done
     if hooked; then echo "startscript yes"; else echo "startscript no"; fi
+    if [ -s $COPY ]; then echo "startcopy yes"; else echo "startcopy no"; fi
     if loaded; then echo "loaded yes"; else echo "loaded no"; fi
     echo "running $(pidof zt_cam || echo no)"
     [ ! -x $BIN ] || $BIN state 2>&1
@@ -139,17 +148,14 @@ show() {
     return 1
 }
 
-undo() {   # reason; "dvr" when it runs with the library by now
+undo() {   # reason. A DVR that has the library goes on with it until the next start: it does nothing without zt_cam
     kernel
     echo "== back"
     no_blind
     stop_daemon
     unhook || echo "cannot change $START back"
-    if [ "$2" = dvr ]; then
-        for p in $(pidof DVR); do awk '/\.so/ { print $6 }' /proc/$p/maps; done | sort | uniq -c | grep -v ' /usr/lib/libQt'
-        restart_dvr "" || set -- nostart
-    fi
-    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new $KEPT; sync
+    for p in $(pidof DVR); do awk '/\.so/ { print $6 }' /proc/$p/maps; done | sort | uniq -c | grep -v ' /usr/lib/libQt'
+    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new $KEPT $FIRST; sync
     fail "$1"
 }
 
@@ -161,23 +167,34 @@ install)
     done
     system
     echo "== before"; files; program; layers
-    camera
+    [ -x /usr/bin/DVR ] || fail "nocamera"
     hookable
     pidof zt_keyd > /dev/null || fail "nokeyd"
-    trap '' HUP   # to the end, also when the phone goes away: DVR is not left stopped
+    trap '' HUP   # to the end, also when the phone goes away
+    had=no
+    ! loaded || [ "$(md5 $LIB)" != "$(md5 $SRC/zt_dvr.so)" ] || had=yes
     stop_blind   # started again by $INIT; one that does not fit the new library finds nothing to do
     stop_daemon
     cp $SRC/zt_cam $BIN.new && chmod 755 $BIN.new && runs $BIN.new && mv -f $BIN.new $BIN || undo "cannot install $BIN"
-    cp $SRC/zt_dvr.so $LIB.new && chmod 755 $LIB.new && [ "$(md5 $LIB.new)" = "$(md5 $SRC/zt_dvr.so)" ] &&
-        mv -f $LIB.new $LIB || undo "cannot install $LIB"
+    [ $had = yes ] || {
+        cp $SRC/zt_dvr.so $LIB.new && chmod 755 $LIB.new && [ "$(md5 $LIB.new)" = "$(md5 $SRC/zt_dvr.so)" ] &&
+            mv -f $LIB.new $LIB
+    } || undo "cannot install $LIB"
     cp $SRC/S98ztcam $INIT.new && chmod 755 $INIT.new && mv -f $INIT.new $INIT || undo "cannot write $INIT"
+    [ $had = yes ] || cat $START_ID > $FIRST || undo "cannot write $FIRST"
     hook && hooked || undo "cannot change $START"
     sync
-    restart_dvr $LIB && loaded || undo nohook dvr
-    show || undo $why dvr
+    if [ $had = no ]; then
+        echo "== installed"; files
+        rm -rf $SRC
+        echo "OK key"
+        exit 0
+    fi
+    show || undo $why
     $INIT start
     sleep 2
-    pidof zt_cam > /dev/null && loaded || undo "zt_cam does not start" dvr
+    pidof zt_cam > /dev/null && loaded || undo "zt_cam does not start"
+    rm -f $FIRST; sync
     echo "== installed"; files
     kernel
     rm -rf $SRC
@@ -187,15 +204,23 @@ install)
 show)
     system
     echo "== before"; files; layers
-    camera
-    loaded || fail "nohook"
+    ! same_start || fail "key"
     trap '' HUP   # zt_cam is started again, also when the phone goes away
-    stop_blind
-    stop_daemon
-    show; shown=$?
+    if first; then
+        hooked && wait_loaded || { program; undo nostart; }   # not hooked: $INIT has given up already
+        stop_daemon
+        show || undo $why
+        rm -f $FIRST; sync
+    else
+        hooked || fail "nohook"
+        wait_loaded || fail "nocamera"
+        stop_blind
+        stop_daemon
+        show; shown=$?
+    fi
     $INIT start
     kernel
-    [ $shown -eq 0 ] || fail $why
+    [ "${shown:-0}" -eq 0 ] || fail $why
     echo "OK show"
     ;;
 
@@ -247,9 +272,8 @@ remove)
     stop_daemon
     [ ! -x $BIN ] || $BIN close > /dev/null 2>&1
     unhook
-    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new $KEPT
+    rm -f $BIN $BIN.new $LIB $LIB.new $INIT $INIT.new $KEPT $FIRST
     sync
-    # DVR may go on with the library until the next start: it does nothing without zt_cam
     [ -e $BIN ] || [ -e $LIB ] || [ -e $INIT ] || hooked && fail "could not remove everything"
     echo "OK remove"
     ;;

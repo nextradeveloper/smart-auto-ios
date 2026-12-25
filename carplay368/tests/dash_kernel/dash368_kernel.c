@@ -331,6 +331,10 @@ static struct miscdevice disp_device = {
 /* The memory of the Launcher's own picture: it shows one half and draws in the other. What a test
  * writes here does not reach a layer; the dashboard in /proc/dash368 is one of its own. The machine
  * may have an fb0 too, so only the dash's /dev gives it that name. */
+/* 1: the screen of a 368K, 1024 x 600. Read when the page is asked about. */
+static bool small;
+module_param(small, bool, 0644);
+
 enum { PAGE_WIDTH = 1280, PAGE_HEIGHT = 720, PAGE_LINE = PAGE_WIDTH * 4, PAGE_BYTES = PAGE_LINE * PAGE_HEIGHT * 2 };
 static void *page_memory;
 static struct fb_var_screeninfo page_view = {
@@ -340,8 +344,12 @@ static struct fb_var_screeninfo page_view = {
 
 static long page_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
-	static const struct fb_fix_screeninfo fix = { .smem_len = PAGE_BYTES, .line_length = PAGE_LINE };
+	const struct fb_fix_screeninfo fix = { .smem_len = small ? 1024 * 4 * 600 * 2 : PAGE_BYTES, .line_length = small ? 1024 * 4 : PAGE_LINE };
 	struct fb_var_screeninfo v;
+
+	page_view.xres = page_view.xres_virtual = small ? 1024 : PAGE_WIDTH;
+	page_view.yres = small ? 600 : PAGE_HEIGHT;
+	page_view.yres_virtual = page_view.yres * 2;
 
 	if (cmd == FBIOGET_FSCREENINFO)
 		return copy_to_user((void __user *)arg, &fix, sizeof(fix)) ? -EFAULT : 0;

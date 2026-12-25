@@ -92,3 +92,59 @@ void pixels_bgra(uint8_t *out, int out_stride, const struct yuv_picture *p) {
         }
     }
 }
+
+/* ---- another size ---- */
+
+/* Where sample n of `to` lies among `from`: between `at` and `next`, `part` 128ths of the way. */
+struct spot { uint16_t at, next; uint8_t part; };
+
+static struct spot spot(int n, int to, int from) {
+    int where = (int)(((int64_t)(2 * n + 1) * from * 64) / to) - 64;
+    if (where < 0) where = 0;
+    const int at = where >> 7 < from ? where >> 7 : from - 1;
+    return (struct spot){(uint16_t)at, (uint16_t)(at + 1 < from ? at + 1 : at), (uint8_t)(where & 127)};
+}
+
+static void mix_rows(uint16_t *out, const uint8_t *above, const uint8_t *below, unsigned part, int n) {
+    const uint8x8_t b = vdup_n_u8((uint8_t)part), a = vdup_n_u8((uint8_t)(128 - part));
+    int i = 0;
+    for (; i + 16 <= n; i += 16) {
+        const uint8x16_t from = vld1q_u8(above + i), to = vld1q_u8(below + i);
+        vst1q_u16(out + i, vmlal_u8(vmull_u8(vget_low_u8(from), a), vget_low_u8(to), b));
+        vst1q_u16(out + i + 8, vmlal_u8(vmull_u8(vget_high_u8(from), a), vget_high_u8(to), b));
+    }
+    for (; i < n; ++i) out[i] = (uint16_t)(above[i] * (128 - part) + below[i] * part);
+}
+
+struct plane { const uint8_t *samples; int stride, step, width, height; };
+
+static void resize(uint8_t *out, int width, int height, const struct plane *p) {
+    struct spot across[PIXELS_WIDEST];
+    uint16_t row[2 * PIXELS_WIDEST];
+    for (int x = 0; x < width; ++x) {
+        across[x] = spot(x, width, p->width);
+        across[x].at = (uint16_t)(across[x].at * p->step);
+        across[x].next = (uint16_t)(across[x].next * p->step);
+    }
+    for (int y = 0; y < height; ++y, out += width) {
+        const struct spot down = spot(y, height, p->height);
+        mix_rows(row, p->samples + (intptr_t)down.at * p->stride, p->samples + (intptr_t)down.next * p->stride, down.part,
+                 (p->width - 1) * p->step + 1);
+        for (int x = 0; x < width; ++x)
+            out[x] = (uint8_t)((row[across[x].at] * (128u - across[x].part) + row[across[x].next] * across[x].part + (1u << 13)) >> 14);
+    }
+}
+
+size_t pixels_room(int width, int height) {
+    return (size_t)width * (size_t)height + 2 * (size_t)((width + 1) / 2) * (size_t)((height + 1) / 2);
+}
+
+struct yuv_picture pixels_resized(uint8_t *room, int width, int height, const struct yuv_picture *p) {
+    const int cw = (width + 1) / 2, ch = (height + 1) / 2, from_cw = (p->width + 1) / 2, from_ch = (p->height + 1) / 2;
+    uint8_t *const u = room + (size_t)width * (size_t)height, *const v = u + (size_t)cw * (size_t)ch;
+    resize(room, width, height, &(struct plane){p->y, p->y_stride, 1, p->width, p->height});
+    resize(u, cw, ch, &(struct plane){p->u, p->c_stride, p->c_step, from_cw, from_ch});
+    resize(v, cw, ch, &(struct plane){p->v, p->c_stride, p->c_step, from_cw, from_ch});
+    return (struct yuv_picture){.y = room, .u = u, .v = v, .y_stride = width, .c_stride = cw, .c_step = 1, .width = width,
+                                .height = height, .bt709 = p->bt709, .full_range = p->full_range};
+}

@@ -1,6 +1,62 @@
 {
   "sourceLanguage": "th",
   "strings": {
+    "เลือกอุปกรณ์เสียง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose audio output"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເລືອກອຸປະກອນສຽງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih output audio"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择音频输出"
+          }
+        }
+      }
+    },
+    "ต่อหูฟังหรืออินเตอร์คอมกับ iPhone แล้วแตะไอคอนเพื่อเลือก": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect your headset or intercom to your iPhone, then tap the icon to select it."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເຊື່ອມຕໍ່ຫູຟັງ ຫຼື ອິນເຕີຄອມກັບ iPhone ແລ້ວແຕະໄອຄອນເພື່ອເລືອກ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sambungkan fon kepala atau interkom ke iPhone, kemudian ketik ikon untuk memilihnya."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将耳机或对讲机连接到 iPhone，然后轻点图标进行选择。"
+          }
+        }
+      }
+    },
     "ทดสอบความเข้ากันได้กับจอ · เบต้า": {
       "localizations": {
         "en": {
@@ -31133,6 +31189,90 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开声音"
+          }
+        }
+      }
+    },
+    "แอปที่ลงเองต่อ Wi-Fi แทนไม่ได้ เปิดตั้งค่า › Wi-Fi แล้วเลือก %@ รหัส %@ ถ้าไม่เคยเปลี่ยน": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A copy of the app you installed yourself can't join Wi-Fi for you. Open Settings › Wi-Fi and choose %@. The password is %@ unless you changed it."
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ແອັບທີ່ຕິດຕັ້ງເອງຕໍ່ Wi-Fi ແທນບໍ່ໄດ້ ເປີດການຕັ້ງຄ່າ › Wi-Fi ແລ້ວເລືອກ %@ ລະຫັດ %@ ຖ້າບໍ່ເຄີຍປ່ຽນ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salinan aplikasi yang dipasang sendiri tidak dapat menyambung Wi-Fi untuk anda. Buka Tetapan › Wi-Fi dan pilih %@. Kata laluan %@ jika belum ditukar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自行安装的 App 无法代为连接 Wi-Fi。请打开“设置 › Wi-Fi”，选择 %@；若未更改过，密码为 %@。"
+          }
+        }
+      }
+    },
+    "ปิดแล้วเปิดกุญแจ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn the key off, then on"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ປິດແລ້ວເປີດກະແຈ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matikan kunci, kemudian hidupkan"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭钥匙后再打开"
+          }
+        }
+      }
+    },
+    "จอติดใหม่แล้วแอปทำต่อให้เอง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app goes on by itself when the dash is back"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ໜ້າຈໍຕິດຄືນແລ້ວ ແອັບເຮັດຕໍ່ໃຫ້ເອງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikasi menyambung sendiri apabila skrin hidup semula"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仪表重新亮起后，App 会自动继续"
           }
         }
       }

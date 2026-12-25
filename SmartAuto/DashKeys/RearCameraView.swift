@@ -74,7 +74,7 @@ struct RearCameraView: View {
 
     private var showsSteps: Bool {
         if case .failed = model.phase { return true }
-        return model.isWorking
+        return model.isWorking || model.phase == .turningKey
     }
 
     /// The rider's eyes belong on the dash now.
@@ -85,6 +85,11 @@ struct RearCameraView: View {
         switch model.phase {
         case .intro, .asking:
             Image(systemName: "video.fill")
+                .font(.system(size: 72, weight: .regular))
+                .foregroundStyle(AppTheme.accent)
+                .accessibilityHidden(true)
+        case .turningKey:
+            Image(systemName: "key.fill")
                 .font(.system(size: 72, weight: .regular))
                 .foregroundStyle(AppTheme.accent)
                 .accessibilityHidden(true)
@@ -120,6 +125,7 @@ struct RearCameraView: View {
         switch model.phase {
         case .intro: String(localized: "กล้องหลังบนจอ (BETA)")
         case .installing, .addingBlindSpot: isShowing ? String(localized: "ดูที่จอรถ") : String(localized: "กำลังติดตั้ง")
+        case .turningKey: String(localized: "ปิดแล้วเปิดกุญแจ")
         case .showing: String(localized: "ดูที่จอรถ")
         case .asking: String(localized: "เห็นภาพกล้องหลังไหม")
         case .askingBlindSpot: String(localized: "เห็นแถบข้างจอไหม")
@@ -139,6 +145,7 @@ struct RearCameraView: View {
         case .askingBlindSpot: String(localized: "เหลือง มีรถข้าง แดง รถมาเร็ว ช่วยเตือนเท่านั้น มองกระจกทุกครั้ง")
         case .installing, .showing:
             isShowing ? String(localized: "รอสักครู่ ภาพจะขึ้นกลางจอ") : String(localized: "เปิดกุญแจค้างไว้")
+        case .turningKey: model.wifiHint.isEmpty ? String(localized: "จอติดใหม่แล้วแอปทำต่อให้เอง") : model.wifiHint
         case .asking: String(localized: "ไม่แน่ใจ กดดูอีกครั้ง")
         case .installed: signal
         case .removing, .removingBlindSpot: String(localized: "เปิดกุญแจค้างไว้")
@@ -174,6 +181,9 @@ struct RearCameraView: View {
                 .padding(.top, 8)
         case .installing, .showing, .removing, .addingBlindSpot, .removingBlindSpot:
             Color.clear.frame(height: 52)   // keeps the words where they are
+        case .turningKey:
+            Button("ถอนกล้องหลัง") { model.remove() }
+                .buttonStyle(SetupSecondaryButtonStyle())
         case .asking:
             HStack(spacing: 12) {
                 Button("เห็น") { model.answer(seen: true) }

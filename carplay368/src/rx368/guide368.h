@@ -3,8 +3,9 @@
  *
  * The words are pictures the app drew in the rider's language, all in one file: a line
  * "G368 x y w h n", with their place on the screen and how many they are, then n pictures of w * h
- * bytes each, 0 for black to 255 for white. Without such a file nothing is ever shown, and a file
- * of an older app, with fewer pictures, only lacks the last ones.
+ * bytes each, 0 for black to 255 for white. The same again may follow for a smaller screen: the first
+ * that has its place inside CarPlay's area is taken. Without such a file nothing is ever shown, and a
+ * file of an older app, with fewer pictures, only lacks the last ones.
  *
  * They take the place CarPlay's own picture has later, and are noted in the same file
  * (LAYER_FILE), so at most one of the two may be on. */

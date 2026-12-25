@@ -3,7 +3,7 @@ import XCTest
 
 final class BikeReadingTests: XCTestCase {
     /// The line zt_keyd 3 sent in the emulator with the simulated MCU's values.
-    private let line = "DATA odo=123460 trip=4295 range=250 fuel=6 temp=4 volt=143 miles=0 tpf=230 ttf=82 tpr=250 ttr=85 svc=3000 alt=-12"
+    private let line = "DATA odo=123460 trip=4295 range=250 fuel=6 temp=4 volt=143 miles=0 tpf=230 ttf=82 tpr=250 ttr=85 svc=15000 alt=-12"
 
     func testDataLineIsParsed() throws {
         guard case let .data(fields)? = DashKeyMessage(line: line) else { return XCTFail("not a DATA line") }
@@ -16,7 +16,7 @@ final class BikeReadingTests: XCTestCase {
         XCTAssertEqual(reading.coolantBars, 4)
         XCTAssertEqual(reading.batteryVolts, 14.3)
         XCTAssertEqual(reading.dashInMiles, false)
-        XCTAssertEqual(reading.serviceKm, 3000)
+        XCTAssertEqual(reading.serviceKm, 2654)   // due at 15,000 km, now at 12,346
         XCTAssertEqual(reading.altitude, -12)
         XCTAssertEqual(reading.front, TyreReading(kPa: 230, celsius: 32, seen: date))
         XCTAssertEqual(reading.rear, TyreReading(kPa: 250, celsius: 35, seen: date))
@@ -35,6 +35,20 @@ final class BikeReadingTests: XCTestCase {
         XCTAssertFalse(reading.hasTyres)
         XCTAssertNil(DashKeyMessage(line: "DATA"))
         XCTAssertNil(DashKeyMessage(line: "DATA odo"))
+    }
+
+    /// As the dash counts it: due at an odometer reading, and nothing for 0 or 0xFFFE.
+    func testServiceDistanceIsWhatIsLeft() throws {
+        func left(_ line: String) throws -> Int? {
+            guard case let .data(fields)? = DashKeyMessage(line: line) else { throw XCTSkip("not a DATA line") }
+            return BikeReading(fields: fields).serviceKm
+        }
+        XCTAssertEqual(try left("DATA odo=59995 svc=6000"), 1)
+        XCTAssertEqual(try left("DATA odo=61200 svc=6000"), -120)
+        XCTAssertEqual(try left("DATA odo=700005 svc=74000"), 4000)
+        XCTAssertNil(try left("DATA odo=61200 svc=0"))
+        XCTAssertNil(try left("DATA odo=61200 svc=65534"))
+        XCTAssertNil(try left("DATA svc=6000"))
     }
 
     func testTyreStatusAgainstTheRecommendedPressure() {

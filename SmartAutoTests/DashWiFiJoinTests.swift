@@ -4,6 +4,16 @@ import XCTest
 final class DashWiFiJoinTests: XCTestCase {
     private let bike = "ZT_TEST01"
 
+    /// A copy re-signed without the entitlement can't join; one without a profile is TestFlight's.
+    func testJoiningNeedsTheEntitlementInTheProfile() {
+        let key = "<key>com.apple.developer.networking.HotspotConfiguration</key><true/>"
+        XCTAssertTrue(DashWiFi.allowsJoining(profile: nil))
+        XCTAssertTrue(DashWiFi.allowsJoining(profile: Data([0x30, 0x82, 0xFF]) + Data(key.utf8)))
+        XCTAssertTrue(DashWiFi.allowsJoining(profile: Data(key.replacingOccurrences(of: "<true/>", with: "\n\t<true />").utf8)))
+        XCTAssertFalse(DashWiFi.allowsJoining(profile: Data(key.replacingOccurrences(of: "<true/>", with: "<false/>").utf8)))
+        XCTAssertFalse(DashWiFi.allowsJoining(profile: Data("<key>application-identifier</key>".utf8)))
+    }
+
     func testAlreadyConnectedNeedsNoHotspotRequest() {
         var join = DashWiFiJoin(target: bike)
         XCTAssertEqual(join.update(ssid: bike, hasAddress: true, elapsed: .zero, pending: false), .ready(bike))

@@ -43,7 +43,7 @@ targets:
         type: folder
         buildPhase: resources
       # CarPlay on the dash (carplay368/, AGPL-3.0): the build the app installs there, DashCarPlay.build.
-      - path: carplay368/payload/5
+      - path: carplay368/payload/6
         type: folder
         buildPhase: resources
       - path: carplay368/NOTICE.md

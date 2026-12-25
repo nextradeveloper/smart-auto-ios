@@ -7,6 +7,7 @@
 #define PIXELS368_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct yuv_picture {
@@ -18,5 +19,11 @@ struct yuv_picture {
 };
 
 void pixels_bgra(uint8_t *out, int out_stride, const struct yuv_picture *);
+
+/* The same picture at another size, for a dash whose screen is smaller than the picture the iPhone is
+ * asked for. Every sample is mixed from the four around its place. Its samples go to `room`. */
+enum { PIXELS_WIDEST = 1920 };
+size_t pixels_room(int width, int height);
+struct yuv_picture pixels_resized(uint8_t *room, int width, int height, const struct yuv_picture *);
 
 #endif

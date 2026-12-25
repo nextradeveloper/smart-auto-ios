@@ -11,6 +11,13 @@ enum RearCamera {
     private static let installedKey = "rearCameraInstalled"
     private static let sumsKey = "rearCameraSums"
     private static let blindSpotKey = "blindSpotInstalled"
+    private static let waitsForKeyKey = "rearCameraWaitsForKey"
+
+    /// The files are on the dash, but its camera program takes them at its next start: the rider is to turn the key.
+    static var waitsForKey: Bool {
+        get { UserDefaults.standard.bool(forKey: waitsForKeyKey) }
+        set { UserDefaults.standard.set(newValue, forKey: waitsForKeyKey) }
+    }
 
     /// Whether the rider has the blind-spot warning. It goes with the camera, and comes back with its update.
     static var hasBlindSpot: Bool {
@@ -27,6 +34,7 @@ enum RearCamera {
     static func note(installed: Bool) {
         UserDefaults.standard.set(installed, forKey: installedKey)
         UserDefaults.standard.set(installed ? sums : nil, forKey: sumsKey)
+        waitsForKey = false
     }
 
     /// The md5.txt of this app's files.
@@ -72,14 +80,15 @@ enum RearCamera {
     }
 }
 
-/// Drives ztcam_setup.sh on the dash. One press installs the camera and shows it for 8 s, then one
-/// question: a picture the rider did not see is taken off again. The script itself puts the dash
-/// back as it was when a step fails. Whatever goes wrong, the team can be told.
+/// Drives ztcam_setup.sh on the dash. One press installs the camera, the rider turns the key once, the
+/// picture shows for 8 s, then one question: a picture the rider did not see is taken off again. The
+/// script itself puts the dash back as it was when a step fails. Whatever goes wrong, the team can be told.
 @MainActor
 final class RearCameraSetup: ObservableObject {
     enum Phase: Hashable {
         case intro
-        case installing    // its last step shows the picture
+        case installing
+        case turningKey    // also when the page is opened again before that
         case asking        // did the rider see it?
         case addingBlindSpot   // its last step shows the tabs
         case askingBlindSpot
@@ -91,12 +100,15 @@ final class RearCameraSetup: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var phase: Phase = RearCamera.isInstalled && !RearCamera.isOutdated ? .installed : .intro
+    @Published private(set) var phase: Phase =
+        !RearCamera.isInstalled || RearCamera.isOutdated ? .intro : RearCamera.waitsForKey ? .turningKey : .installed
     @Published private(set) var steps: [HandlebarKeysSetup.Step] = []
     @Published private(set) var progress: Double = 0
     @Published private(set) var report: HandlebarKeysSetup.PortCheck = .idle
     /// The turn signal as the dash reports it now, while the page of an installed camera is open.
     @Published private(set) var turn: TurnSignal?
+    /// What the rider has to do about the Wi-Fi while the app waits for the key.
+    @Published private(set) var wifiHint = ""
 
     /// What the script said last, and what happened on this page, for the report.
     private var output = ""
@@ -105,6 +117,7 @@ final class RearCameraSetup: ObservableObject {
     private var packed: URL?
     private var retry: (() -> Void)?
     private var signals: DashKeyClient?
+    private var waiting: Task<Void, Never>?
 
     nonisolated init() {}
 
@@ -125,6 +138,10 @@ final class RearCameraSetup: ObservableObject {
 
     func open(wantsBlindSpot: Bool = false) {
         self.wantsBlindSpot = wantsBlindSpot && !hasBlindSpot
+        if phase == .turningKey {
+            steps = Self.firstPictureSteps
+            return waitForKey()
+        }
         guard phase == .installed else { return }
         if goOnToBlindSpot() { return }
         listen()
@@ -135,6 +152,8 @@ final class RearCameraSetup: ObservableObject {
     }
 
     func close() {
+        waiting?.cancel()
+        waiting = nil
         signals?.stop()
         signals = nil
     }
@@ -143,12 +162,14 @@ final class RearCameraSetup: ObservableObject {
 
     // MARK: Install, show, remove
 
+    private static var firstPictureSteps: [HandlebarKeysSetup.Step] {
+        [step("key", String(localized: "ปิดแล้วเปิดกุญแจ")), step("show", String(localized: "แสดงภาพ 8 วินาที"))]
+            + (RearCamera.hasBlindSpot ? [step("tabs", String(localized: "แสดงแถบเตือนมุมอับ"))] : [])
+    }
+
     func install() {
-        let withBlindSpot = RearCamera.hasBlindSpot
-        begin(.installing, retry: { [weak self] in self?.install() }, steps: [
-            Self.step("upload", String(localized: "ส่งไฟล์ไปที่จอ")),
-            Self.step("show", String(localized: "แสดงภาพ 8 วินาที")),
-        ] + (withBlindSpot ? [Self.step("tabs", String(localized: "แสดงแถบเตือนมุมอับ"))] : []))
+        begin(.installing, retry: { [weak self] in self?.install() },
+              steps: [Self.step("upload", String(localized: "ส่งไฟล์ไปที่จอ"))] + Self.firstPictureSteps)
         Task {
             do {
                 let files = try RearCamera.files()
@@ -166,20 +187,86 @@ final class RearCameraSetup: ObservableObject {
                 progress = 0.4
                 try await upload(files, with: shell)
                 progress = 0.7
-                try await runScript("install", with: shell)
+                let turnsKey = try await runInstall(with: shell)
                 RearCamera.note(installed: true)
-                if withBlindSpot {
-                    do {
-                        try await addTabs(with: shell, dash: try await offMain { try BlindSpotShop.dashName(with: shell) })
-                    } catch let refusal as BlindSpotShop.Refusal where refusal.code == "NO_LICENCE" {
-                        _ = try await offMain { try Self.run("noblind", with: shell) }
-                        setBlindSpot(false)
-                    }
-                }
+                RearCamera.waitsForKey = turnsKey
+                if turnsKey { return waitForKey() }
+                try await bringBackBlindSpot(with: shell)
                 arrive(.asking)
             } catch {
                 fail(error)
             }
+        }
+    }
+
+    /// Looks again and again whether the dash has been started since the install, then goes on by itself.
+    private func waitForKey() {
+        phase = .turningKey
+        progress = 0.7
+        wifiHint = ""
+        mark("key", .running)
+        waiting?.cancel()
+        waiting = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if Task.isCancelled { return }
+                do {
+                    try await DashNetwork.shared.reach()
+                    let turned = try await HandlebarKeysSetup.offMain { try Self.keyWasTurned() }
+                    guard !Task.isCancelled, let self else { return }
+                    self.wifiHint = ""
+                    if turned { return self.seeFirstPicture() }
+                } catch {   // the dash is off, or starting
+                    guard !Task.isCancelled else { return }
+                    if !DashWiFi.canJoin { self?.wifiHint = error.localizedDescription }
+                }
+            }
+        }
+    }
+
+    private nonisolated static func keyWasTurned() throws -> Bool {
+        let shell = try HandlebarKeysSetup.connectToDash()
+        defer { shell.close() }
+        return try !shell.sh("[ \"$(cat /etc/zt_cam.first 2> /dev/null)\" = \"$(cat /proc/sys/kernel/random/boot_id)\" ] && echo same; true")
+            .contains("same")
+    }
+
+    private func seeFirstPicture() {
+        waiting = nil
+        phase = .showing
+        retry = { [weak self] in
+            guard let self else { return }
+            self.report = .idle
+            self.packed = nil
+            self.seeFirstPicture()
+        }
+        note("key turned")
+        mark("key", .done)
+        mark("show", .waiting)
+        Task {
+            do {
+                let shell = try await perform("connect") { try HandlebarKeysSetup.connectToDash() }
+                defer { shell.close() }
+                progress = 0.8
+                try await offMain { try Self.sendScript(with: shell) }
+                try await runScript("show", with: shell)
+                RearCamera.waitsForKey = false
+                try await bringBackBlindSpot(with: shell)
+                arrive(.asking)
+            } catch {
+                fail(error)
+            }
+        }
+    }
+
+    /// One who had the blind-spot warning has it again after an update of the camera.
+    private func bringBackBlindSpot(with shell: ClusterShell) async throws {
+        guard RearCamera.hasBlindSpot else { return }
+        do {
+            try await addTabs(with: shell, dash: try await offMain { try BlindSpotShop.dashName(with: shell) })
+        } catch let refusal as BlindSpotShop.Refusal where refusal.code == "NO_LICENCE" {
+            _ = try await offMain { try Self.run("noblind", with: shell) }
+            setBlindSpot(false)
         }
     }
 
@@ -357,7 +444,24 @@ final class RearCameraSetup: ObservableObject {
         RearCamera.hasBlindSpot = false
     }
 
-    /// `install` and `show` end with the picture. When it did not come, this says why.
+    /// Whether the rider has to turn the key. When these files are in use on the dash already, the picture was shown.
+    private func runInstall(with shell: ClusterShell) async throws -> Bool {
+        output = try await offMain {
+            try shell.run("sh \(RearCamera.script) install; rm -rf \(RearCamera.directory)", timeout: 120).output
+        }
+        let verdict = HandlebarKeysSetup.verdict(output)
+        if verdict == "OK key" { return true }
+        guard verdict == "OK install" else {
+            EventLog.record("DASH", "Rear camera: \(verdict)")
+            mark("key", .failed)
+            throw SetupError(RearCamera.advice(for: verdict))
+        }
+        mark("key", .done)
+        mark("show", .done)
+        return false
+    }
+
+    /// `show` ends with the picture. When it did not come, this says why.
     private func runScript(_ command: String, with shell: ClusterShell) async throws {
         mark("show", .running)
         do {
@@ -367,7 +471,12 @@ final class RearCameraSetup: ObservableObject {
             let verdict = HandlebarKeysSetup.verdict(output)
             guard verdict != "OK \(command)" else { return mark("show", .done) }
             EventLog.record("DASH", "Rear camera: \(verdict)")
-            guard command == "show", verdict == "FAIL nohook" else { throw SetupError(RearCamera.advice(for: verdict)) }
+            if RearCamera.waitsForKey, verdict.hasPrefix("FAIL"), verdict != "FAIL key" {   // at the first picture the script takes everything away again
+                RearCamera.note(installed: false)
+                retry = { [weak self] in self?.install() }
+                throw SetupError(RearCamera.advice(for: verdict))
+            }
+            guard verdict == "FAIL nohook" else { throw SetupError(RearCamera.advice(for: verdict)) }
             throw gone()
         } catch {
             mark("show", .failed)

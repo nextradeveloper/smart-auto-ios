@@ -9,7 +9,7 @@ enum DashCarPlay {
     private static let buildKey = "dashCarPlayBuild"
 
     /// The folder of carplay368/payload that is in the app (project.yml).
-    static let build = "5"
+    static let build = "6"
 
     /// The build on the dash, nil when there is none.
     static var installedBuild: String? {
@@ -150,18 +150,27 @@ enum DashCarPlayGuide {
          String(localized: "ปิดแล้วเปิด iPhone ใหม่หนึ่งครั้ง")]
     }
 
-    /// On the dash's screen of 1280 × 720: over the lines under the page's QR code, which tell the
-    /// rider to scan it with another app.
-    static let place = (x: 210, y: 384, width: 860, height: 140)
+    struct Place {
+        let x, y, width, height: Int
+        let name, words: (size: CGFloat, centre: CGFloat)
+    }
+
+    /// Over the lines under the page's QR code, which tell the rider to scan it with another app: on a
+    /// screen of 1280 × 720, and on the 368K's of 1024 × 600. rx368 takes the first that fits its screen.
+    static let places = [Place(x: 210, y: 384, width: 860, height: 140, name: (30, 34), words: (48, 92)),
+                         Place(x: 82, y: 380, width: 860, height: 86, name: (20, 16), words: (38, 55))]
 
     static func file() throws -> Data {
-        var data = Data("G368 \(place.x) \(place.y) \(place.width) \(place.height) \(messages.count)\n".utf8)
-        for message in messages { data.append(try picture(of: message)) }
+        var data = Data()
+        for place in places {
+            data.append(Data("G368 \(place.x) \(place.y) \(place.width) \(place.height) \(messages.count)\n".utf8))
+            for message in messages { data.append(try picture(of: message, at: place)) }
+        }
         return try gzip(data)
     }
 
     /// White on black, one byte a pixel, from the top left.
-    static func picture(of message: String) throws -> Data {
+    static func picture(of message: String, at place: Place) throws -> Data {
         let size = CGSize(width: place.width, height: place.height)
         guard let context = CGContext(data: nil, width: place.width, height: place.height, bitsPerComponent: 8,
                                       bytesPerRow: place.width, space: CGColorSpaceCreateDeviceGray(),
@@ -171,8 +180,8 @@ enum DashCarPlayGuide {
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
         UIGraphicsPushContext(context)
-        draw("CarPlay", size: 30, gray: 0.65, centre: 34, in: size)
-        draw(message, size: 48, gray: 1, centre: 92, in: size)
+        draw("CarPlay", size: place.name.size, gray: 0.65, centre: place.name.centre, in: size)
+        draw(message, size: place.words.size, gray: 1, centre: place.words.centre, in: size)
         UIGraphicsPopContext()
         guard let pixels = context.data else { throw CocoaError(.fileWriteUnknown) }
         return Data(bytes: pixels, count: place.width * place.height)

@@ -72,6 +72,7 @@ struct DashTabView: View {
             if !isClosed {
                 Button(carPlayAction) { showsCarPlay = true }
                     .buttonStyle(VehicleActionStyle(secondary: installed && !outdated))
+                if installed { DashAudioOutput() }
             }
         }
         .padding(.vertical, 4)

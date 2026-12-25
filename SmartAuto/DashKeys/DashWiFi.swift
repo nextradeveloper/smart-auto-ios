@@ -76,6 +76,24 @@ enum DashWiFi {
         return isDash(current)
     }
 
+    /// Whether iOS lets this copy of the app join a Wi-Fi. A copy re-signed from the IPA may have lost
+    /// the Hotspot Configuration entitlement. Without an embedded profile let iOS handle the request.
+    static let canJoin = allowsJoining(profile: Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+        .flatMap { try? Data(contentsOf: $0) })
+
+    /// A hint for the join UI. iOS enforces the actual entitlement.
+    static func allowsJoining(profile: Data?) -> Bool {
+        guard let profile else { return true }
+        let key = Data("<key>com.apple.developer.networking.HotspotConfiguration</key>".utf8)
+        guard let entry = profile.range(of: key) else { return false }
+        let value = profile[entry.upperBound...].drop { [9, 10, 13, 32].contains($0) }
+        return value.starts(with: "<true/>".utf8) || value.starts(with: "<true />".utf8)
+    }
+
+    static func joinYourself(_ label: String) -> ZontesError {
+        .message(String(localized: "แอปที่ลงเองต่อ Wi-Fi แทนไม่ได้ เปิดตั้งค่า › Wi-Fi แล้วเลือก \(String(describing: label)) รหัส \(String(describing: defaultPassword)) ถ้าไม่เคยเปลี่ยน"))
+    }
+
     enum JoinProgress: Equatable {
         case connecting, waitingForAddress, retrying
     }
@@ -115,7 +133,7 @@ enum DashWiFi {
             NEHotspotConfigurationManager.shared.apply(configuration) { [weak self] error in
                 Task { @MainActor in
                     if let error { self?.result = .failure(error) }
-                    else { self?.result = .success(()) }
+                    else { self?.result = .success(Void()) }
                 }
             }
         }
@@ -130,6 +148,8 @@ enum DashWiFi {
                 case .userDenied: throw ZontesError.message(String(localized: "ยังไม่ได้อนุญาตให้แอปต่อ Wi-Fi ของรถ กดอีกครั้งแล้วเลือก \"เข้าร่วม\""))
                 case .invalidWPAPassphrase, .invalid:
                     throw ZontesError.message(String(localized: "รหัส Wi-Fi ของรถไม่ถูกต้อง ตรวจรหัสอีกครั้ง"))
+                case .internal where Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") != nil:
+                    throw DashWiFi.joinYourself(label)
                 default: throw ZontesError.message(String(localized: "ต่อ \(String(describing: label)) ไม่ได้ (\(String(describing: error.code))) ตรวจว่าจอรถเปิดอยู่แล้วลองใหม่"))
                 }
             }
@@ -163,6 +183,7 @@ enum DashWiFi {
             }
             switch join.update(ssid: current, hasAddress: address != nil, elapsed: elapsed, pending: request != nil) {
             case .request(let name):
+                guard canJoin else { throw joinYourself(label) }
                 request = Request(ssid: name, password: password)
             case .waitingForNetwork:
                 if offeredRejoin, rejoin != nil {
@@ -172,11 +193,12 @@ enum DashWiFi {
                 show(.connecting)
             case .waitingForAddress:
                 if stage == .connecting {
-                    EventLog.record("DASH", "Wi-Fi join: on \(current ?? label) after \(elapsed); waiting for its address.")
+                    EventLog.record("DASH", "Wi-Fi join: associated after \(elapsed), waiting for an address.")
                     show(.waitingForAddress)
                 }
             case .retry(let name):
-                EventLog.record("DASH", "Wi-Fi join: requesting \(name) again after \(elapsed) without a usable address.")
+                guard canJoin else { throw joinYourself(label) }
+                EventLog.record("DASH", "Wi-Fi join: trying again after \(elapsed) without a usable address.")
                 show(.retrying)
                 if !offeredRejoin, let ssid, WiFiCredentials.password(for: ssid) == password {
                     rejoin = Rejoin(ssid: ssid)
@@ -194,7 +216,7 @@ enum DashWiFi {
                     // replacement immediately, with no suspension point after removal.
                     rejoin = nil
                     offerRejoin(nil)
-                    EventLog.record("DASH", "Wi-Fi join: rider requested a fresh configuration for \(confirmed.ssid).")
+                    EventLog.record("DASH", "Wi-Fi join: rider requested a fresh configuration.")
                     NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: confirmed.ssid)
                     request = Request(ssid: confirmed.ssid, password: password)
                     began = .now
@@ -205,7 +227,7 @@ enum DashWiFi {
                 EventLog.record("DASH", "Wi-Fi join: address from the dash after \(elapsed).")
                 return name
             case .timedOut:
-                EventLog.record("DASH", "Wi-Fi join: gave up after \(elapsed) (\(current ?? "no Wi-Fi")).")
+                EventLog.record("DASH", "Wi-Fi join: gave up after \(elapsed) (\(current == nil ? "no Wi-Fi" : "associated")).")
                 if join.matchedSSID != nil {
                     throw ZontesError.message(String(localized: "จอรถยังไม่แจก IP ให้ iPhone ปิดกุญแจรถสักครู่แล้วเปิดใหม่"))
                 }
