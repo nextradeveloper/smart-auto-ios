@@ -39,6 +39,8 @@ private struct MainShellView: View {
     /// The tab bar's top edge above the bottom of the screen: 83 on an iPhone with a home
     /// indicator, less on one with a home button.
     @State private var tabBarTop: CGFloat = 83
+    /// iOS 26: the system's bar is invisible and GlassTabBar stands in its place.
+    @State private var drawsTabBar = false
     @StateObject private var bluetooth = VehicleBluetoothMonitor.shared
     @StateObject private var ride = RideSession()
     @StateObject private var parking = ParkingSpotTracker()
@@ -54,6 +56,11 @@ private struct MainShellView: View {
                 // before tabItem: after it, the tab loses its icon and name
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { inset in
                     if (49...100).contains(inset) { tabBarTop = inset }   // more is the keyboard
+                }
+                .background {
+                    if #available(iOS 26, *) {
+                        SystemTabBarHider(selection: selection, isHidden: $drawsTabBar)
+                    }
                 }
                 .tabItem { TabIcon.vehicle; Text("รถ") }
                 .tag(0)
@@ -86,7 +93,21 @@ private struct MainShellView: View {
                 .tabItem { TabIcon.account; Text("บัญชี") }
                 .tag(3)
         }
-        // Measured from the bottom of the screen, so it stays with the bar when the keyboard comes up.
+        // Both measured from the bottom of the screen, so they stay down when the keyboard comes up.
+        .overlay {
+            if #available(iOS 26, *), drawsTabBar {
+                GlassTabBar(items: [
+                    GlassTabBar.Item(id: 0, icon: TabIcon.vehicle, title: "รถ"),
+                    GlassTabBar.Item(id: 1, icon: TabIcon.dash, title: "จอรถ"),
+                    nil,
+                    GlassTabBar.Item(id: 2, icon: TabIcon.service, title: "ดูแลรถ"),
+                    GlassTabBar.Item(id: 3, icon: TabIcon.account, title: "บัญชี"),
+                ], selection: $selection)
+                .padding(.bottom, tabBarTop - GlassTabBar.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea()
+            }
+        }
         .overlay {
             ShopTabButton(isSelected: selection == Self.shopTab) { selection = Self.shopTab }
                 .padding(.bottom, tabBarTop + ShopTabButton.raise - ShopTabButton.diameter)
