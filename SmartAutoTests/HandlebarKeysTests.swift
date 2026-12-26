@@ -1,4 +1,5 @@
 import CryptoKit
+import Network
 import UIKit
 import XCTest
 @testable import SmartAuto
@@ -478,6 +479,51 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertTrue(settings().contains("key=SET DOUBLE home"))
     }
 
+    // MARK: The Lock Screen's remote
+
+    /// It takes the names of buttons the bike does not have; the rider's own keep what they do.
+    func testRemoteLeavesTheRidersButtonsAlone() throws {
+        let defaults = try emptyDefaults()
+        var ways = JoystickWays()
+        for (signal, way) in JoystickWays.asked.enumerated() { XCTAssertTrue(ways.learn(way, signal: signal + 1)) }
+        for hasJoystick in [false, true] {
+            func settings(remote: Bool) -> [String] {
+                String(decoding: DashCarPlay.settings(ways: ways, defaults: defaults, remote: remote, hasJoystick: hasJoystick),
+                       as: UTF8.self).components(separatedBy: "\n").filter { $0.hasPrefix("key=") }
+            }
+            let names = hasJoystick ? ["MOD", "SET", "BACK"] : ["J1", "J2", "J3"]
+            func isRemotes(_ line: String) -> Bool { names.contains { line.hasPrefix("key=\($0) ") } }
+            XCTAssertEqual(settings(remote: true).filter { !isRemotes($0) }, settings(remote: false).filter { !isRemotes($0) })
+            XCTAssertEqual(settings(remote: true).filter(isRemotes), [
+                "key=\(names[0]) SHORT select", "key=\(names[0]) LONG previous",
+                "key=\(names[1]) SHORT next", "key=\(names[1]) LONG back",
+                "key=\(names[2]) SHORT home", "key=\(names[2]) LONG siri",
+                "key=\(names[0]) DOUBLE none", "key=\(names[1]) DOUBLE none", "key=\(names[2]) DOUBLE none",
+            ])
+        }
+        XCTAssertEqual(DashRemoteKeys.press(.siri, hasJoystick: false), "J3 LONG")
+        XCTAssertEqual(DashRemoteKeys.press(.select, hasJoystick: true), "MOD SHORT")
+    }
+
+    func testRemotePress() async throws {
+        func press(_ hello: String, takes: Bool = true) async throws -> (note: DashRemoteNote, heard: String) {
+            let dash = try FakeKeyd(hello: hello, takes: takes)
+            let port = try await dash.start()
+            let note = await DashRemoteKeys.send("J1 SHORT", host: "127.0.0.1", port: port, within: 2)
+            return (note, dash.heard)
+        }
+        var result = try await press("ZTKEYD 11\nPROFILES 4\nSTATUS ready\nMODE 4\n")
+        XCTAssertEqual(result.note, .ready)
+        XCTAssertEqual(result.heard, "PRESS J1 SHORT\n")
+        result = try await press("ZTKEYD 11\nPROFILES 4\nSTATUS ready\nMODE 1\n")
+        XCTAssertEqual(result.note, .openPage)
+        result = try await press("ZTKEYD 10\nPROFILES 4\nSTATUS ready\nMODE 4\n")
+        XCTAssertEqual(result.note, .outdated)
+        XCTAssertEqual(result.heard, "")
+        result = try await press("ZTKEYD 11\n", takes: false)
+        XCTAssertEqual(result.note, .offline)
+    }
+
     func testOnlyThe150XHasNoCamera() {
         XCTAssertEqual(DashModel.bundled.filter { !$0.hasCamera }.map(\.id), ["150X"])
     }
@@ -542,5 +588,59 @@ final class HandlebarKeysTests: XCTestCase {
         XCTAssertTrue(HandlebarKeysSetup.worthRetrying(.network(nil)))
         XCTAssertFalse(HandlebarKeysSetup.worthRetrying(.localNetworkDenied))
         XCTAssertFalse(HandlebarKeysSetup.worthRetrying(.passwordProtected))
+    }
+}
+
+/// zt_keyd as a phone sees it: says hello, and repeats a press to who asked for it.
+private final class FakeKeyd: @unchecked Sendable {
+    private let hello: String, takes: Bool
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "fake-keyd")
+    private var connection: NWConnection?
+    private var received = ""
+
+    init(hello: String, takes: Bool) throws {
+        self.hello = hello
+        self.takes = takes
+        listener = try NWListener(using: .tcp)
+    }
+
+    deinit { listener.cancel() }
+
+    var heard: String { queue.sync { received } }
+
+    func start() async throws -> UInt16 {
+        let ready = AsyncThrowingStream<UInt16, Error> { stream in
+            listener.newConnectionHandler = { [weak self] in self?.take($0) }
+            listener.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .ready: stream.yield(self?.listener.port?.rawValue ?? 0)
+                case let .failed(error): stream.finish(throwing: error)
+                default: break
+                }
+            }
+            listener.start(queue: queue)
+        }
+        for try await port in ready { return port }
+        throw URLError(.cannotConnectToHost)
+    }
+
+    private func take(_ connection: NWConnection) {
+        self.connection = connection
+        connection.start(queue: queue)
+        connection.send(content: Data(hello.utf8), completion: .idempotent)
+        read(connection)
+    }
+
+    private func read(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, isComplete, error in
+            guard let self, let data, !data.isEmpty else { return }
+            let text = String(decoding: data, as: UTF8.self)
+            received += text
+            if takes, text.hasPrefix("PRESS ") {
+                connection.send(content: Data(("KEY " + text.dropFirst(6)).utf8), completion: .idempotent)
+            }
+            if !isComplete, error == nil { read(connection) }
+        }
     }
 }

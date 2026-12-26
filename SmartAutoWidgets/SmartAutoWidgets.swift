@@ -7,6 +7,7 @@ struct SmartAutoWidgets: WidgetBundle {
     var body: some Widget {
         VehicleWidget()
         CarPlayRemoteWidget()
+        DashRemoteWidget()
         SeatControl()
         LockControl()
         UnlockControl()

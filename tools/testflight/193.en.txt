@@ -1,0 +1,16 @@
+Smart Auto 193 • CarPlay remote on the Lock Screen (BETA)
+
+What's new
+• Control CarPlay on the dash from your iPhone's Lock Screen: previous, select, next, back, home and Siri. Your handlebar buttons keep working as you set them. (Needs iOS 18 or later and CarPlay installed on the dash.)
+
+How to turn it on
+1. Turn the key on, go to Dash and switch on "Lock Screen remote". Wait until it finishes; the CarPlay picture goes away for a moment.
+2. From then on, open the app once after key-on and the remote appears by itself.
+
+What to test
+1. With CarPlay showing on the dash, lock the iPhone and press all 6 buttons. Does the dash do what each one says?
+2. Do the handlebar buttons still work as before?
+
+This build is not yet confirmed on a real bike. Test only while parked.
+
+If something looks wrong, use Send report while the ignition is on, or TestFlight feedback with your bike model and year, iPhone model and iOS version.

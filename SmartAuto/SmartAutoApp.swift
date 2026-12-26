@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         // Siri, Shortcuts, widgets and Control Center send their actions through the app.
         VehicleRemote.install()
+        if #available(iOS 18.0, *) { DashRemote.install() }
         return true
     }
 
