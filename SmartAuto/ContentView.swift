@@ -1123,6 +1123,8 @@ private struct AccountView: View {
     @AppStorage(VehicleAlerts.lowBatteryKey) private var lowBatteryAlert = true
     @ObservedObject private var privacyLock = PrivacyLock.shared
     @State private var showsDashFiles = false
+    @State private var showsOtaProbe = false
+    @State private var probeTaps = 0
 
     var body: some View {
         NavigationStack {
@@ -1213,12 +1215,18 @@ private struct AccountView: View {
                                          : String(localized: "ไม่บันทึกรหัสผ่าน · ลบเซสชันเมื่อออกจากระบบ"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            probeTaps += 1
+                            if probeTaps >= 7 { probeTaps = 0; showsOtaProbe = true }
+                        }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
             }
             .background(AppTheme.vehicleBackdrop.ignoresSafeArea())
             .navigationTitle("บัญชี")
+            .sheet(isPresented: $showsOtaProbe) { DashOtaProbeView() }
         }
     }
 

@@ -1,0 +1,7 @@
+Smart Auto 191 • Internal tool for checking the dash connection (BETA)
+
+No new features for everyday use in this build. It adds an internal tool for the team to check the dash's connection channel; the tool only connects to check and writes or changes nothing on the dash.
+
+This build passed tests on a simulator and is not yet confirmed on a real bike. Test only while parked. If a picture covers the speed or a warning light, remove it before riding.
+
+If something looks wrong, use Send report while the ignition is on, or TestFlight feedback with your bike model and year, iPhone model and iOS version.
