@@ -1,16 +1,18 @@
-Smart Auto 194 • CarPlay remote on the Lock Screen (BETA)
+Smart Auto 194 • CarPlay remote on the Lock Screen, and dash updates in the app (BETA)
 
 What's new
-• Control CarPlay on the dash from your iPhone's Lock Screen: previous, select, next, back, home and Siri. Your handlebar buttons keep working as you set them. (Needs iOS 18 or later and CarPlay installed on the dash.)
+• Lock Screen remote: control CarPlay on the dash from your iPhone's Lock Screen: previous, select, next, back, home and Siri. Your handlebar buttons keep working as you set them. (iOS 18 or later, with CarPlay installed on the dash.)
+• Update dash files: Dash → Tools → Update dash files. New dash files no longer have to wait for a new app.
+• When a dash can't be set up, the app now says why, e.g. the dash locks out installs or its Wi-Fi has a password.
 
-How to turn it on
+How to turn the remote on
 1. Turn the key on, go to Dash and switch on "Lock Screen remote". Wait until it finishes; the CarPlay picture goes away for a moment.
 2. From then on, open the app once after key-on and the remote appears by itself.
 
 What to test
-1. With CarPlay showing on the dash, lock the iPhone and press all 6 buttons. Does the dash do what each one says?
-2. Do the handlebar buttons still work as before?
+1. With CarPlay showing on the dash, lock the iPhone and press all 6 buttons. Does the dash do what each one says? We especially want to hear from 368G ETC and 368E ETC riders.
+2. Do the handlebar buttons or joystick still work as before?
 
-This build is not yet confirmed on a real bike. Test only while parked.
+This build passed tests on a simulator. The remote is not yet confirmed on a real bike. Test only while parked.
 
 If something looks wrong, use Send report while the ignition is on, or TestFlight feedback with your bike model and year, iPhone model and iOS version.
