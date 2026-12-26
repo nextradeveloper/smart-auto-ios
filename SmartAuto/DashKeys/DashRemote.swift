@@ -33,7 +33,7 @@ enum DashRemoteKeys {
 
     /// Their lines in rx368's settings file. Pressed twice they stay two presses.
     static func settings(hasJoystick: Bool) -> [String] {
-        DashRemoteButton.allCases.map { "key=\(press($0, hasJoystick: hasJoystick)) \($0.rawValue)" }
+        DashRemoteButton.allCases.map { "key=\(press($0, hasJoystick: hasJoystick)) \($0.action)" }
             + names(hasJoystick: hasJoystick).map { "key=\($0) DOUBLE none" }
     }
 

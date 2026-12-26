@@ -3,14 +3,17 @@ import AppIntents
 import Foundation
 
 /// The remote on the Lock Screen for CarPlay on the dash (the one for CarPlay in the app is
-/// CarPlayRemoteIntent). The raw values are rx368's words for what a button does.
+/// CarPlayRemoteIntent). App Store Connect refuses an app whose intents have "Siri" in a name (90626).
 enum DashRemoteButton: String, CaseIterable, AppEnum {
-    case select, previous, next, back, home, siri
+    case select, previous, next, back, home, voice
+
+    /// rx368's word for what the button does.
+    var action: String { self == .voice ? "siri" : rawValue }
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "CarPlay"
     static var caseDisplayRepresentations: [Self: DisplayRepresentation] = [
         .select: "เลือก", .previous: "รายการก่อนหน้า", .next: "รายการถัดไป",
-        .back: "ย้อนกลับ", .home: "หน้าหลัก CarPlay", .siri: "Siri"
+        .back: "ย้อนกลับ", .home: "หน้าหลัก CarPlay", .voice: "สั่งด้วยเสียง"
     ]
 }
 

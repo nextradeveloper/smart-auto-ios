@@ -501,8 +501,17 @@ final class HandlebarKeysTests: XCTestCase {
                 "key=\(names[0]) DOUBLE none", "key=\(names[1]) DOUBLE none", "key=\(names[2]) DOUBLE none",
             ])
         }
-        XCTAssertEqual(DashRemoteKeys.press(.siri, hasJoystick: false), "J3 LONG")
+        XCTAssertEqual(DashRemoteKeys.press(.voice, hasJoystick: false), "J3 LONG")
         XCTAssertEqual(DashRemoteKeys.press(.select, hasJoystick: true), "MOD SHORT")
+    }
+
+    /// App Store Connect refused build 193 for it (90626).
+    func testRemoteButtonsAreNotNamedSiri() {
+        for button in DashRemoteButton.allCases {
+            let title = DashRemoteButton.caseDisplayRepresentations[button].map { String(localized: $0.title) } ?? ""
+            XCTAssertFalse(title.isEmpty, button.rawValue)
+            XCTAssertFalse((button.rawValue + title).lowercased().contains("siri"), button.rawValue)
+        }
     }
 
     func testRemotePress() async throws {
