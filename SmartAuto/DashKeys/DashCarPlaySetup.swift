@@ -38,6 +38,9 @@ final class DashCarPlaySetup: ObservableObject {
     private var watching: Task<Void, Never>?
     /// iOS's list of accessories opens by itself once; after that the rider has the button.
     private var hasOffered = false
+    /// The dash calls an iPhone that does not come: that one may have lost the pairing, and is to be chosen again.
+    @Published private(set) var callsInVain = false
+    private var looksWhileCalling = 0
     private var isChoosing = false
 
     nonisolated init() {}
@@ -307,6 +310,12 @@ final class DashCarPlaySetup: ObservableObject {
         case .openPage: isNewPhone = !knowsPhone
         default: break
         }
+        switch now {
+        case .calling: looksWhileCalling += 1
+        case nil, .problem: break
+        default: looksWhileCalling = 0
+        }
+        if callsInVain != (looksWhileCalling > 15) { callsInVain.toggle() }
         guard now != stage else { return }
         stage = now
         note("dash: \(now.map { "\($0)" } ?? "no answer")")

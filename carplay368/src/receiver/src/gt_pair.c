@@ -148,7 +148,8 @@ bool c703_gt_bt_lookup(void *context, const uint8_t peer[6], uint8_t key[C703_BT
 bool c703_gt_bt_save(void *context, const uint8_t peer[6], const uint8_t key[C703_BT_LINK_KEY_SIZE]) {
     struct c703_gt_pair *pair = context;
     if (sodium_memcmp(peer, pair->peer, 6) || sodium_is_zero(key, C703_BT_LINK_KEY_SIZE)) return false;
-    if (pair->record.have_bond) return !sodium_memcmp(key, pair->record.bond, C703_BT_LINK_KEY_SIZE);
+    if (pair->record.have_bond && !sodium_memcmp(key, pair->record.bond, C703_BT_LINK_KEY_SIZE)) return true;
+    /* Another key than before: the phone had lost the pairing, and its owner has agreed to a new one. */
     struct c703_gt_pair_record updated = pair->record;
     updated.have_bond = 1;
     memcpy(updated.bond, key, C703_BT_LINK_KEY_SIZE);

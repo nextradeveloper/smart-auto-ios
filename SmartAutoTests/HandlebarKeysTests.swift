@@ -185,6 +185,13 @@ final class HandlebarKeysTests: XCTestCase {
     func testReadsTheScriptsAnswers() {
         XCTAssertEqual(HandlebarKeysSetup.verdict("supported: Launcher pid 9, buttons byte 00\nOK check\n"), "OK check")
         XCTAssertEqual(HandlebarKeysSetup.verdict("FAIL no backup yet"), "FAIL no backup yet")
+        // What a 368G and a 368K said on 2026-12-25: the picture was on the dash, and the app said it was not.
+        let driver = "[   22.376694] AICWFDBG(LOGDEBUG)\trwnx_fill_station_info RSSI:-27 "
+        let said = ClusterShell.text(Data("\(driver)\r\r\n\(driver)\r\r\nOK show\r\n".utf8))
+        XCTAssertEqual(said, "\(driver)\n\(driver)\nOK show\n")
+        XCTAssertEqual(HandlebarKeysSetup.verdict(said), "OK show")
+        XCTAssertEqual(HandlebarKeysSetup.verdict("\(driver)\r\nOK show\n"), "OK show")
+        XCTAssertEqual(ClusterShell.text(Data("a\r\n\r\nb\rc".utf8).dropFirst()), "\n\nb\rc")
         let notes = HandlebarKeysSetup.notes(in: "note gone /etc/init.d/S50x\nnote changed /etc/init.d/S99ztguard\nOK remove\n")
         XCTAssertEqual(notes, [
             .init(kind: .gone, path: "/etc/init.d/S50x"),
@@ -477,12 +484,12 @@ final class HandlebarKeysTests: XCTestCase {
 
     // MARK: Shop
 
-    func testShopListsTheRidersModelFirstAndLeavesOutClosedDashes() {
+    func testShopListsEveryModelTheRidersFirst() {
         let own = DashModel.bundled.first { $0.id == "368K" }
         XCTAssertEqual(ShopCatalog.models(in: DashModel.bundled, own: own).map(\.id),
-                       ["368K", "368G", "368G ETC (2026)", "368E ETC", "368D"])
+                       ["368K", "368G", "368G ETC (2026)", "368E ETC", "368D", "703F", "350E", "350D", "150X"])
         let closed = DashModel.bundled.first { $0.id == "150X" }
-        XCTAssertEqual(ShopCatalog.models(in: DashModel.bundled, own: closed).first?.id, "368G")
+        XCTAssertEqual(ShopCatalog.models(in: DashModel.bundled, own: closed).first?.id, "150X")
     }
 
     func testShopSearchAndFilter() {

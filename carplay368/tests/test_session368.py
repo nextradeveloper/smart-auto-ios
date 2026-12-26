@@ -160,11 +160,11 @@ def part_first(d):
     time.sleep(1)
     check('nothing is sent to the chip before the page is open', not d.chip.seen, [hex(x) for x in d.chip.seen])
     d.keyd.mode(PAGE)
-    check('no phone paired: looks for one', wait(lambda: d.chip.seen.count(0x0401) > 1, 10) and stage() == 'SEARCH', (stage(), d.told()))
+    check('no phone paired: looks for one', wait(lambda: d.chip.seen.count(0x0401) > 1, 20) and stage() == 'SEARCH', (stage(), d.told()))
     check('and calls nobody: the phone\'s settings are closed, the headset is no phone', not d.calls(), [hex(x) for x in d.chip.seen])
     d.phone.owner_takes = 2
     d.phone.discoverable = d.other.discoverable = True       # the owner opens the Bluetooth settings; so does somebody farther away
-    check('they are open: asked to pair', wait(d.asked, 10) and wait(lambda: stage() == 'CONFIRM', 1), (stage(), d.told()))
+    check('they are open: asked to pair', wait(d.asked, 20) and wait(lambda: stage() == 'CONFIRM', 1), (stage(), d.told()))
     time.sleep(1)
     check('and the app is told so until the owner has answered', stage() == 'CONFIRM' and not os.path.exists(b.DATA + '/phone'), (stage(), d.told()))
     check('the phone names the dash', d.chip.name == 'ZONTES %s%s' % tuple(ph.DASH_MAC.split(':')[4:]), d.chip.name)
@@ -185,7 +185,7 @@ def part_first(d):
     check('only the phone and QR covered, rear ABS clear', b.outside_picture(s))
     check('the state says so', stage() == 'PICTURE' and f'PICTURE {clip.width} {clip.height}' in d.text(), (stage(), d.text()))
     check('Bluetooth is left to rest', wait(lambda: d.phone.said('bluetooth closed') == ['dash left'], 5), d.told())
-    check('the log: how strong the phone was, and that it came from the hotspot', 'PHONES 2, trying one at -55 dBm\n' in d.text() and
+    check('the log: how strong the phone was, and that it came from the hotspot', 'PHONES 2, trying one at -55 dBm, after ' in d.text() and
           re.search(r'VISITOR \d+, on the hotspot 1, known to hostapd 1\n', d.text()), d.text())
     whole = len(b.decoded(clip.width, clip.height))
     d.keyd.mode(1)
@@ -213,13 +213,14 @@ def part_called(d):
         d.start()
         d.keyd.mode(PAGE)
         check('looks for a phone, and can be found: ' + how, wait(lambda: stage() == 'SEARCH' and d.chip.offered() == d.chip.name and d.chip.name.startswith('ZONTES '), 10), (d.chip.scan, d.chip.extended))
-        if not how: check('nobody there: the search goes on without a fault', wait(lambda: d.chip.seen.count(0x0401) >= 3, 20) and 'SEARCH failed' not in d.text(), d.told())
+        if not how: check('nobody there: the search goes on without a fault', wait(lambda: d.chip.seen.count(0x0401) >= 3, 30) and 'SEARCH failed' not in d.text(), d.told())
         d.phone.chooses = True
         d.chip.look()
         if not check('chosen: a session, without the settings', d.another(air), d.told()): return
         check('asked to pair once, called by the phone alone', d.asked() == n + 1 and d.calls() == calls and 'PHONE calls' in d.text(),
               (d.asked() - n, d.calls() - calls, d.told()))
         check('the phone is kept', read(b.DATA + '/phone') == f'{ph.DASH_MAC} {d.phone.mac}\n')
+    check('every call answered, ready for the safest pairing', d.phone.said('dash answers')[-3:] == ['True'] * 3 and not d.phone.said('call lost'), d.told())
     d.phone.forgets_to_pair = d.phone.forgets_to_encrypt = False
     air = d.phone.air
     d.stop()
@@ -231,8 +232,67 @@ def part_called(d):
     d.phone.owner_agrees, d.phone.chooses = False, True
     d.start()
     d.keyd.mode(PAGE)
-    check('its owner says no: not kept, looks again', wait(lambda: d.asked() == n + 1, 15) and wait(lambda: stage() == 'SEARCH', 15) and not os.path.exists(b.DATA + '/phone'), (stage(), d.told()))
+    check('its owner says no: not kept, looks again', wait(lambda: d.asked() == n + 1, 20) and wait(lambda: stage() == 'SEARCH', 15) and not os.path.exists(b.DATA + '/phone'), (stage(), d.told()))
     d.phone.owner_agrees = True
+    d.stop()
+
+
+def part_visible(d):
+    """What riders met with build 7: the name came and went in the app's list, and a call was lost."""
+    d.forget()
+    d.phone.discoverable = d.other.discoverable = False
+    d.chip.search_takes = 3.84
+    n = len(d.chip.seen)
+    d.start()
+    d.keyd.mode(PAGE)
+    wait(lambda: d.chip.offered() and 0x0401 in d.chip.seen[n:], 10)
+    t, n = time.time(), len(d.chip.seen)
+    time.sleep(33)
+    since = d.chip.seen[n:]
+    check('the chip is set up once and not reset while the page is open', 0x0c03 not in since and since.count(0x0401) in (2, 3, 4), [hex(x) for x in since])
+    check('never away for as long as a phone calls', d.chip.deaf(t) < 4.5, (d.chip.deaf(t), d.chip.heard[-5:]))
+    check('listens often, on two channels', d.chip.fast == {0x0c1c: b'\0\1\x12\0', 0x0c1e: b'\0\2\x12\0', 0x0c43: b'\1', 0x0c47: b'\1'}, d.chip.fast)
+    d.keyd.mode(1)
+    check('page left in the middle of it: soon silent', wait(lambda: d.chip.seen[-1] == 0x0c03, 3) and not d.chip.offered(), [hex(x) for x in d.chip.seen[-3:]])
+    d.keyd.mode(PAGE)
+    check('and back again: at once there', wait(lambda: d.chip.offered(), 3), d.told())
+    air = d.phone.air
+    wait(lambda: d.chip.searching, 12)
+    d.phone.chooses = True
+    check('chosen in the middle of a search: a session', d.another(air), d.told())
+    d.forget()
+    d.chip.refuses = (0x0c1c, 0x0c1e, 0x0c43, 0x0c47, 0x0c7a)
+    d.phone.chooses, air = True, d.phone.air
+    d.start()
+    d.keyd.mode(PAGE)
+    check('a chip that cannot listen more often: works too', d.another(air), d.told())
+    d.chip.refuses, d.chip.search_takes = (), .5
+    d.stop()
+
+
+def part_forgotten(d):
+    """A pairing that only the dash kept: the phone never answers it, and its owner chooses the dash in the app."""
+    d.open()
+    d.stop()
+    d.phone.link_keys.clear()
+    d.phone.discoverable = False
+    n, air = d.asked(), d.phone.air
+    d.start()
+    d.keyd.mode(PAGE)
+    check('called in vain: then the dash can be found', wait(lambda: d.chip.offered(), 25), d.told())
+    d.other.chooses = True
+    d.chip.look()
+    time.sleep(1)
+    check('somebody else is not let in', 'PHONE calls' not in d.text() and not d.other.said('bluetooth connected')[1:], d.told())
+    d.chip.calling = None
+    wait(lambda: not d.chip.offered(), 10)
+    d.phone.chooses = True
+    check('chosen: asked to pair again, and a session', d.another(air) and d.asked() == n + 1 and 'PHONE calls again' in d.text(), d.told())
+    d.stop()
+    d.start()
+    d.keyd.mode(PAGE)
+    air = d.phone.air
+    check('the next start: nobody is asked', d.another(air) and d.asked() == n + 1, d.told())
     d.stop()
 
 
@@ -247,9 +307,18 @@ def part_choose(d):
     d.keyd.mode(PAGE)
     check('said no three times: said', wait(lambda: stage() == 'PAIRING_REFUSED', 60 * SCALE), (stage(), d.told()))
     check('the nearer was asked first, then the other, then the nearer again', order() == [d.phone.name, d.other.name, d.phone.name], order())
-    n = d.calls()
-    time.sleep(6)
-    check('and nobody is asked any more', d.calls() == n and d.chip.seen[-1] == 0x0c03, [hex(x) for x in d.chip.seen[-6:]])
+    n, since = d.calls(), len(d.chip.seen)
+    time.sleep(8)
+    check('and nobody is asked any more, but the dash takes a call', d.calls() == n and 0x0401 not in d.chip.seen[since:] and d.chip.offered() and
+          stage() == 'PAIRING_REFUSED', [hex(x) for x in d.chip.seen[-6:]])
+    d.phone.owner_agrees, d.phone.chooses, d.phone.discoverable, air = True, True, False, d.phone.air
+    d.chip.look()
+    check('its owner thinks again and chooses the dash: a session', d.another(air), d.told())
+    d.forget()
+    d.phone.discoverable, d.phone.owner_agrees = True, False
+    n = d.asked()
+    d.start()
+    check('no three times again', wait(lambda: stage() == 'PAIRING_REFUSED', 60 * SCALE), (stage(), d.told()))
     d.phone.discoverable, d.other.owner_agrees, d.other.is_iphone = False, True, False
     d.pages()
     check('page opened again: asked again; one that is no iPhone is given up', wait(lambda: 'WIRELESS -14' in d.text(), 30 * SCALE) and

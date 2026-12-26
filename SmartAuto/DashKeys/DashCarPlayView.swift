@@ -290,7 +290,7 @@ struct DashCarPlayView: View {
             Button("ดูอีกครั้ง") { model.showAgain() }
                 .buttonStyle(SetupSecondaryButtonStyle())
         case .connecting:
-            if model.stage == .choose {
+            if model.stage == .choose || model.stage == .problem("PAIRING_REFUSED") || (model.stage == .calling && model.callsInVain) {
                 Button("เชื่อมต่อ iPhone") { model.choose() }
                     .buttonStyle(VehicleActionStyle())
             }

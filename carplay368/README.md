@@ -36,8 +36,10 @@ one build, a folder of [payload/](payload/), and installs it on the dash when th
   which is needed). On any other page, or without zt_keyd, it is hidden.
 - With no iPhone paired, and while the Connection page is open, the dash can be found as `ZONTES` and
   four characters, by iOS's list of accessories in an app (`showBluetoothAccessoryPicker`) too. The
-  iPhone that chooses it calls, and the dash answers. It also looks for an iPhone itself, one whose
-  Bluetooth settings are open. The owner agrees to pair on the iPhone. From then on the dash calls it
+  iPhone that chooses it calls, and the dash answers. It stays in that list for as long as the page is
+  open: the chip is set up once, and listens for six seconds or more after each short search for an
+  iPhone whose Bluetooth settings are open. An iPhone that lost the pairing can be chosen again there.
+  The owner agrees to pair on the iPhone. From then on the dash calls it
   by itself as soon as the key is on, whatever page is open, and CarPlay is there when the page is.
 - Until CarPlay is there, the page says what to do next, in the rider's language. The words are seven
   small pictures that the app draws and sends (`/data/carplay368/guide`, see
@@ -106,7 +108,7 @@ Never change a payload folder that is out. The app that brings a new one names i
 
 ## What was checked
 
-On an ARM64 virtual machine, with the files of `payload/7`, the dash's own C library, and stand-ins
+On an ARM64 virtual machine, with the files of `payload/8`, the dash's own C library, and stand-ins
 for its hardware: a kernel module with the display's rules as read from the dash's kernel, a decoder
 with the interface of the dash's, a Bluetooth chip on a serial port, and a test phone that does the
 real protocols from Bluetooth pairing to the screen session, with an identity made for the test.

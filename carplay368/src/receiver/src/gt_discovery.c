@@ -4,6 +4,7 @@
 #include "c703_h4.h"
 
 #include "c703_services.h"
+#include "c703_trace.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -12,7 +13,11 @@
 
 enum {
     LOCAL_NAME = 0x0c13, SCAN_ENABLE = 0x0c1a, ACCEPT_TIMEOUT = 0x0c16, CLASS = 0x0c24, EXTENDED = 0x0c52, SSP = 0x0c56,
-    CONNECTION_REQUEST = 0x04, LISTEN = 0, LISTEN_MS = 2000,
+    SECURE_CONNECTIONS = 0x0c7a,
+    PAGE_SCAN = 0x0c1c, INQUIRY_SCAN = 0x0c1e, INQUIRY_SCAN_TYPE = 0x0c43, PAGE_SCAN_TYPE = 0x0c47,
+    CONNECTION_REQUEST = 0x04, LISTEN = 0,
+    /* A call lasts some 5 s: longer than a search, so it always meets a chip that listens. */
+    LISTEN_MS = 6000, FOUND_MS = 3000, LISTEN_LONG_MS = 16000, LONG_AFTER = 18, WANTED_MS = 500,
     READ_ADDRESS = 0x1009, INQUIRY_MODE = 0x0c45, INQUIRY = 0x0401, INQUIRY_CANCEL = 0x0402,
     INQUIRY_COMPLETE = 0x01, INQUIRY_RESULT = 0x02,
     COMMAND_COMPLETE = 0x0e, COMMAND_STATUS = 0x0f, HARDWARE_ERROR = 0x10,
@@ -25,6 +30,7 @@ struct scan {
     struct c703_gt_discovery result;
     uint16_t command;
     int stop_fd;
+    const struct c703_gt_search *search;
     bool done, visible;
 };
 
@@ -80,16 +86,26 @@ static int result_event(struct scan *scan, uint8_t event, const uint8_t *p, size
 /* What makes the dash visible. A chip that knows one of them not still searches. */
 static bool may_fail(uint16_t command) {
     return command == LOCAL_NAME || command == SCAN_ENABLE || command == ACCEPT_TIMEOUT || command == CLASS ||
-           command == EXTENDED || command == SSP;
+           command == EXTENDED || command == SSP || command == PAGE_SCAN || command == INQUIRY_SCAN ||
+           command == INQUIRY_SCAN_TYPE || command == PAGE_SCAN_TYPE || command == SECURE_CONNECTIONS;
 }
 
 /* A phone calls. Another device gets no answer and gives up. */
 static int request_event(struct scan *scan, const uint8_t *p, size_t size) {
     if (size != 10) return C703_INVALID;
-    if (p[9] != 1 || (p[7] & 0x1fu) != 2 || !scan->visible) return 0;
+    if (p[9] != 1 || (p[7] & 0x1fu) != 2 || !scan->visible) {
+        trace("CALL of kind %u class %u, not a phone", (unsigned)p[9], (unsigned)(p[7] & 0x1fu));
+        return 0;
+    }
+    uint8_t address[6];
+    reverse_address(address, p);
+    if (!address_ok(address)) return C703_INVALID;
+    if (scan->search->from && memcmp(address, scan->search->from, sizeof(address))) {
+        trace("CALL of another phone");
+        return 0;
+    }
     struct c703_gt_phone *phone = scan->result.phones;
-    reverse_address(phone->address, p);
-    if (!address_ok(phone->address)) return C703_INVALID;
+    memcpy(phone->address, address, sizeof(address));
     phone->dbm = C703_GT_DBM_UNKNOWN;
     scan->result.count = 1;
     scan->result.called = scan->done = true;
@@ -153,28 +169,35 @@ static int query(struct scan *scan, uint16_t opcode, const uint8_t *parameters, 
     if (begin < 0) return C703_H4_IO;
     scan->command = opcode;
     scan->done = false;
+    const bool ask = scan->search->wanted && (opcode == LISTEN || opcode == INQUIRY);
     int rc = opcode == LISTEN ? 0 : c703_h4_write(&scan->transport, C703_HCI_COMMAND, command, count + 3u);
     while (!rc && !scan->done) {
         const int64_t now = time_ms();
         if (now < 0) return C703_H4_IO;
-        if (now >= begin + limit_ms) return C703_HCI_TIMEOUT;
+        if (now >= begin + limit_ms) return opcode == LISTEN ? 0 : C703_HCI_TIMEOUT;
+        if (ask && !scan->search->wanted(scan->search->context)) return C703_LINK_STOPPED;
+        int left = (int)(begin + limit_ms - now);
+        if (ask && left > WANTED_MS) left = WANTED_MS;
         /* What stops a search does not stop the request that ends it. */
         struct pollfd fds[] = {c703_h4_poll(&scan->transport),
                                {opcode == INQUIRY_CANCEL ? -1 : scan->stop_fd, POLLIN, 0}};
-        const int ready = poll(fds, 2, (int)(begin + limit_ms - now));
+        const int ready = poll(fds, 2, left);
         if (ready < 0) return errno == EINTR ? C703_LINK_STOPPED : C703_H4_IO;
-        if (!ready) return C703_HCI_TIMEOUT;
+        if (!ready) continue;
         if (fds[1].revents) return C703_LINK_STOPPED;
         rc = c703_h4_dispatch(&scan->transport, fds[0].revents, receive, scan);
     }
     return rc;
 }
 
-static int visible(struct scan *scan, const char *name) {
+static int visible(struct scan *scan) {
     uint8_t text[248] = {0}, extended[241] = {0};
     /* Audio and rendering; a car's audio. For 20 s a call may wait. */
-    static const uint8_t car[] = {0x20, 0x04, 0x24}, wait[] = {0x00, 0x7d}, on = 1, both = 3;
-    const int n = snprintf((char *)text, 32, "%s %02X%02X", name, scan->result.local[4], scan->result.local[5]);
+    static const uint8_t car[] = {0x20, 0x04, 0x24}, wait[] = {0x00, 0x7d}, on = 1;
+    /* 11 ms in every 160 for a call, in every 320 for a search, each on two channels. A chip left alone
+     * listens every 1.28 and 2.56 s: too seldom for a dash with a weak antenna. */
+    static const uint8_t page[] = {0x00, 0x01, 0x12, 0x00}, inquiry[] = {0x00, 0x02, 0x12, 0x00};
+    const int n = snprintf((char *)text, 32, "%s %02X%02X", scan->search->name, scan->result.local[4], scan->result.local[5]);
     if (n < 1 || n > 31) return C703_INVALID;
     uint8_t *p = extended + 1;          /* 0: without error correction */
     *p++ = (uint8_t)(n + 1);
@@ -185,42 +208,66 @@ static int visible(struct scan *scan, const char *name) {
     *p++ = 0x07;                        /* all 16-byte services */
     for (size_t i = 0; i < 16; ++i) p[i] = c703_uuid_iap2[15 - i], p[16 + i] = c703_uuid_carplay[15 - i];
     int rc = query(scan, SSP, &on, 1, COMMAND_MS);
+    /* Now or never: a chip that listens for calls, or has one, says no to it (0x0c). */
+    if (!rc) rc = query(scan, SECURE_CONNECTIONS, &on, 1, COMMAND_MS);
     if (!rc) rc = query(scan, LOCAL_NAME, text, sizeof(text), COMMAND_MS);
     if (!rc) rc = query(scan, CLASS, car, sizeof(car), COMMAND_MS);
     if (!rc) rc = query(scan, EXTENDED, extended, sizeof(extended), COMMAND_MS);
     if (!rc) rc = query(scan, ACCEPT_TIMEOUT, wait, sizeof(wait), COMMAND_MS);
+    if (!rc) rc = query(scan, PAGE_SCAN, page, sizeof(page), COMMAND_MS);
+    if (!rc) rc = query(scan, INQUIRY_SCAN, inquiry, sizeof(inquiry), COMMAND_MS);
+    if (!rc) rc = query(scan, PAGE_SCAN_TYPE, &on, 1, COMMAND_MS);
+    if (!rc) rc = query(scan, INQUIRY_SCAN_TYPE, &on, 1, COMMAND_MS);
     scan->visible = !rc;
-    if (!rc) rc = query(scan, SCAN_ENABLE, &both, 1, COMMAND_MS);
     return rc;
 }
 
-static int discover(struct scan *scan, const char *name) {
-    static const uint8_t with_dbm = 1;
-    static const uint8_t inquiry[] = {0x33, 0x8b, 0x9e, 4, 0}; /* GIAC, 5.12 s. */
-    int rc = query(scan, READ_ADDRESS, NULL, 0, COMMAND_MS);
-    if (!rc) rc = query(scan, INQUIRY_MODE, &with_dbm, 1, COMMAND_MS);
-    if (!rc) rc = visible(scan, name);
-    if (rc || scan->result.called) return rc;
-    rc = query(scan, INQUIRY, inquiry, sizeof(inquiry), INQUIRY_MS);
+/* Said again after each search: a chip may have dropped it. */
+static int listen_for(struct scan *scan, int ms) {
+    static const uint8_t both = 3;
+    int rc = query(scan, SCAN_ENABLE, &both, 1, COMMAND_MS);
+    if (!rc && !scan->result.called) rc = query(scan, LISTEN, NULL, 0, ms);
+    return rc;
+}
+
+static int search_once(struct scan *scan) {
+    static const uint8_t inquiry[] = {0x33, 0x8b, 0x9e, 3, 0}; /* GIAC, 3.84 s. */
+    ++scan->result.searches;
+    int rc = query(scan, INQUIRY, inquiry, sizeof(inquiry), INQUIRY_MS);
     if (!rc && scan->result.called) (void)query(scan, INQUIRY_CANCEL, NULL, 0, COMMAND_MS);
-    else if (!rc && !scan->result.count) {      /* nobody: a little longer, in case the dash is chosen now */
-        rc = query(scan, LISTEN, NULL, 0, LISTEN_MS);
-        if (rc == C703_HCI_TIMEOUT) rc = 0;
-    } else if (rc && !scan->done) {
+    else if (rc && !scan->done) {
         if (scan->transport.queued && !scan->transport.written) scan->transport.queued = 0; /* Never sent. */
         else (void)query(scan, INQUIRY_CANCEL, NULL, 0, COMMAND_MS);
     }
     return rc;
 }
 
-int c703_gt_discover(int fd, int stop_fd, const char *name, struct c703_gt_discovery *out) {
-    if (!out || !name) return C703_INVALID;
+static int discover(struct scan *scan) {
+    static const uint8_t with_dbm = 1;
+    const struct c703_gt_search *search = scan->search;
+    int rc = query(scan, READ_ADDRESS, NULL, 0, COMMAND_MS);
+    if (!rc) rc = query(scan, INQUIRY_MODE, &with_dbm, 1, COMMAND_MS);
+    if (!rc) rc = visible(scan);
+    if (!rc) rc = listen_for(scan, search->listen_first || search->listen_only ? LISTEN_MS : 0);
+    while (!rc && !scan->result.called && !scan->result.count) {
+        if (!search->listen_only) rc = search_once(scan);
+        if (rc || scan->result.called) break;
+        /* The owner of one that was found may have chosen the dash just now: then the phone calls first. The
+         * chip is the hotspot's too, so after some minutes it searches less. */
+        rc = listen_for(scan, scan->result.count ? FOUND_MS : scan->result.searches < LONG_AFTER ? LISTEN_MS : LISTEN_LONG_MS);
+    }
+    return rc;
+}
+
+int c703_gt_discover(int fd, int stop_fd, const struct c703_gt_search *search, struct c703_gt_discovery *out) {
+    if (!out || !search || !search->name) return C703_INVALID;
     *out = (struct c703_gt_discovery){0};
-    struct scan scan = {.stop_fd = stop_fd};
+    struct scan scan = {.stop_fd = stop_fd, .search = search};
     int rc = c703_h4_init(&scan.transport, fd);
     if (rc) return rc;
-    rc = discover(&scan, name);
+    rc = discover(&scan);
     c703_h4_close(&scan.transport);
     if (!rc) *out = scan.result;
+    else out->searches = scan.result.searches;
     return rc;
 }
