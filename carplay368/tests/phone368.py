@@ -43,7 +43,7 @@ class Bluetooth:
         self.seen, self.speak, self.link = [], True, None
         self.name, self.with_dbm, self.search_takes, self.searching = '', False, .5, None
         self.scan, self.extended, self.kind, self.calling = 0, b'', b'', None
-        self.fast, self.refuses, self.heard = {}, (), []         # heard: since when a phone hears the dash, and until when
+        self.secure, self.fast, self.refuses, self.heard = False, {}, (), []         # heard: since when a phone hears the dash, and until when
         threading.Thread(target=self.read, daemon=True).start()
 
     def event(self, code, body):
@@ -90,11 +90,14 @@ class Bluetooth:
             if link:                                         # the phone does not hear of it
                 link.phone.unheard = time.time() + UNHEARD
                 link.gone('chip reset')
-            self.link, self.with_dbm, self.searching = None, False, None
+            self.link, self.with_dbm, self.searching, self.secure = None, False, None, False
             self.scan, self.extended, self.kind, self.fast = 0, b'', b'', {}
             self.hears()
             if self.calling: self.calling.say('call lost'); self.calling = None
             done()
+        elif op == 0x0c7a:                                   # as the dash's chip did to the riders of build 7
+            if self.scan or self.calling or link: done(status=0x0c)
+            else: self.secure = True; done()
         elif op == 0x0c13:
             need(len(arg) == 248, 'name length')
             self.name = arg.split(b'\0')[0].decode()
@@ -114,6 +117,7 @@ class Bluetooth:
             started()
             p, self.calling = self.calling, None
             need(p and arg == wire(p.mac) + b'\1', 'nobody called')
+            p.say('dash answers', self.secure)
             self.link = Link(self, p, called=True)
             self.event(0x03, struct.pack('<BH', 0, self.link.handle) + arg[:6] + b'\1\0')
             self.link.first()

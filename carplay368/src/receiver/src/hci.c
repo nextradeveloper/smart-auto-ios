@@ -195,6 +195,15 @@ static int disconnect_controller(c703_hci *h) {
     return handle_command(h, DISCONNECT, 0x13);
 }
 
+/* The phone that called waits. How it may pair, and the dash's name, were set before the chip listened. */
+static int answer(c703_hci *h) {
+    uint8_t accept[7];
+    memcpy(accept, h->peer, 6);
+    accept[6] = 1;              /* the phone stays the one that leads */
+    wait_for(h, C703_HCI_CONNECTING, PAGE_MS);
+    return command(h, ACCEPT, accept, sizeof(accept));
+}
+
 static int completed(c703_hci *h, const uint8_t *p, size_t n) {
     if (n < 3) return C703_INVALID;
     uint16_t opcode = le(p + 1);
@@ -217,7 +226,7 @@ static int completed(c703_hci *h, const uint8_t *p, size_t n) {
         h->acl_mtu = le(p + 4);
         if (h->acl_mtu > C703_HCI_PDU_MAX) h->acl_mtu = C703_HCI_PDU_MAX;
         h->acl_capacity = le(p + 7);
-        return command(h, SSP_MODE, &enable, 1);
+        return h->called ? answer(h) : command(h, SSP_MODE, &enable, 1);
     case SSP_MODE:
         return command(h, SECURE_CONNECTIONS, &enable, 1);
     case SECURE_CONNECTIONS: {
@@ -228,13 +237,6 @@ static int completed(c703_hci *h, const uint8_t *p, size_t n) {
         return command(h, LOCAL_NAME, name, sizeof(name));
     }
     case LOCAL_NAME: {
-        if (h->called) {
-            uint8_t accept[7];
-            memcpy(accept, h->peer, 6);
-            accept[6] = 1;              /* the phone stays the one that leads */
-            wait_for(h, C703_HCI_CONNECTING, PAGE_MS);
-            return command(h, ACCEPT, accept, sizeof(accept));
-        }
         uint8_t connect[13] = {0};
         memcpy(connect, h->peer, sizeof(h->peer));
         put(connect + 6, 0xcc18);

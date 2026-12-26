@@ -13,6 +13,7 @@
 
 enum {
     LOCAL_NAME = 0x0c13, SCAN_ENABLE = 0x0c1a, ACCEPT_TIMEOUT = 0x0c16, CLASS = 0x0c24, EXTENDED = 0x0c52, SSP = 0x0c56,
+    SECURE_CONNECTIONS = 0x0c7a,
     PAGE_SCAN = 0x0c1c, INQUIRY_SCAN = 0x0c1e, INQUIRY_SCAN_TYPE = 0x0c43, PAGE_SCAN_TYPE = 0x0c47,
     CONNECTION_REQUEST = 0x04, LISTEN = 0,
     /* A call lasts some 5 s: longer than a search, so it always meets a chip that listens. */
@@ -86,7 +87,7 @@ static int result_event(struct scan *scan, uint8_t event, const uint8_t *p, size
 static bool may_fail(uint16_t command) {
     return command == LOCAL_NAME || command == SCAN_ENABLE || command == ACCEPT_TIMEOUT || command == CLASS ||
            command == EXTENDED || command == SSP || command == PAGE_SCAN || command == INQUIRY_SCAN ||
-           command == INQUIRY_SCAN_TYPE || command == PAGE_SCAN_TYPE;
+           command == INQUIRY_SCAN_TYPE || command == PAGE_SCAN_TYPE || command == SECURE_CONNECTIONS;
 }
 
 /* A phone calls. Another device gets no answer and gives up. */
@@ -207,6 +208,8 @@ static int visible(struct scan *scan) {
     *p++ = 0x07;                        /* all 16-byte services */
     for (size_t i = 0; i < 16; ++i) p[i] = c703_uuid_iap2[15 - i], p[16 + i] = c703_uuid_carplay[15 - i];
     int rc = query(scan, SSP, &on, 1, COMMAND_MS);
+    /* Now or never: a chip that listens for calls, or has one, says no to it (0x0c). */
+    if (!rc) rc = query(scan, SECURE_CONNECTIONS, &on, 1, COMMAND_MS);
     if (!rc) rc = query(scan, LOCAL_NAME, text, sizeof(text), COMMAND_MS);
     if (!rc) rc = query(scan, CLASS, car, sizeof(car), COMMAND_MS);
     if (!rc) rc = query(scan, EXTENDED, extended, sizeof(extended), COMMAND_MS);

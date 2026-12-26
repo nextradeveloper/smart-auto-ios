@@ -33,9 +33,10 @@ struct c703_gt_search {
 /* Until a phone is found, a phone calls, or it is no longer wanted (C703_LINK_STOPPED). All the time
  * the dash can be found too, under `name` and the last two bytes of its address: a phone's owner may
  * choose it in a list on the phone. A chip that searches hardly listens, and one that is reset is gone
- * from that list, so it is set up once, and between two short searches it only listens. If the phone
- * then calls, this ends at once with `called`; the chip must not be reset until c703_hci_answer has it,
- * within 20 s. Phones that were found may still call for some seconds before this returns.
+ * from that list, so it is set up once, with all that c703_hci_answer needs, and between two short
+ * searches it only listens. If the phone then calls, this ends at once with `called`; the chip must not
+ * be reset until c703_hci_answer has it, within 20 s. Phones that were found may still call for some
+ * seconds before this returns.
  *
  * The caller owns the exclusive, configured nonblocking H4 UART. Addresses
  * are in display order. Discovery never pairs a device. A readable stop_fd, or

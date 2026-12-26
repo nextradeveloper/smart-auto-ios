@@ -220,6 +220,7 @@ def part_called(d):
         check('asked to pair once, called by the phone alone', d.asked() == n + 1 and d.calls() == calls and 'PHONE calls' in d.text(),
               (d.asked() - n, d.calls() - calls, d.told()))
         check('the phone is kept', read(b.DATA + '/phone') == f'{ph.DASH_MAC} {d.phone.mac}\n')
+    check('every call answered, ready for the safest pairing', d.phone.said('dash answers')[-3:] == ['True'] * 3 and not d.phone.said('call lost'), d.told())
     d.phone.forgets_to_pair = d.phone.forgets_to_encrypt = False
     air = d.phone.air
     d.stop()
@@ -260,7 +261,7 @@ def part_visible(d):
     d.phone.chooses = True
     check('chosen in the middle of a search: a session', d.another(air), d.told())
     d.forget()
-    d.chip.refuses = (0x0c1c, 0x0c1e, 0x0c43, 0x0c47)
+    d.chip.refuses = (0x0c1c, 0x0c1e, 0x0c43, 0x0c47, 0x0c7a)
     d.phone.chooses, air = True, d.phone.air
     d.start()
     d.keyd.mode(PAGE)
