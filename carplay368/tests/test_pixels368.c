@@ -25,7 +25,10 @@ static int check(int width, int height, int step, bool u_first, bool bt709, bool
     const uint8_t *first = c, *second = step == 2 ? c + 1 : c2;
     const struct yuv_picture p = {.y = y, .u = u_first ? first : second, .v = u_first ? second : first, .y_stride = y_stride,
         .c_stride = c_stride, .c_step = step, .width = width, .height = height, .bt709 = bt709, .full_range = full};
-    pixels_bgra(out, out_stride, &p);
+    /* in two pieces, as the threads of worker368 share it */
+    const int middle = height / 3 & ~1;
+    pixels_bgra(out, out_stride, &p, middle, height);
+    pixels_bgra(out, out_stride, &p, 0, middle);
     const double kr = bt709 ? 0.2126 : 0.299, kb = bt709 ? 0.0722 : 0.114, kg = 1 - kr - kb;
     const double ys = full ? 1 : 255.0 / 219, cs = full ? 1 : 255.0 / 224, black = full ? 0 : 16;
     int worst = 0, bad = 0;
@@ -75,7 +78,9 @@ static int check_size(int w, int h, int tw, int th, int step, unsigned seed) {
     for (size_t i = 0; i < c_size; ++i) { c[i] = (uint8_t)rand(); c2[i] = (uint8_t)rand(); }
     const struct yuv_picture p = {.y = y, .u = c, .v = step == 2 ? c + 1 : c2, .y_stride = stride, .c_stride = c_stride, .c_step = step,
                                   .width = w, .height = h, .bt709 = true};
-    const struct yuv_picture q = pixels_resized(out, tw, th, &p);
+    const int middle = th / 3 & ~1;
+    (void)pixels_resized(out, tw, th, &p, middle, th);
+    const struct yuv_picture q = pixels_resized(out, tw, th, &p, 0, middle);
     int bad = q.width != tw || q.height != th || !q.bt709 || q.full_range || q.v + (size_t)tcw * (size_t)tch != out + room;
     double worst = 0;
     for (int r = 0; r < th; ++r)

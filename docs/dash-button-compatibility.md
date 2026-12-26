@@ -63,7 +63,8 @@ zt_keyd 11 takes `PRESS J1 SHORT` from the phone and tells every listener of a `
 been pressed; it still writes nothing to the Launcher. The app uses the names of buttons the bike does
 not have (J1-J3 with a MOD/SET switch; MOD, SET and BACK with the joystick), and tells rx368 in its
 settings file what they do, so the rider's own buttons keep theirs. rx368 is unchanged and takes keys
-only on the Connection page. Tested in the emulator; not yet on a bike.
+only on the Connection page. Works on the owner's bike (2026-12-26); not yet reported from one with the
+joystick.
 
 ## Rear camera while a turn signal is on (BETA)
 
@@ -113,7 +114,7 @@ program, `/usr/bin/DVR`; the Launcher tells it over the local socket `DVR_Server
 
 ## Dashes that refuse the installer
 
-150X, 350D, 350E, and some 368E ETC dashes: every report so far ended with the dash refusing
+150X, 350D, 350E, and nearly every 368E ETC dash: every report so far ended with the dash refusing
 port 23 (ECONNREFUSED) while its Wi-Fi and the projection link worked. With telnet closed nothing
 can be installed. Pressing the buttons during projection sends the phone nothing either (EasyConn
 button events: none in any report). The way forward is another way in:

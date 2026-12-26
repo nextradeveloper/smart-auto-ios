@@ -52,14 +52,14 @@ static inline void block(uint8_t *out0, uint8_t *out1, const uint8_t *y0, const 
     sixteen(out1, vld1q_u8(y1), &low, &high, f);
 }
 
-void pixels_bgra(uint8_t *out, int out_stride, const struct yuv_picture *p) {
+void pixels_bgra(uint8_t *out, int out_stride, const struct yuv_picture *p, int from, int to) {
     const struct factors *f = &factors[p->bt709][p->full_range];
     const int last_sample = (p->width + 1) / 2 - 1;
-    for (int row = 0; row < p->height; row += 2) {
-        const uint8_t *y0 = p->y + (intptr_t)row * p->y_stride, *y1 = row + 1 < p->height ? y0 + p->y_stride : y0;
+    for (int row = from; row < to; row += 2) {
+        const uint8_t *y0 = p->y + (intptr_t)row * p->y_stride, *y1 = row + 1 < to ? y0 + p->y_stride : y0;
         const uint8_t *u = p->u + (intptr_t)(row / 2) * p->c_stride, *v = p->v + (intptr_t)(row / 2) * p->c_stride;
         uint8_t *out0 = out + (intptr_t)row * out_stride, spare[64];
-        uint8_t *out1 = row + 1 < p->height ? out0 + out_stride : NULL;
+        uint8_t *out1 = row + 1 < to ? out0 + out_stride : NULL;
         int x = 0;
         /* Whole blocks, as long as the 16 bytes loaded from u and v are all in the row. */
         for (; x / 2 + 15 <= last_sample && x + 16 <= p->width; x += 16) {
@@ -145,7 +145,7 @@ static inline uint8x8_t mix_eight(const uint16_t *row, const struct eight *e) {
 
 struct plane { const uint8_t *samples; int stride, step, width, height; };
 
-static void resize(uint8_t *out, int width, int height, const struct plane *p) {
+static void resize(uint8_t *out, int width, int height, const struct plane *p, int first, int end) {
     struct spot across[PIXELS_WIDEST];
     struct eight group[PIXELS_WIDEST / 8];
     uint16_t row[2 * PIXELS_WIDEST];
@@ -156,7 +156,8 @@ static void resize(uint8_t *out, int width, int height, const struct plane *p) {
         across[x].next = (uint16_t)(across[x].next * p->step);
     }
     while (8 * groups + 8 <= width && eight_of(&group[groups], across + 8 * groups, 2 * PIXELS_WIDEST)) ++groups;
-    for (int y = 0; y < height; ++y, out += width) {
+    out += (intptr_t)first * width;
+    for (int y = first; y < end; ++y, out += width) {
         const struct spot down = spot(y, height, p->height);
         mix_rows(row, p->samples + (intptr_t)down.at * p->stride, p->samples + (intptr_t)down.next * p->stride, down.part,
                  (p->width - 1) * p->step + 1);
@@ -170,12 +171,12 @@ size_t pixels_room(int width, int height) {
     return (size_t)width * (size_t)height + 2 * (size_t)((width + 1) / 2) * (size_t)((height + 1) / 2);
 }
 
-struct yuv_picture pixels_resized(uint8_t *room, int width, int height, const struct yuv_picture *p) {
+struct yuv_picture pixels_resized(uint8_t *room, int width, int height, const struct yuv_picture *p, int from, int to) {
     const int cw = (width + 1) / 2, ch = (height + 1) / 2, from_cw = (p->width + 1) / 2, from_ch = (p->height + 1) / 2;
     uint8_t *const u = room + (size_t)width * (size_t)height, *const v = u + (size_t)cw * (size_t)ch;
-    resize(room, width, height, &(struct plane){p->y, p->y_stride, 1, p->width, p->height});
-    resize(u, cw, ch, &(struct plane){p->u, p->c_stride, p->c_step, from_cw, from_ch});
-    resize(v, cw, ch, &(struct plane){p->v, p->c_stride, p->c_step, from_cw, from_ch});
+    resize(room, width, height, &(struct plane){p->y, p->y_stride, 1, p->width, p->height}, from, to);
+    resize(u, cw, ch, &(struct plane){p->u, p->c_stride, p->c_step, from_cw, from_ch}, from / 2, (to + 1) / 2);
+    resize(v, cw, ch, &(struct plane){p->v, p->c_stride, p->c_step, from_cw, from_ch}, from / 2, (to + 1) / 2);
     return (struct yuv_picture){.y = room, .u = u, .v = v, .y_stride = width, .c_stride = cw, .c_step = 1, .width = width,
                                 .height = height, .bt709 = p->bt709, .full_range = p->full_range};
 }

@@ -37,7 +37,7 @@ insert into public.dash_models (id, status, pad, sort) values
   ('368G',            'works',   'modSet',   10),
   -- the same ETC dash, sold under two names
   ('368G ETC (2026)', 'trial',   'joystick', 20),
-  ('368E ETC',        'trial',   'joystick', 30),
+  ('368E ETC',        'closed',  'joystick', 30),
   ('368K',            'trial',   'modSet',   40),
   ('368D',            'trial',   'modSet',   50),
   ('703F',            'unknown', 'joystick', 60),

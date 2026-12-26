@@ -1,0 +1,15 @@
+Smart Auto 195 • Smoother CarPlay on the dash (BETA)
+
+Important: the program on the dash needs the update too. Open Dash → CarPlay on the dash and update it.
+
+What’s new
+• The CarPlay picture on the dash is prepared faster, and catches up better after a stutter.
+• While another page of the dash is open, CarPlay leaves the dash’s processor alone.
+• 368E ETC: this dash is locked against installing, so the app offers CarPlay from the iPhone instead (below iOS 27.4).
+
+Please test
+1. Open a map in CarPlay on the dash. Is it smoother?
+2. Go to the dash’s Settings page and back to CarPlay. Is it smooth, and does the picture come back right?
+3. If it still stutters, press “Send check to team” while it does.
+
+Tested in a simulator, not yet confirmed on a bike. Test only while parked. If the picture freezes or covers the speed, remove it before riding.

@@ -172,6 +172,9 @@ forget)
 
 status)            # also what the app sends the team when CarPlay does not come up
     echo "uptime $(cut -d. -f1 /proc/uptime)"
+    echo "load $(cat /proc/loadavg)"
+    # what keeps the processor busy: ticks used, tick it was started at, name
+    cat /proc/[0-9]*/stat 2> /dev/null | awk '{ print $14 + $15, $22, $2 }' | sort -rn | head -n 8 | sed 's/^/cpu /'
     installed && echo "installed $(md5 /usr/bin/rx368)" || echo "installed no"
     echo "launcher $(md5 /usr/bin/Launcher)"
     echo "running $(pidof rx368 || echo no)"
