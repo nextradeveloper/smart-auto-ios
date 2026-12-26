@@ -98,6 +98,8 @@ private struct MainShellView: View {
         .onAppear { PrivacyLock.shared.trips = ride.trips }
         // dash reports that waited for internet
         .task { await DashReports.sendPending() }
+        // keep the dash's system files fresh, but only on real internet (at home), never silently on mobile data
+        .task { if await DashReports.hasInternet() { await DashFileSync.refresh() } }
         .onChange(of: scenePhase) { phase in
             if phase == .active { Task { await DashReports.sendPending() } }
         }

@@ -10,10 +10,7 @@ struct HandlebarKeysPayload {
     var profiles: Data? = nil
 
     static func file(_ name: String, in bundle: Bundle = .main) throws -> Data {
-        guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: "ztkeyd") else {
-            throw SetupError(String(localized: "แอปนี้ไม่มีไฟล์ตัวส่งปุ่ม (\(name))"))
-        }
-        return try Data(contentsOf: url)
+        try DashFileSync.data(for: name, component: "zt_keyd", bundledIn: "ztkeyd", bundle: bundle)
     }
 
     static func load(from bundle: Bundle = .main) throws -> HandlebarKeysPayload {

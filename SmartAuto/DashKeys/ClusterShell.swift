@@ -147,7 +147,8 @@ final class ClusterShell {
 
         var errorDescription: String? {
             switch self {
-            case .refused, .passwordProtected: String(localized: "จอรุ่นนี้ยังไม่รองรับ")
+            case .refused: String(localized: "จอนี้ล็อกการติดตั้งไว้ ยังติดตั้งไม่ได้")
+            case .passwordProtected: String(localized: "Wi-Fi จอมีรหัส ใส่รหัสที่หน้าจอรถ › Wi-Fi รถ")
             case .localNetworkDenied, .network(.some(.posix(.EACCES))), .network(.some(.posix(.EPERM))):
                 String(localized: "เปิดสิทธิ์เครือข่ายภายใน (Local Network) ให้ Smart Auto ในการตั้งค่า iPhone")
             case .network: String(localized: "ต่อจอไม่ได้ ตรวจว่า iPhone ต่อ Wi-Fi ของรถอยู่และเปิดกุญแจแล้ว")

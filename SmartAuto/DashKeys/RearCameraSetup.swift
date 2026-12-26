@@ -61,15 +61,21 @@ enum RearCamera {
     static let directory = "/tmp/ztcam"
     static let script = "/tmp/ztcam/ztcam_setup.sh"
 
+    /// A camera file: the verified copy fetched from Supabase (component ztcam) if there is one, else the
+    /// copy built into the app. The camera files are bundled in the same ztkeyd/ folder as zt_keyd's.
+    static func file(_ name: String, in bundle: Bundle = .main) throws -> Data {
+        try DashFileSync.data(for: name, component: "ztcam", bundledIn: "ztkeyd", bundle: bundle)
+    }
+
     /// The files sent to the dash, in order.
     static func files(from bundle: Bundle = .main) throws -> [(name: String, data: Data)] {
-        let binary = try HandlebarKeysPayload.file("zt_cam", in: bundle)
-        let library = try HandlebarKeysPayload.file("zt_dvr.so", in: bundle)
-        let initScript = try HandlebarKeysPayload.file("S98ztcam", in: bundle)
+        let binary = try file("zt_cam", in: bundle)
+        let library = try file("zt_dvr.so", in: bundle)
+        let initScript = try file("S98ztcam", in: bundle)
         let sums = "\(ClusterShell.md5(binary))  zt_cam\n\(ClusterShell.md5(library))  zt_dvr.so\n"
             + "\(ClusterShell.md5(initScript))  S98ztcam\n"
         return [("zt_cam", binary), ("zt_dvr.so", library), ("S98ztcam", initScript),
-                ("ztcam_setup.sh", try HandlebarKeysPayload.file("ztcam_setup.sh", in: bundle)),
+                ("ztcam_setup.sh", try file("ztcam_setup.sh", in: bundle)),
                 ("md5.txt", Data(sums.utf8))]
     }
 
@@ -77,7 +83,7 @@ enum RearCamera {
     static func blindSpotFiles(_ goods: BlindSpotShop.Goods, from bundle: Bundle = .main) throws -> [(name: String, data: Data)] {
         let sums = "\(ClusterShell.md5(goods.program))  zt_blind\n\(ClusterShell.md5(goods.licence))  zt_blind.lic\n"
         return [("zt_blind", goods.program), ("zt_blind.lic", goods.licence),
-                ("ztcam_setup.sh", try HandlebarKeysPayload.file("ztcam_setup.sh", in: bundle)),
+                ("ztcam_setup.sh", try file("ztcam_setup.sh", in: bundle)),
                 ("md5.txt", Data(sums.utf8))]
     }
 
@@ -570,7 +576,7 @@ final class RearCameraSetup: ObservableObject {
 
     private nonisolated static func sendScript(with shell: ClusterShell) throws {
         _ = try shell.sh("rm -rf \(RearCamera.directory) && mkdir -p \(RearCamera.directory)")
-        try shell.put(try HandlebarKeysPayload.file("ztcam_setup.sh"), to: RearCamera.script)
+        try shell.put(try RearCamera.file("ztcam_setup.sh"), to: RearCamera.script)
     }
 
     private func upload(_ files: [(name: String, data: Data)], with shell: ClusterShell) async throws {

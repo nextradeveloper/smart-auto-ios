@@ -215,6 +215,8 @@ struct DashTabView: View {
                     NavigationLink { DashcamView() } label: { AppLinkRow(title: String(localized: "กล้องรถ"), symbol: "video") }
                 }
                 Divider().padding(.leading, 40)
+                DashFileSyncRow()
+                Divider().padding(.leading, 40)
                 NavigationLink { LegacyToolsView() } label: { AppLinkRow(title: String(localized: "ตั้งค่าจอและ log"), symbol: "slider.horizontal.3") }
             }
             .buttonStyle(VehiclePressStyle())

@@ -8,8 +8,12 @@ import UIKit
 enum DashCarPlay {
     private static let buildKey = "dashCarPlayBuild"
 
-    /// The folder of carplay368/payload that is in the app (project.yml).
-    static let build = "8"
+    /// The folder of carplay368/payload that is built into the app (project.yml).
+    static let bundledBuild = "8"
+
+    /// The build the app is serving: a newer payload fetched from Supabase if there is one, else the one
+    /// built in. The on-dash install, the "outdated" check and the settings all follow this number.
+    static var build: String { DashFileSync.cachedVersion("carplay368").map(String.init) ?? bundledBuild }
 
     /// The build on the dash, nil when there is none.
     static var installedBuild: String? {
@@ -30,10 +34,7 @@ enum DashCarPlay {
     static let fileNames = ["rx368.gz", "worker368.gz", "mdnsd368.gz", "S98carplay368", "md5.txt", "carplay368_setup.sh"]
 
     static func file(_ name: String, in bundle: Bundle = .main) throws -> Data {
-        guard let url = bundle.url(forResource: name, withExtension: nil, subdirectory: build) else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        return try Data(contentsOf: url)
+        try DashFileSync.data(for: name, component: "carplay368", bundledIn: bundledBuild, bundle: bundle)
     }
 
     /// All of it but the identity, which is sent last.

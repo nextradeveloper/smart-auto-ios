@@ -1,0 +1,13 @@
+Smart Auto 192 • Update the dash's files from the app, no new app needed (BETA)
+
+What's new
+• New "Update dash files" button in Dash → Tools. The app fetches the newest dash system files (handlebar keys, camera, on-dash CarPlay) and keeps them ready; you then install them to the dash from the usual pages. From now on these can be updated without waiting for a new app.
+• When a dash can't be set up, the message now says why — e.g. the dash locks out installs, or its Wi-Fi has a password.
+
+What to test
+1. On home Wi-Fi, open the app and go to Dash → Tools → Update dash files. Does it show "New version", and when you tap it, does it reach "Updated"?
+2. Install handlebar keys or on-dash CarPlay as usual. Do they still work?
+
+This build passed tests on a simulator and is not yet confirmed on a real bike. Test only while parked. If a picture covers the speed or a warning light, remove it before riding.
+
+If something looks wrong, use Send report while the ignition is on, or TestFlight feedback with your bike model and year, iPhone model and iOS version.
