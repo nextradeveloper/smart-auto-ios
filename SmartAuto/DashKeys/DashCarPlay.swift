@@ -9,7 +9,7 @@ enum DashCarPlay {
     private static let buildKey = "dashCarPlayBuild"
 
     /// The folder of carplay368/payload that is built into the app (project.yml).
-    static let bundledBuild = "8"
+    static let bundledBuild = "9"
 
     /// The build the app is serving: a newer payload fetched from Supabase if there is one, else the one
     /// built in. The on-dash install, the "outdated" check and the settings all follow this number.

@@ -3,7 +3,7 @@
 over telnet, each command between two marks, files as base64 through the terminal. The sessions are
 those of two test phones. BusyBox stands in for the dash's own shell and telnetd.
 Needs what test_session368.py needs, and a static busybox that has telnetd. As root:
-    PAYLOAD=../payload/8 python3 tests/test_install368.py
+    PAYLOAD=../payload/9 python3 tests/test_install368.py
 """
 import base64, ctypes, gzip, hashlib, os, re, shutil, signal, socket, stat, subprocess, sys, threading, time
 
@@ -13,7 +13,7 @@ import screen368
 from bench368 import DASHBOARD, DATA, ROOT, RUN, check, colour, stage, wait
 from test_session368 import CALLING, PAGE, REST, SCALE, SETTINGS, becomes, dashboard_only, gone, guide_file, reads
 
-PAYLOAD = os.environ.get('PAYLOAD', os.path.join(b.HERE, '..', 'payload', '8'))
+PAYLOAD = os.environ.get('PAYLOAD', os.path.join(b.HERE, '..', 'payload', '9'))
 BEFORE = '2', '3', '4', '5', '6', '7'                          # the builds that are on dashes already
 FILES = ('rx368.gz', 'worker368.gz', 'mdnsd368.gz', 'S98carplay368', 'md5.txt', 'carplay368_setup.sh')
 PROGRAMS = ('rx368', 'worker368', 'mdnsd368')

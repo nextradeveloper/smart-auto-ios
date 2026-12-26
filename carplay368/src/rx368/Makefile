@@ -21,11 +21,11 @@ $(OUT)/rx368: rx368.c hotspot368.c dash368.c disp368.c guide368.c $(wildcard *.h
 	$(CC) $(WARN) -O2 -static -s -I$(R)/include -DDEMO_FILE='"demo.h264"' $(filter %.c %.o,$^) \
 		$(OUT)/bonjour/libdns_sd.a -lplist-2.0 -lsodium -lcrypto -lpthread -o $@
 
-$(OUT)/worker368: worker368.c disp368.c pixels368.c $(wildcard *.h $(R)/include/*.h)
+$(OUT)/worker368: worker368.c crew368.c disp368.c pixels368.c $(wildcard *.h $(R)/include/*.h)
 	@mkdir -p $(OUT)
 	$(CC) $(WARN) -O2 -fno-stack-protector -mno-outline-atomics -U_FORTIFY_SOURCE -I$(R)/include -nostdlib -no-pie \
 		-Wl,-z,defs -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1 $(filter %.c,$^) -L$(DASH_LIB) \
-		-Wl,-rpath-link,$(DASH_LIB) -l:libdl.so.2 -l:libc.so.6 -l:ld-linux-aarch64.so.1 -lgcc -s -o $@
+		-Wl,-rpath-link,$(DASH_LIB) -l:libpthread.so.0 -l:libdl.so.2 -l:libc.so.6 -l:ld-linux-aarch64.so.1 -lgcc -s -o $@
 clean:
 	rm -rf $(OUT)
 .PHONY: all clean

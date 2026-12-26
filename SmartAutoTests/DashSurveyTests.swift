@@ -121,12 +121,12 @@ final class DashSurveyTests: XCTestCase {
         XCTAssertEqual(MobileData.parse(Data("HTTP/1.1 200 OK\r\n\r\n".utf8))?.status, 200)
     }
 
-    /// Every model goes to the live check; the two names of the ETC dash are the same dash.
+    /// The two names of the ETC dash have the same joystick; only the 368G ETC lets the installer in.
     func testEveryModelIsCheckedLive() {
         let etc = DashModel.bundled.filter { $0.id == "368G ETC (2026)" || $0.id == "368E ETC" }
         XCTAssertEqual(etc.count, 2)
         XCTAssertEqual(Set(etc.map(\.pad)), [.joystick])
-        XCTAssertEqual(Set(etc.map(\.status)), [.trial])
+        XCTAssertEqual(etc.map(\.status), [.trial, .closed])     // the 368E ETC refuses the installer
         XCTAssertEqual(DashModel.bundled.first { $0.id == "368G" }?.status, .works)
         XCTAssertEqual(DashModel.bundled.first { $0.id == "368G" }?.pad, .modSet)
         for dash in DashModel.bundled { XCTAssertFalse(dash.detail.isEmpty, dash.id) }

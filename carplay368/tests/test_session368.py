@@ -5,7 +5,7 @@ Needs what bench368.py needs, and hostapd, wpa_supplicant, busybox (udhcpc), udh
 ffmpeg and mac80211_hwsim. As root:
     [SMALL=1] python3 tests/test_session368.py [part ...]
 """
-import os, re, shutil, signal, sys, threading, time
+import os, re, shutil, signal, subprocess, sys, threading, time
 
 import numpy as np
 
@@ -468,6 +468,55 @@ def part_auto(d):
     d.start()
     time.sleep(4)
     check('a new phone is not looked for until the page is open', stage() == 'WAIT_PAGE' and len(d.chip.seen) == n, (stage(), d.told()))
+
+
+def part_elsewhere(d):
+    """The rider is on another page while the phone goes on: nothing is converted, and back on the
+    page the newest picture is there, not the one from before."""
+    air = d.open()
+    before, after = ph.Clip(b.WORK, 'first'), ph.Clip(b.WORK, 'main', profile='main', source='testsrc')
+    air.show(before)
+    check('a picture before', becomes(before), d.told())
+    numbers = lambda: [int(n) for n in re.search(r'"frames":(\d+),"shown":(\d+)', read(RUN + '/video-stats')).groups()]
+    time.sleep(1.5)
+    frames, converted = numbers()
+    d.keyd.mode(1)
+    check('another page: the picture goes', gone(2) is not None, screen368.layers())
+    air.show(after)
+    check('its pictures are decoded', wait(lambda: numbers()[0] > frames + 5, 20 * SCALE), numbers())
+    time.sleep(3)
+    check('and not converted while no one looks', numbers()[1] <= converted + 1 and dashboard_only(), (frames, converted, numbers()))
+    d.keyd.mode(PAGE)
+    seen = wait(lambda: b.carplay() and (shown(before), shown(after), shown(after, whole=True)), 5, .001)
+    check('back: at once the newest picture, not the one from before', seen and min(seen[1:]) <= b.CLOSE < seen[0], seen)
+    d.stop()
+
+
+def part_storm(d):
+    """The rider goes from page to page without a pause while every processor is busy: nothing hangs,
+    nothing stays on the dashboard, nothing is used up."""
+    air, clip = d.open(), ph.Clip(b.WORK, 'first')
+    air.show(clip)
+    check('a picture before', becomes(clip), d.told())
+    worker, before, open_files = b.pids('worker368'), b.memory(), fds()
+    busy = [subprocess.Popen([sys.executable, '-c', 'while True: pass']) for _ in range(os.cpu_count())]
+    try:
+        stays = 0
+        for n in range(150):
+            if air.pictures.empty(): air.show(clip)     # always some on the way, and no more
+            d.keyd.mode(1); time.sleep((n % 7) * .03)
+            if n % 10 == 9: stays += gone(3) is None
+            d.keyd.mode(PAGE); time.sleep((n % 4) * .05)
+        check('every time another page came, the picture went', not stays, stays)
+        check('the same session and the same picture process', not air.over and b.pids('worker368') == worker, d.told())
+    finally:
+        for p in busy: p.kill(); p.wait()
+    check('the pictures on the way arrive', wait(air.pictures.empty, 20 * SCALE), air.pictures.qsize())
+    air.show(clip)
+    check('afterwards the right picture', becomes(clip), (shown(clip), d.told()))
+    check('nothing used up: memory of the display, files', b.memory() == before and fds() == open_files, (before, b.memory(), open_files, fds()))
+    check('nothing the display would mind', b.errors() == '', b.errors())
+    d.stop()
 
 
 def part_blank(d):

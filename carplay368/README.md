@@ -108,7 +108,7 @@ Never change a payload folder that is out. The app that brings a new one names i
 
 ## What was checked
 
-On an ARM64 virtual machine, with the files of `payload/8`, the dash's own C library, and stand-ins
+On an ARM64 virtual machine, with the files of `payload/9`, the dash's own C library, and stand-ins
 for its hardware: a kernel module with the display's rules as read from the dash's kernel, a decoder
 with the interface of the dash's, a Bluetooth chip on a serial port, and a test phone that does the
 real protocols from Bluetooth pairing to the screen session, with an identity made for the test.
@@ -123,7 +123,8 @@ real protocols from Bluetooth pairing to the screen session, with an identity ma
   This and the sessions also with `SMALL=1`, the screen of a 368K; the sessions with `ETC=1` too.
 - `tests/test_rx368.py`: the check, the identity, the settings, starting and ending.
 - `tests/test_setup368.sh`: the script with damaged or missing files and a program that does not start.
-- `tests/test_pixels368.c`, `tests/test_dash368.c`: the colours and the smaller picture against the standards; page and keys.
+- `tests/test_pixels368.c`, `tests/test_dash368.c`, `tests/test_crew368.c`: the colours and the smaller picture against the
+  standards; page and keys; the threads that share the work on a picture.
 - Upstream's own unit tests, on the files as they are here.
 
 Run them one after the other: they share one dash, and the script stops `rx368` by its name.

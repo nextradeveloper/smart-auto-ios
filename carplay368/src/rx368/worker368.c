@@ -16,6 +16,7 @@
 #include "c703_cedar_vendor.h"
 #include "c703_ram_log.h"
 #include "c703_screen.h"
+#include "crew368.h"
 #include "disp368.h"
 #include "link368.h"
 #include "pixels368.h"
@@ -64,7 +65,7 @@ struct worker {
     uint32_t held;                /* pictures the decoder has not given out */
     uint32_t queued;              /* pictures given to it that it has not decoded */
     bool came;                    /* one has come out of it since the last was given to it */
-    VideoPicture *late;           /* decoded, not shown yet */
+    VideoPicture *late;           /* decoded, not converted: a newer one is due, or no one looks */
 
     int disp;
     struct disp_rect area;
@@ -239,6 +240,19 @@ static bool is_black(const struct yuv_picture *p) {
     return true;
 }
 
+/* From the decoder's memory to the display's. */
+struct painting { const struct yuv_picture *from; uint8_t *out, *room; int stride, width, height; };
+
+static void paint(void *context, int part) {
+    const struct painting *p = context;
+    const int pairs = (p->height + 1) / 2, first = 2 * (pairs * part / CREW_PARTS);
+    const int last = 2 * (pairs * (part + 1) / CREW_PARTS), end = last < p->height ? last : p->height;
+    if (first >= end) return;
+    const bool fits = p->from->width == p->width && p->from->height == p->height;
+    const struct yuv_picture shown = fits ? *p->from : pixels_resized(p->room, p->width, p->height, p->from, first, end);
+    pixels_bgra(p->out, p->stride, &shown, first, end);
+}
+
 /* 1: a new picture is ready. 0: a black one before the first real one, passed over. */
 static int convert(struct worker *w, const VideoPicture *p) {
     const uint64_t decoded_us = now_us();
@@ -277,11 +291,8 @@ static int convert(struct worker *w, const VideoPicture *p) {
     const int next = (w->newest + 1) % BUFFERS;
     const uint64_t now = now_ms(), free_ms = w->left_ms[next] + REFRESH_MS;
     if (w->left_ms[next] && now < free_ms) (void)poll(NULL, 0, (int)(free_ms - now));
-    const int rows_out = w->area.h - w->top;
-    const bool fits = width == w->area.w && height == rows_out;
-    const struct yuv_picture shown = fits ? yuv : pixels_resized(w->resized, w->area.w, rows_out, &yuv);
     struct disp_memory *m = &w->memory[next];
-    pixels_bgra(m->pixels + w->top * m->stride, m->stride, &shown);
+    crew_do(paint, &(struct painting){&yuv, m->pixels + w->top * m->stride, w->resized, m->stride, w->area.w, w->area.h - w->top});
     w->newest = next;
     w->took_us[0] = (uint32_t)(decoded_us - w->started_us);
     w->took_us[1] = (uint32_t)(now_us() - decoded_us);
@@ -394,7 +405,9 @@ static int drain(struct worker *w, bool late) {
         last = next;
     }
     if (!last) return 0;
-    if (!late) return present(w, last);
+    /* While another page is open the processor is left to the Launcher. The first real picture is
+     * converted all the same: that one has come is what rx368 waits for. */
+    if (!late && (w->wanted || !w->seen || w->measure_file)) return present(w, last);
     if (drop_late(w)) return -1;
     w->late = last;
     return 0;
@@ -441,7 +454,7 @@ static int frame(struct worker *w, const uint8_t *data, size_t size, uint64_t se
 static bool wait_request(struct worker *w) {
     for (;;) {
         struct pollfd fds[] = {{C703_CEDAR_SOCKET_FD, POLLIN, 0}, {C703_CEDAR_FRAME_FD, POLLIN, 0}};
-        const int n = poll(fds, 2, w->late ? LATE_MS : w->wanted ? CHECK_MS : -1);
+        const int n = poll(fds, 2, !w->wanted ? -1 : w->late ? LATE_MS : CHECK_MS);
         if (n < 0 && errno != EINTR) return false;
         if (n < 0) continue;
         if (!n && w->late) {
@@ -450,7 +463,12 @@ static bool wait_request(struct worker *w) {
             return false;
         }
         if (!n || fds[1].revents) {
-            const bool there = orders(w);
+            const bool there = orders(w), hidden = w->on_screen < 0;
+            if (there && w->wanted && w->late && hidden) {   /* back on the page: not the picture of before */
+                if (!show_late(w)) continue;
+                note(w, w->stage);
+                return false;
+            }
             (void)layer_update(w);     /* if it failed, the next picture reports it */
             if (!there) return false;
             continue;                  /* HIDE goes before any picture waiting */
@@ -465,6 +483,7 @@ int main(void) {
     w.input = malloc(C703_SCREEN_MAX_BODY);
     int result = w.input ? load(&w) : failed(&w, "memory", 0);
     if (respond(&w, result) || result) goto done;
+    crew_start();
     while (wait_request(&w)) {
         uint8_t header[C703_CEDAR_HEADER];
         if (c703_cedar_receive(C703_CEDAR_SOCKET_FD, header, sizeof(header))) break;
