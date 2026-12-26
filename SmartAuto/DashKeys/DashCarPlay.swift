@@ -46,10 +46,13 @@ enum DashCarPlay {
     }
 
     /// What every button does, for rx368's settings file: the rider's own choices, the joystick
-    /// by the ways they have taught.
-    static func settings(ways: JoystickWays = .saved, defaults: UserDefaults = .standard) -> Data {
+    /// by the ways they have taught. The Lock Screen's remote takes names the bike has no button for.
+    static func settings(ways: JoystickWays = .saved, defaults: UserDefaults = .standard,
+                         remote: Bool = DashRemoteKeys.isEnabled, hasJoystick: Bool = DashRemoteKeys.hasJoystick) -> Data {
         var lines = ["# Smart Auto"]
+        let taken = remote ? DashRemoteKeys.names(hasJoystick: hasJoystick) : []
         func add(_ button: HandlebarKey.Button, as name: String) {
+            guard !taken.contains(name) else { return }
             for gesture in HandlebarGesture.of(button) {
                 // rx368 itself sees whether the bike needs SET twice to go back
                 if button == .set, gesture == .double, !HandlebarMapping.isChosen(button, gesture, defaults: defaults) { continue }
@@ -61,6 +64,7 @@ enum DashCarPlay {
         for way in JoystickWays.asked {
             if let signal = ways.signals[way] { add(way, as: "J\(signal)") }
         }
+        if remote { lines += DashRemoteKeys.settings(hasJoystick: hasJoystick) }
         return Data((lines.joined(separator: "\n") + "\n").utf8)
     }
 

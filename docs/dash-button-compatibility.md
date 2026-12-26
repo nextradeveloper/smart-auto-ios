@@ -57,6 +57,14 @@ first check pointed at never moves with it either (70 checks from riders, Decemb
   (held: previous), SET or OK select, BACK back (held: home), OK held back. With MOD and SET only, SET
   twice goes back. The rider can change all of them in the app.
 
+## The remote on the Lock Screen (BETA, iOS 18)
+
+zt_keyd 11 takes `PRESS J1 SHORT` from the phone and tells every listener of a `KEY` as if a button had
+been pressed; it still writes nothing to the Launcher. The app uses the names of buttons the bike does
+not have (J1-J3 with a MOD/SET switch; MOD, SET and BACK with the joystick), and tells rx368 in its
+settings file what they do, so the rider's own buttons keep theirs. rx368 is unchanged and takes keys
+only on the Connection page. Tested in the emulator; not yet on a bike.
+
 ## Rear camera while a turn signal is on (BETA)
 
 The turn signals are read (`TURN`, all 11 builds). The cameras belong to the dash's own camera

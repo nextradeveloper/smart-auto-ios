@@ -21,7 +21,7 @@ enum DashFileSync {
 
     /// The component versions built into THIS app: the floor the bucket must beat to be worth fetching.
     /// Raise these whenever a newer file is bundled, so the app never downloads what it already carries.
-    static let bundledVersion: [String: Int] = ["zt_keyd": 10, "ztcam": 1, "carplay368": 8]
+    static let bundledVersion: [String: Int] = ["zt_keyd": 11, "ztcam": 1, "carplay368": 8]
 
     // MARK: Manifest
 

@@ -1,6 +1,146 @@
 {
   "sourceLanguage": "th",
   "strings": {
+    "รีโมทบนหน้าล็อก": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock Screen remote"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ຣີໂໝດເທິງໜ້າລັອກ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alat kawalan di Skrin Kunci"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁定屏幕遥控器"
+          }
+        }
+      }
+    },
+    "เปิดแอปหนึ่งครั้งหลังเปิดกุญแจ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the app once after key-on"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດແອັບໜຶ່ງຄັ້ງຫຼັງເປີດກະແຈ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka aplikasi sekali selepas hidupkan kunci"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开钥匙后请打开一次 App"
+          }
+        }
+      }
+    },
+    "เปิด \"กิจกรรมสด\" ให้แอปในการตั้งค่า iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Live Activities for this app in iPhone Settings"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດ Live Activities ໃຫ້ແອັບໃນການຕັ້ງຄ່າ iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidupkan Live Activities untuk aplikasi ini dalam Tetapan iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 iPhone 设置中为此 App 打开“实时活动”"
+          }
+        }
+      }
+    },
+    "เปิดแอปเพื่ออัปเดตจอ": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the app to update the dash"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ເປີດແອັບເພື່ອອັບເດດໜ້າຈໍ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka aplikasi untuk mengemas kini skrin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 App 以更新仪表"
+          }
+        }
+      }
+    },
+    "บันทึกลงจอไม่สำเร็จ ลองอีกครั้ง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save to the dash. Try again"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ບັນທຶກລົງໜ້າຈໍບໍ່ສຳເລັດ ລອງອີກຄັ້ງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat menyimpan ke skrin. Cuba lagi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存到仪表，请重试"
+          }
+        }
+      }
+    },
     "จอนี้ล็อกการติดตั้งไว้ ยังติดตั้งไม่ได้": {
       "localizations": {
         "en": {

@@ -31,6 +31,13 @@ final class DashCarPlaySettings: ObservableObject {
         state = isThere(DashCarPlay.settings()) ? .there : .waiting
     }
 
+    /// Sends them and waits until the dash has them, or did not take them.
+    func deliver() async -> Bool {
+        send()
+        while state == .sending { try? await Task.sleep(nanoseconds: 200_000_000) }
+        return state == .there
+    }
+
     /// CarPlay is away for a moment while the dash takes them, so only what is new is sent.
     func send() {
         guard DashCarPlay.isInstalled, !DashCarPlay.isOutdated else { return }   // an update brings them along

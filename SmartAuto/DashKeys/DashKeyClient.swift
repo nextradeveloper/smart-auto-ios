@@ -182,7 +182,7 @@ final class DashKeyClient {
 
     /// The newest zt_keyd this app carries. An older one on the dash keeps working; the
     /// settings screen offers the update.
-    static let currentVersion = 10
+    static let currentVersion = 11
 
     /// The oldest zt_keyd worth asking the rider to replace. Versions 7 and 8 add
     /// only the joystick, and 10 the tyres, service distance and altitude of the ETC dashes that
@@ -198,6 +198,13 @@ final class DashKeyClient {
             watching = on
             if on, let connection, case .ready = connection.state { sendWatch(on: connection) }
             // off: the next connection simply does not ask; zt_keyd stops when this one closes
+        }
+    }
+
+    /// Has zt_keyd 11 act as if a button was pressed, `J1 SHORT` (DashRemoteKeys).
+    func press(_ press: String) {
+        queue.async { [self] in
+            connection?.send(content: Data("PRESS \(press)\n".utf8), completion: .contentProcessed { _ in })
         }
     }
 

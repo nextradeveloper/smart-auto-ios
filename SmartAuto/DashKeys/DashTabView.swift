@@ -77,6 +77,7 @@ struct DashTabView: View {
                 Button(carPlayAction) { showsCarPlay = true }
                     .buttonStyle(VehicleActionStyle(secondary: installed && !outdated))
                 if installed { DashAudioOutput() }
+                if installed, !outdated, #available(iOS 18.0, *) { DashRemoteRow() }
             }
         }
         .padding(.vertical, 4)

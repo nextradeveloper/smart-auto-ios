@@ -45,8 +45,38 @@ static void two_buttons(void) {
     (void)unlink(file);
 }
 
+/* The app's Lock Screen remote takes the names of buttons the bike does not have (DashRemoteKeys): each press
+ * does its own thing at once, however fast, and the rider's own buttons stay as they were. */
+static void remote(bool joystick) {
+    static const enum c703_hid_action want[] = {C703_HID_SELECT, C703_HID_PREVIOUS, C703_HID_NEXT, C703_HID_BACK, C703_HID_HOME, C703_HID_SIRI};
+    static const char *const words[] = {"select", "previous", "next", "back", "home", "siri"};
+    static const char *const names[2][3] = {{"J1", "J2", "J3"}, {"MOD", "SET", "BACK"}};
+    struct dash d;
+    char text[32];
+    dash_defaults(&d);
+    d.keys = c703_hid_queue_new();
+    for (int i = 0; i < 6; ++i) {
+        (void)snprintf(text, sizeof text, "%s %s %s", names[joystick][i / 2], i % 2 ? "LONG" : "SHORT", words[i]);
+        assert(dash_map(&d, text));
+        (void)snprintf(text, sizeof text, "%s DOUBLE none", names[joystick][i / 2]);
+        assert(dash_map(&d, text));
+    }
+    dash_line(&d, "MODE 4");
+    for (int i = 0; i < 6; ++i) {
+        (void)snprintf(text, sizeof text, "KEY %s %s", names[joystick][i / 2], i % 2 ? "LONG" : "SHORT");
+        dash_line(&d, text); assert(got(&d) == want[i] && got(&d) == C703_HID_NONE);
+        dash_line(&d, text); dash_line(&d, text); assert(got(&d) == want[i] && got(&d) == want[i] && got(&d) == C703_HID_NONE);
+    }
+    dash_line(&d, "KEY OK SHORT"); assert(got(&d) == C703_HID_SELECT);
+    if (!joystick) { dash_line(&d, "KEY MOD SHORT"); assert(got(&d) == C703_HID_NEXT); }
+    dash_line(&d, "MODE 1");
+    dash_line(&d, "KEY J1 SHORT"); dash_line(&d, "KEY MOD SHORT"); assert(got(&d) == C703_HID_NONE);    /* another page */
+}
+
 int main(void) {
     two_buttons();
+    remote(false);
+    remote(true);
     struct dash d;
     dash_defaults(&d);
     d.keys = c703_hid_queue_new();
