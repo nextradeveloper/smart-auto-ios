@@ -1,4 +1,4 @@
-Smart Auto 193 • CarPlay remote on the Lock Screen (BETA)
+Smart Auto 194 • CarPlay remote on the Lock Screen (BETA)
 
 What's new
 • Control CarPlay on the dash from your iPhone's Lock Screen: previous, select, next, back, home and Siri. Your handlebar buttons keep working as you set them. (Needs iOS 18 or later and CarPlay installed on the dash.)

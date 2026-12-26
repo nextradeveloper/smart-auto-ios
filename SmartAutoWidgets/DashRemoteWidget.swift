@@ -66,7 +66,7 @@ private struct DashRemotePad: View {
             HStack(spacing: 6) {
                 key(.back, "chevron.backward", "ย้อนกลับ", height: 38)
                 key(.home, "house.fill", "หน้าหลัก CarPlay", height: 38)
-                key(.siri, "mic.fill", "Siri", height: 38)
+                key(.voice, "mic.fill", "Siri", height: 38)
             }
         }
     }

@@ -1,6 +1,34 @@
 {
   "sourceLanguage": "th",
   "strings": {
+    "สั่งด้วยเสียง": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice control"
+          }
+        },
+        "lo": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ສັ່ງດ້ວຍສຽງ"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kawalan suara"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音控制"
+          }
+        }
+      }
+    },
     "รีโมทบนหน้าล็อก": {
       "localizations": {
         "en": {
